@@ -3,9 +3,20 @@ name = "apis"
 version = "0.1.0"
 edition = "2024"
 
+[dev-dependencies]
+# `uuid` and `chrono` are used by the compile-only public-API test to
+# name every DTO the agent port carries.
+uuid = { workspace = true }
+chrono = { workspace = true }
+
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `uuid` carries the identifiers of the agent context's records
+# (conversations, turns, parts, summaries, credentials) across the
+# `apis::agent` port. `v4` mints them; `serde` lets them ride on
+# the DTOs the transport layer serialises.
+uuid = { workspace = true }

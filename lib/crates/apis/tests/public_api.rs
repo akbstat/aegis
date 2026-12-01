@@ -637,3 +637,116 @@ fn project_service_with_branch_methods_is_send_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Box<dyn ProjectService>>();
 }
+
+// ---- agent -------------------------------------------------------------
+
+use apis::agent::{
+    Actor, AgentApiError, ConversationService, CreateConversationRequest, CreateCredentialRequest,
+    CreateSummaryRequest, CredentialService, ForkRequest, PartData, PartKind, RecordReplyRequest,
+    SendMessageRequest, SetSystemPromptRequest, SummaryView, SwitchBranchRequest, TurnRole,
+    TurnView, UpdateCredentialRequest,
+};
+
+/// Every type in `apis::agent` is nameable from the test.
+#[test]
+fn agent_public_types_are_nameable() {
+    fn assert_actor(_: Actor) {}
+    fn assert_err(_: AgentApiError) {}
+    fn assert_turn(_: TurnView) {}
+    fn assert_summary(_: SummaryView) {}
+    fn assert_part(_: PartData) {}
+
+    assert_actor(Actor {
+        user_code: "u1".into(),
+        role: apis::user::Role::General,
+    });
+    assert_err(AgentApiError::Validation("bad".into()));
+    assert_err(AgentApiError::NotFound);
+    assert_err(AgentApiError::Forbidden);
+    assert_err(AgentApiError::NoActiveCredential);
+    assert_err(AgentApiError::DuplicateName("local".into()));
+    assert_err(AgentApiError::Repository("boom".into()));
+
+    assert_turn(TurnView {
+        id: uuid::Uuid::nil(),
+        parent_turn_id: None,
+        role: TurnRole::System,
+        model_id: None,
+        created_at: chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+        parts: Vec::new(),
+    });
+    assert_summary(SummaryView {
+        id: uuid::Uuid::nil(),
+        upto_turn_id: uuid::Uuid::nil(),
+        text: "the gist".into(),
+        created_at: chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+    });
+    assert_part(PartData {
+        kind: PartKind::Text,
+        text: Some("hello".into()),
+        data: None,
+    });
+}
+
+/// Every request DTO in `apis::agent` is nameable from the test.
+#[test]
+fn agent_request_types_are_nameable() {
+    let _ = CreateConversationRequest {
+        system_prompt: Some("Be brief.".into()),
+    };
+    let _ = SendMessageRequest {
+        turn_id: None,
+        text: "hello".into(),
+    };
+    let _ = RecordReplyRequest {
+        turn_id: None,
+        parent_turn_id: uuid::Uuid::nil(),
+        parts: Vec::new(),
+    };
+    let _ = ForkRequest {
+        turn_id: None,
+        from_turn_id: uuid::Uuid::nil(),
+        text: "other".into(),
+    };
+    let _ = SwitchBranchRequest {
+        leaf_turn_id: uuid::Uuid::nil(),
+    };
+    let _ = SetSystemPromptRequest {
+        system_prompt: None,
+    };
+    let _ = CreateSummaryRequest {
+        upto_turn_id: uuid::Uuid::nil(),
+        text: "the gist".into(),
+    };
+    let _ = CreateCredentialRequest {
+        name: "local".into(),
+        base_url: "http://localhost:11434".into(),
+        api_key: "key".into(),
+        model_id: "gpt-oss:20b".into(),
+        context_window: Some(4096),
+    };
+    let _ = UpdateCredentialRequest {
+        name: Some("renamed".into()),
+        ..Default::default()
+    };
+}
+
+/// The two ports do not break their trait's object safety: they can
+/// still be held behind a `Box<dyn …>`.
+#[test]
+fn agent_services_are_object_safe() {
+    let _conversations: Option<Box<dyn ConversationService>> = None;
+    let _credentials: Option<Box<dyn CredentialService>> = None;
+}
+
+/// The two ports do not break their `Send + Sync` bound.
+#[test]
+fn agent_services_are_send_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Box<dyn ConversationService>>();
+    assert_send_sync::<Box<dyn CredentialService>>();
+}
