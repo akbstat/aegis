@@ -102,5 +102,5 @@ Live-DB integration tests (gated with `#[ignore]`) require
 cargo test -p domain-model -- --ignored --test-threads=1
 ```
 
-Spec: `docs/superpowers/specs/2026-08-24-domain-model-crate-design.md`.
+Spec: `docs/_archive/superpowers/specs/2026-08-24-domain-model-crate-design.md`.
 Conventions: `docs/guidelines/lib-crate-development.md`.

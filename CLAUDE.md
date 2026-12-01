@@ -14,6 +14,15 @@ This is a Cargo + pnpm monorepo. The Rust side is a Cargo workspace; the TS side
 
 Read those two files first; they are the source of truth for "how do I add a thing here." CLAUDE.md covers only the cross-workspace shape and the commands.
 
+### `docs/_archive/superpowers/` — archived Superpowers artifacts
+
+This directory is a **read-only historical archive**. It contains the design
+specs, implementation plans, architecture notes and review reports produced
+earlier in this project by the Superpowers plugin for Claude Code
+(`brainstorming`, `writing-plans`, branch reviews). Development has since moved
+to Matt Pocock's engineering skills, so nothing under this path is maintained,
+executed or regenerated.
+
 ## High-level architecture
 
 The repo ships three runnable surfaces that share one codebase:

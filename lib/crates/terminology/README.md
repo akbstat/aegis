@@ -8,7 +8,7 @@ This crate is a business lib crate; see
 `docs/guidelines/lib-crate-development.md` for the cross-cutting
 conventions (workspace wiring, DDD layout, error chain, the
 five-tier test rule) and
-`docs/superpowers/specs/2026-08-18-terminology-crate-design.md`
+`docs/_archive/superpowers/specs/2026-08-18-terminology-crate-design.md`
 for the data model + port surface.
 
 ## Source layout

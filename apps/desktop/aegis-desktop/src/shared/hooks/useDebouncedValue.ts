@@ -14,7 +14,7 @@ export interface UseDebouncedValueOptions {
  * start of each window (the first input change after a fire), so sustained
  * rapid input yields one fire per `maxWaitMs` even if `delayMs` never lands.
  *
- * See `docs/superpowers/specs/2026-08-20-terminology-page-pagination-debounce-design.md`
+ * See `docs/_archive/superpowers/specs/2026-08-20-terminology-page-pagination-debounce-design.md`
  * section 7 for the exact semantics.
  */
 export function useDebouncedValue<T>(
