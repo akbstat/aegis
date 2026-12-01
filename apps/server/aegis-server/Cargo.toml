@@ -47,6 +47,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # chrono provides DateTime<Utc> for any future DTO timestamps.
 chrono = { workspace = true }
+# `uuid` carries the identifiers of the agent context's records
+# (conversations, turns, parts, summaries, credentials) on the wire.
+uuid = { workspace = true }
 # thiserror provides #[derive(Error)] for ConfigError + ApiError.
 thiserror = { workspace = true }
 # async-trait implements #[async_trait] for AppState::Clone +
@@ -55,6 +58,10 @@ async-trait = { workspace = true }
 # dotenvy loads .env at startup so AEGIS_DATABASE_URL etc. can be
 # set in a file during development.
 dotenvy = { workspace = true }
+# agent provides the conversation tree and the LLM credentials: the
+# Postgres repositories, the usecases, and the facades that adapt them
+# to the `apis::agent` ports. Local path dep.
+agent = { path = "../../../lib/crates/agent" }
 # auth provides AuthServiceImpl, AuthUsecase, AuthUsecaseConfig,
 # UserServiceImpl (the apis->domain adapter), InMemoryTokenVersionCache,
 # UserCredentialsRepo, DomainIdentityRepo.

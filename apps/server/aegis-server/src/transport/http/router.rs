@@ -29,6 +29,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use logging_utils::TraceIdGenerator;
 
 use crate::state::AppState;
+use crate::transport::http::agent::router as agent_router;
 use crate::transport::http::auth;
 use crate::transport::http::crf::router as crf_router;
 use crate::transport::http::domain_model::router as domain_model_router;
@@ -59,6 +60,7 @@ pub fn router(state: AppState) -> axum::Router {
     let mission_routes = mission_router::router();
     let sdtm_project_routes = sdtm_project_router::router();
     let structures_routes = structures_router::router();
+    let agent_routes = agent_router::router();
     let api_routers = OpenApiRouter::new()
         .nest("/auth", auth::router())
         .nest("/user", user::router())
@@ -69,6 +71,7 @@ pub fn router(state: AppState) -> axum::Router {
         .nest("/mission", mission_routes)
         .nest("/sdtm-project", sdtm_project_routes)
         .nest("/structures", structures_routes)
+        .nest("/agent", agent_routes)
         .nest("/log-ingest", log_ingest_router::router());
 
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
@@ -382,6 +385,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -406,6 +415,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -429,6 +444,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -1578,6 +1599,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -2089,6 +2116,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

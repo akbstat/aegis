@@ -10,6 +10,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use agent::{
+    ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
+    CredentialServiceImpl, CredentialUsecase,
+};
 use apis::auth::AuthService;
 use apis::crf::CrfService;
 use apis::domain_model::DomainModelService;
@@ -87,7 +91,8 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
     let mission = build_mission_service(pool.clone(), project.clone(), user.clone());
     let sdtm_project = build_sdtm_project_service(pool.clone(), project.clone());
     let structures = build_structure_service(pool.clone(), project.clone());
-    let crf = build_crf_service(pool, project.clone());
+    let crf = build_crf_service(pool.clone(), project.clone());
+    let (agent_conversations, agent_credentials) = build_agent_services(pool);
 
     // Build the client-log ingestor. Reuses the same `log_dir` as the
     // server's tracing logs; per-source separation comes from the
@@ -113,6 +118,8 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
         crf,
         sdtm_project,
         structures,
+        agent_conversations,
+        agent_credentials,
         log_ingestor,
     };
     let app = transport::http::router(state);
@@ -269,6 +276,31 @@ fn build_structure_service(
         projects,
     });
     Arc::new(StructureServiceImpl::new(usecase))
+}
+
+/// Wire the agent crate's adapters into the two `apis::agent` trait
+/// objects.
+///
+/// The conversation tree and the credentials share the same pool as
+/// the rest of the server. The two repositories are separate because
+/// the conversation tree owns its turns, parts and summaries while
+/// the credentials stand alone.
+fn build_agent_services(
+    pool: PgPool,
+) -> (
+    Arc<dyn apis::agent::ConversationService>,
+    Arc<dyn apis::agent::CredentialService>,
+) {
+    let conversations = ConversationRepo::new(pool.clone());
+    let credentials = CredentialRepo::new(pool);
+
+    let conversation_usecase = ConversationUsecase::new(conversations, credentials.clone());
+    let credential_usecase = CredentialUsecase::new(credentials);
+
+    (
+        Arc::new(ConversationServiceImpl::new(conversation_usecase)),
+        Arc::new(CredentialServiceImpl::new(credential_usecase)),
+    )
 }
 
 /// Wire the crf crate's adapters into the apis `CrfService` trait

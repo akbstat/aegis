@@ -673,6 +673,10 @@ mod tests {
             sdtm_project: Arc::new(crate::state::test_support::NullSdtmProjectService)
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: Arc::new(service) as Arc<dyn apis::structures::StructureService>,
+            agent_conversations: Arc::new(crate::state::test_support::NullAgentConversationService)
+                as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: Arc::new(crate::state::test_support::NullAgentCredentialService)
+                as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

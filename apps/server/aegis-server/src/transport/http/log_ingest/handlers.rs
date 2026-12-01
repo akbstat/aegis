@@ -95,6 +95,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor,
         }
     }
@@ -289,6 +295,12 @@ mod tests {
                 as Arc<dyn apis::sdtm_project::SdtmProjectService>,
             structures: std::sync::Arc::new(crate::state::test_support::NullStructureService)
                 as std::sync::Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
             log_ingestor: log_ingestor.clone(),
         };
 

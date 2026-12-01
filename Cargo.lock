@@ -45,6 +45,7 @@ dependencies = [
 name = "aegis-server"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "apis",
  "argon2",
  "async-trait",
@@ -75,6 +76,7 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "utoipa-swagger-ui",
+ "uuid",
 ]
 
 [[package]]

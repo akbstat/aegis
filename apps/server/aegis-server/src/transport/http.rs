@@ -7,6 +7,7 @@
 //! `use aegis_server::transport::http::router` or
 //! `use aegis_server::transport::router` (the outer re-export).
 
+pub mod agent;
 pub mod auth;
 pub mod crf;
 pub mod domain_model;
