@@ -1,0 +1,153 @@
+//! Row structs bridging the database and the domain.
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::domain::{
+    Conversation, Credential, DomainError, Part, PartKind, Summary, Turn, TurnRole,
+};
+
+/// A row of the `conversations` table.
+#[derive(Clone, FromRow)]
+pub struct ConversationRow {
+    pub id: Uuid,
+    pub owner_code: String,
+    pub title: String,
+    pub current_leaf_turn_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl TryFrom<ConversationRow> for Conversation {
+    type Error = DomainError;
+
+    fn try_from(row: ConversationRow) -> Result<Self, Self::Error> {
+        Ok(Conversation::for_repository(
+            row.id,
+            row.owner_code,
+            row.title,
+            row.current_leaf_turn_id,
+            row.created_at,
+            row.updated_at,
+        ))
+    }
+}
+
+/// A row of the `turns` table.
+#[derive(Clone, FromRow)]
+pub struct TurnRow {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub parent_turn_id: Option<Uuid>,
+    pub role: String,
+    pub model_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl TryFrom<TurnRow> for Turn {
+    type Error = DomainError;
+
+    fn try_from(row: TurnRow) -> Result<Self, Self::Error> {
+        let role = TurnRole::try_from(row.role.as_str())?;
+        Ok(Turn::for_repository(
+            row.id,
+            row.conversation_id,
+            row.parent_turn_id,
+            role,
+            row.model_id,
+            row.created_at,
+            Vec::new(),
+        ))
+    }
+}
+
+/// A row of the `parts` table.
+#[derive(Clone, FromRow)]
+pub struct PartRow {
+    pub id: Uuid,
+    pub turn_id: Uuid,
+    pub ordinal: i32,
+    pub kind: String,
+    pub text: Option<String>,
+    pub data: Option<Value>,
+}
+
+impl TryFrom<PartRow> for Part {
+    type Error = DomainError;
+
+    fn try_from(row: PartRow) -> Result<Self, Self::Error> {
+        let kind = PartKind::try_from(row.kind.as_str())?;
+        Ok(Part::for_repository(
+            row.id,
+            row.ordinal,
+            kind,
+            row.text,
+            row.data,
+        ))
+    }
+}
+
+/// A row of the `summaries` table.
+#[derive(Clone, FromRow)]
+pub struct SummaryRow {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub upto_turn_id: Uuid,
+    pub text: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl TryFrom<SummaryRow> for Summary {
+    type Error = DomainError;
+
+    fn try_from(row: SummaryRow) -> Result<Self, Self::Error> {
+        Ok(Summary::for_repository(
+            row.id,
+            row.conversation_id,
+            row.upto_turn_id,
+            row.text,
+            row.created_at,
+        ))
+    }
+}
+
+/// A row of the `credentials` table.
+#[derive(Clone, FromRow)]
+pub struct CredentialRow {
+    pub id: Uuid,
+    pub name: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model_id: String,
+    pub context_window: Option<i32>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl TryFrom<CredentialRow> for Credential {
+    type Error = DomainError;
+
+    fn try_from(row: CredentialRow) -> Result<Self, Self::Error> {
+        Ok(Credential::for_repository(
+            row.id,
+            row.name,
+            row.base_url,
+            row.api_key,
+            row.model_id,
+            row.context_window,
+            row.is_active,
+            row.created_at,
+            row.updated_at,
+        ))
+    }
+}
+
+/// The most recent text part on one conversation's active branch.
+#[derive(FromRow)]
+pub struct BranchTextRow {
+    pub conversation_id: Uuid,
+    pub preview: Option<String>,
+}

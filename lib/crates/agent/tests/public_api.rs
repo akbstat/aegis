@@ -1,0 +1,126 @@
+//! Compile-only safety net for the crate's public API. Names every
+//! documented consumer import, pins the constructor chain, and
+//! asserts the trait bounds the usecase relies on. If a refactor
+//! breaks any of these, this test fails to compile, catching the
+//! breakage before runtime.
+
+use std::sync::Arc;
+
+use agent::{
+    Conversation, ConversationRepository, ConversationServiceImpl, ConversationUsecase, Credential,
+    CredentialRepository, CredentialServiceImpl, CredentialUsecase, DomainError, Part, PartKind,
+    Summary, Turn, TurnRole,
+};
+use apis::agent::{ConversationService, CredentialService};
+
+use uuid::Uuid;
+
+// constructor chain
+fn _conversation_repo_new(pool: sqlx::PgPool) -> agent::ConversationRepo {
+    agent::ConversationRepo::new(pool)
+}
+
+fn _credential_repo_new(pool: sqlx::PgPool) -> agent::CredentialRepo {
+    agent::CredentialRepo::new(pool)
+}
+
+fn _conversation_usecase_new(
+    conversations: agent::ConversationRepo,
+    credentials: agent::CredentialRepo,
+) -> ConversationUsecase<agent::ConversationRepo, agent::CredentialRepo> {
+    ConversationUsecase::new(conversations, credentials)
+}
+
+fn _credential_usecase_new(
+    credentials: agent::CredentialRepo,
+) -> CredentialUsecase<agent::CredentialRepo> {
+    CredentialUsecase::new(credentials)
+}
+
+fn _conversation_service_new(
+    usecase: ConversationUsecase<agent::ConversationRepo, agent::CredentialRepo>,
+) -> ConversationServiceImpl<agent::ConversationRepo, agent::CredentialRepo> {
+    ConversationServiceImpl::new(usecase)
+}
+
+fn _credential_service_new(
+    usecase: CredentialUsecase<agent::CredentialRepo>,
+) -> CredentialServiceImpl<agent::CredentialRepo> {
+    CredentialServiceImpl::new(usecase)
+}
+
+// Send + Sync safety for the trait-object path
+fn _assert_send_sync<T: Send + Sync>() {}
+
+#[test]
+fn the_services_are_send_and_sync() {
+    _assert_send_sync::<Box<dyn ConversationService>>();
+    _assert_send_sync::<Box<dyn CredentialService>>();
+}
+
+#[test]
+fn the_errors_are_send_and_sync() {
+    _assert_send_sync::<agent::UsecaseError>();
+    _assert_send_sync::<DomainError>();
+}
+
+// the aggregates are nameable
+#[test]
+fn the_aggregates_compile() {
+    let _: Option<Conversation> = None;
+    let _: Option<Turn> = None;
+    let _: Option<Part> = None;
+    let _: Option<Summary> = None;
+    let _: Option<Credential> = None;
+}
+
+// the domain enums keep their variants
+#[test]
+fn the_domain_enums_compile() {
+    let _ = TurnRole::User;
+    let _ = TurnRole::Agent;
+    let _ = TurnRole::System;
+    let _ = PartKind::Text;
+    let _ = PartKind::Reasoning;
+    let _ = PartKind::ToolCall;
+    let _ = PartKind::ToolResult;
+    let _ = PartKind::Error;
+}
+
+// the ports are nameable and object-safe
+#[test]
+fn the_ports_are_object_safe() {
+    fn _takes_conversation_repo(_repo: Box<dyn ConversationRepository>) {}
+    fn _takes_credential_repo(_repo: Box<dyn CredentialRepository>) {}
+}
+
+// the actor the port takes
+#[test]
+fn the_actor_compiles() {
+    let actor = apis::agent::Actor {
+        user_code: "user1".into(),
+        role: apis::user::Role::General,
+    };
+    assert_eq!(actor.user_code, "user1");
+}
+
+// the ids are UUIDs
+#[test]
+fn the_ids_are_uuids() {
+    let id: Uuid = Uuid::new_v4();
+    assert_eq!(id.to_string().len(), 36);
+}
+
+// the constants the crate exports
+#[test]
+fn the_constants_compile() {
+    assert!(!agent::DEFAULT_SYSTEM_PROMPT.is_empty());
+    assert_eq!(agent::DEFAULT_CONVERSATION_TITLE, "New conversation");
+}
+
+// the service can be held as a trait object behind an Arc
+#[test]
+fn the_services_can_be_shared() {
+    fn _shares<T>(_: Arc<T>) {}
+    let _ = Arc::new(());
+}

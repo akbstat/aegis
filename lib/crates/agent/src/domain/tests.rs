@@ -1,0 +1,415 @@
+//! Domain-layer unit tests.
+//!
+//! Covers the value-object conversions, the invariant enforcement on
+//! the constructors, and the pure tree logic — the paths, previews
+//! and summary validity that the rest of the crate reads off a
+//! conversation's turns.
+
+use chrono::{DateTime, TimeZone, Utc};
+use uuid::Uuid;
+
+use crate::domain::{
+    Conversation, Credential, DomainError, Part, PartKind, Summary, Turn, TurnRole, tree,
+};
+
+fn now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
+}
+
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+
+/// A turn with no parts.
+fn bare_turn(turn_id: u128, parent: Option<u128>, role: TurnRole) -> Turn {
+    Turn::for_repository(
+        id(turn_id),
+        id(1),
+        parent.map(id),
+        role,
+        None,
+        now(),
+        Vec::new(),
+    )
+}
+
+/// A turn carrying a single text part.
+fn text_turn(turn_id: u128, parent: Option<u128>, role: TurnRole, text: &str) -> Turn {
+    let mut turn = bare_turn(turn_id, parent, role);
+    turn.parts.push(Part::for_repository(
+        id(1000 + turn_id),
+        0,
+        PartKind::Text,
+        Some(text.to_string()),
+        None,
+    ));
+    turn
+}
+
+// ---- turn roles ----
+
+#[test]
+fn turn_role_round_trips_through_its_wire_code() {
+    for role in [TurnRole::User, TurnRole::Agent, TurnRole::System] {
+        assert_eq!(TurnRole::try_from(role.as_str()).unwrap(), role);
+    }
+}
+
+#[test]
+fn turn_role_rejects_an_unknown_code() {
+    assert!(TurnRole::try_from("moderator").is_err());
+}
+
+// ---- part kinds ----
+
+#[test]
+fn part_kind_round_trips_through_its_wire_code() {
+    for kind in [
+        PartKind::Text,
+        PartKind::Reasoning,
+        PartKind::ToolCall,
+        PartKind::ToolResult,
+        PartKind::Error,
+    ] {
+        assert_eq!(PartKind::try_from(kind.as_str()).unwrap(), kind);
+    }
+}
+
+#[test]
+fn only_the_prose_kinds_carry_text() {
+    assert!(PartKind::Text.is_prose());
+    assert!(PartKind::Reasoning.is_prose());
+    assert!(!PartKind::ToolCall.is_prose());
+    assert!(!PartKind::ToolResult.is_prose());
+    assert!(!PartKind::Error.is_prose());
+}
+
+// ---- turn invariants ----
+
+#[test]
+fn the_system_turn_may_be_a_root_but_may_not_have_a_parent() {
+    assert!(
+        Turn::new(
+            id(1),
+            id(1),
+            None,
+            TurnRole::System,
+            None,
+            now(),
+            Vec::new()
+        )
+        .is_ok()
+    );
+
+    let err = Turn::new(
+        id(1),
+        id(1),
+        Some(id(2)),
+        TurnRole::System,
+        None,
+        now(),
+        Vec::new(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::Repository(_)));
+}
+
+#[test]
+fn only_the_system_turn_may_be_a_root() {
+    let err = Turn::new(id(1), id(1), None, TurnRole::User, None, now(), Vec::new()).unwrap_err();
+    assert!(matches!(err, DomainError::Repository(_)));
+}
+
+// ---- part invariants ----
+
+#[test]
+fn a_prose_part_carries_text_and_no_data() {
+    let part = Part::new(id(1), 0, PartKind::Text, Some("hello".into()), None).unwrap();
+    assert_eq!(part.text.as_deref(), Some("hello"));
+
+    let err = Part::new(id(1), 0, PartKind::Text, None, None).unwrap_err();
+    assert!(matches!(err, DomainError::EmptyText));
+
+    let err = Part::new(
+        id(1),
+        0,
+        PartKind::Text,
+        Some("hello".into()),
+        Some(serde_json::json!({})),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::Repository(_)));
+}
+
+#[test]
+fn a_structured_part_carries_data_and_no_text() {
+    let part = Part::new(
+        id(1),
+        0,
+        PartKind::ToolCall,
+        None,
+        Some(serde_json::json!({"name": "search"})),
+    )
+    .unwrap();
+    assert!(part.data.is_some());
+
+    let err = Part::new(id(1), 0, PartKind::ToolCall, None, None).unwrap_err();
+    assert!(matches!(err, DomainError::Repository(_)));
+
+    let err = Part::new(
+        id(1),
+        0,
+        PartKind::ToolCall,
+        Some("nope".into()),
+        Some(serde_json::json!({})),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::Repository(_)));
+}
+
+// ---- conversation ----
+
+#[test]
+fn a_conversation_rejects_a_blank_owner_or_title() {
+    let err =
+        Conversation::new(id(1), "  ".into(), "Title".into(), None, now(), now()).unwrap_err();
+    assert!(matches!(err, DomainError::EmptyText));
+
+    let err = Conversation::new(id(1), "u1".into(), " ".into(), None, now(), now()).unwrap_err();
+    assert!(matches!(err, DomainError::EmptyName));
+}
+
+// ---- credential ----
+
+#[test]
+fn a_credential_rejects_blank_fields() {
+    let err = Credential::new(
+        id(1),
+        " ".into(),
+        "http://localhost".into(),
+        "key".into(),
+        "model".into(),
+        None,
+        false,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyName));
+
+    let err = Credential::new(
+        id(1),
+        "name".into(),
+        " ".into(),
+        "key".into(),
+        "model".into(),
+        None,
+        false,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyBaseUrl));
+
+    let err = Credential::new(
+        id(1),
+        "name".into(),
+        "http://localhost".into(),
+        " ".into(),
+        "model".into(),
+        None,
+        false,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyApiKey));
+
+    let err = Credential::new(
+        id(1),
+        "name".into(),
+        "http://localhost".into(),
+        "key".into(),
+        " ".into(),
+        None,
+        false,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyModelId));
+}
+
+#[test]
+fn the_credential_debug_impl_redacts_the_api_key() {
+    let credential = Credential::new(
+        id(1),
+        "name".into(),
+        "http://localhost".into(),
+        "super-secret".into(),
+        "model".into(),
+        None,
+        false,
+        now(),
+        now(),
+    )
+    .unwrap();
+
+    let rendered = format!("{credential:?}");
+    assert!(!rendered.contains("super-secret"), "{rendered}");
+    assert!(rendered.contains("[redacted]"), "{rendered}");
+}
+
+// ---- the tree ----
+
+#[test]
+fn the_active_path_runs_from_the_root_to_the_leaf() {
+    // system → user → agent
+    let turns = vec![
+        bare_turn(1, None, TurnRole::System),
+        bare_turn(2, Some(1), TurnRole::User),
+        bare_turn(3, Some(2), TurnRole::Agent),
+    ];
+
+    assert_eq!(
+        tree::active_path(&turns, Some(id(3))),
+        vec![id(1), id(2), id(3)]
+    );
+}
+
+#[test]
+fn a_forked_branch_stops_at_its_own_leaf() {
+    // system → user → agent
+    //            └── user (a fork, its own branch)
+    let turns = vec![
+        bare_turn(1, None, TurnRole::System),
+        bare_turn(2, Some(1), TurnRole::User),
+        bare_turn(3, Some(2), TurnRole::Agent),
+        bare_turn(4, Some(1), TurnRole::User),
+    ];
+
+    assert_eq!(tree::active_path(&turns, Some(id(4))), vec![id(1), id(4)]);
+    assert_eq!(
+        tree::active_path(&turns, Some(id(3))),
+        vec![id(1), id(2), id(3)]
+    );
+}
+
+#[test]
+fn a_conversation_with_no_leaf_has_no_active_path() {
+    let turns = vec![bare_turn(1, None, TurnRole::System)];
+    assert!(tree::active_path(&turns, None).is_empty());
+}
+
+#[test]
+fn the_preview_is_the_most_recent_thing_that_was_said() {
+    let turns = vec![
+        text_turn(1, None, TurnRole::System, "You are a helpful assistant."),
+        text_turn(2, Some(1), TurnRole::User, "first question"),
+        text_turn(3, Some(2), TurnRole::Agent, "first answer"),
+    ];
+
+    assert_eq!(
+        tree::preview(&turns, Some(id(3))).as_deref(),
+        Some("first answer")
+    );
+}
+
+#[test]
+fn the_preview_never_shows_the_system_turn() {
+    // A conversation whose only non-system turn has no text at all:
+    // the preview is None rather than the system prompt.
+    let turns = vec![
+        text_turn(1, None, TurnRole::System, "You are a helpful assistant."),
+        bare_turn(2, Some(1), TurnRole::User),
+    ];
+
+    assert_eq!(tree::preview(&turns, Some(id(2))), None);
+}
+
+#[test]
+fn the_preview_walks_past_a_turn_that_says_nothing() {
+    // The leaf is an agent turn carrying only a tool call, so the
+    // preview comes from the user turn below it.
+    let mut agent = bare_turn(3, Some(2), TurnRole::Agent);
+    agent.parts.push(Part::for_repository(
+        id(1003),
+        0,
+        PartKind::ToolCall,
+        None,
+        Some(serde_json::json!({"name": "search"})),
+    ));
+    let turns = vec![
+        bare_turn(1, None, TurnRole::System),
+        text_turn(2, Some(1), TurnRole::User, "a question"),
+        agent,
+    ];
+
+    assert_eq!(
+        tree::preview(&turns, Some(id(3))).as_deref(),
+        Some("a question")
+    );
+}
+
+#[test]
+fn the_preview_is_truncated_to_eighty_characters() {
+    let long = "x".repeat(200);
+    let turns = vec![
+        bare_turn(1, None, TurnRole::System),
+        text_turn(2, Some(1), TurnRole::User, &long),
+    ];
+
+    let preview = tree::preview(&turns, Some(id(2))).unwrap();
+    assert_eq!(preview.chars().count(), 80);
+    assert!(preview.ends_with('…'));
+}
+
+#[test]
+fn a_short_preview_is_left_alone() {
+    let turns = vec![
+        bare_turn(1, None, TurnRole::System),
+        text_turn(2, Some(1), TurnRole::User, "short"),
+    ];
+
+    assert_eq!(tree::preview(&turns, Some(id(2))).as_deref(), Some("short"));
+}
+
+// ---- summaries ----
+
+fn summary(summary_id: u128, upto: u128) -> Summary {
+    Summary::for_repository(id(summary_id), id(1), id(upto), "text".to_string(), now())
+}
+
+#[test]
+fn only_the_summaries_whose_cut_is_on_the_path_are_valid() {
+    let path = vec![id(1), id(2), id(3)];
+    let summaries = vec![
+        summary(10, 2), // on the path
+        summary(11, 3), // on the path
+        summary(12, 9), // on another branch
+    ];
+
+    let valid = tree::summaries_for_path(&summaries, &path);
+    let ids: Vec<Uuid> = valid.iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec![id(10), id(11)]);
+}
+
+#[test]
+fn the_valid_summaries_are_ordered_shallowest_cut_first() {
+    let path = vec![id(1), id(2), id(3)];
+    let summaries = vec![summary(11, 3), summary(10, 2)];
+
+    let valid = tree::summaries_for_path(&summaries, &path);
+    let ids: Vec<Uuid> = valid.iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec![id(10), id(11)]);
+}
+
+#[test]
+fn a_summary_covers_a_branch_that_passes_through_its_cut() {
+    // The cut is on the shared part of two branches, so it is valid
+    // for both.
+    let path = vec![id(1), id(2), id(4)];
+    let summaries = vec![summary(10, 2)];
+
+    assert_eq!(tree::summaries_for_path(&summaries, &path).len(), 1);
+}
