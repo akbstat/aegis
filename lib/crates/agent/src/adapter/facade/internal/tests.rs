@@ -1,0 +1,291 @@
+//! Facade unit tests.
+//!
+//! Wires the adapters on top of the in-memory ports and drives the
+//! public-facing behaviour: the DTOs that cross the port, the errors
+//! that come back, and the object-safety the composition root relies
+//! on.
+
+use apis::agent::{
+    Actor, AgentApiError, ConversationService, CreateConversationRequest, CreateCredentialRequest,
+    CredentialService, PartData, PartKind, SendMessageRequest,
+};
+use uuid::Uuid;
+
+use crate::adapter::facade::internal::{ConversationServiceImpl, CredentialServiceImpl};
+use crate::domain::DomainError;
+use crate::usecase::error::UsecaseError;
+
+use crate::usecase::test_support::{Harness, actor, admin, general, root};
+
+// ---- object safety --------------------------------------------------------
+
+fn _assert_send_sync<T: Send + Sync>() {}
+
+#[test]
+fn the_services_are_send_and_sync() {
+    _assert_send_sync::<Box<dyn ConversationService>>();
+    _assert_send_sync::<Box<dyn CredentialService>>();
+}
+
+// ---- error mapping --------------------------------------------------------
+
+#[test]
+fn a_refusal_maps_to_forbidden() {
+    let error = AgentApiError::from(UsecaseError::Forbidden);
+    assert!(matches!(error, AgentApiError::Forbidden));
+}
+
+#[test]
+fn a_validation_failure_maps_to_validation() {
+    let error = AgentApiError::from(UsecaseError::Validation(DomainError::EmptyText));
+    assert!(matches!(error, AgentApiError::Validation(_)));
+}
+
+#[test]
+fn a_missing_thing_maps_to_not_found() {
+    for domain in [
+        DomainError::ConversationNotFound,
+        DomainError::TurnNotFound,
+        DomainError::CredentialNotFound,
+        DomainError::NotFound,
+    ] {
+        let error = AgentApiError::from(UsecaseError::Repository(domain));
+        assert!(matches!(error, AgentApiError::NotFound));
+    }
+}
+
+#[test]
+fn having_no_active_credential_is_its_own_outcome() {
+    let error = AgentApiError::from(UsecaseError::Repository(DomainError::NoActiveCredential));
+    assert!(matches!(error, AgentApiError::NoActiveCredential));
+}
+
+#[test]
+fn a_duplicate_name_maps_to_duplicate_name() {
+    let error = AgentApiError::from(UsecaseError::Repository(DomainError::DuplicateName(
+        "local".into(),
+    )));
+    assert!(matches!(error, AgentApiError::DuplicateName(name) if name == "local"));
+}
+
+// ---- the conversation port ------------------------------------------------
+
+#[tokio::test]
+async fn the_port_round_trips_a_conversation() {
+    let harness = Harness::new();
+    let service = ConversationServiceImpl::new(harness.conversation_usecase);
+
+    let created = service
+        .create_conversation(
+            &general(),
+            CreateConversationRequest {
+                system_prompt: Some("Be brief.".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(created.turns.len(), 1);
+    assert_eq!(created.turns[0].role, apis::agent::TurnRole::System);
+    assert_eq!(created.turns[0].parts[0].kind, PartKind::Text);
+    assert_eq!(created.turns[0].parts[0].text.as_deref(), Some("Be brief."));
+    assert_eq!(created.active_path, vec![created.turns[0].id]);
+
+    let read = service
+        .get_conversation(&general(), created.id)
+        .await
+        .unwrap();
+    assert_eq!(read.id, created.id);
+    assert_eq!(read.owner_code, "user1");
+}
+
+#[tokio::test]
+async fn a_conversation_of_someone_else_is_not_found_over_the_port() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let service = ConversationServiceImpl::new(harness.conversation_usecase);
+
+    let err = service
+        .get_conversation(&actor("user2", apis::user::Role::General), conversation_id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::NotFound));
+}
+
+#[tokio::test]
+async fn a_message_carries_its_parts_over_the_port() {
+    let harness = Harness::new();
+    let service = ConversationServiceImpl::new(harness.conversation_usecase);
+
+    let created = service
+        .create_conversation(&general(), CreateConversationRequest::default())
+        .await
+        .unwrap();
+
+    let turn = service
+        .send_message(
+            &general(),
+            created.id,
+            SendMessageRequest {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(turn.role, apis::agent::TurnRole::User);
+    assert_eq!(turn.parts.len(), 1);
+    assert_eq!(turn.parts[0].kind, PartKind::Text);
+}
+
+#[tokio::test]
+async fn a_replys_parts_survive_the_crossing() {
+    let harness = Harness::new();
+    let service = ConversationServiceImpl::new(harness.conversation_usecase);
+
+    let created = service
+        .create_conversation(&general(), CreateConversationRequest::default())
+        .await
+        .unwrap();
+    let question = service
+        .send_message(
+            &general(),
+            created.id,
+            SendMessageRequest {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let reply = service
+        .record_reply(
+            &general(),
+            created.id,
+            apis::agent::RecordReplyRequest {
+                turn_id: None,
+                parent_turn_id: question.id,
+                parts: vec![
+                    PartData {
+                        kind: PartKind::Reasoning,
+                        text: Some("thinking".into()),
+                        data: None,
+                    },
+                    PartData {
+                        kind: PartKind::ToolCall,
+                        text: None,
+                        data: Some(serde_json::json!({"name": "search"})),
+                    },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(reply.role, apis::agent::TurnRole::Agent);
+    assert_eq!(reply.parts.len(), 2);
+    assert_eq!(reply.parts[0].kind, PartKind::Reasoning);
+    assert_eq!(reply.parts[1].kind, PartKind::ToolCall);
+    assert_eq!(
+        reply.parts[1]
+            .data
+            .as_ref()
+            .and_then(|d| d.get("name"))
+            .and_then(|n| n.as_str()),
+        Some("search")
+    );
+}
+
+// ---- the credential port --------------------------------------------------
+
+#[tokio::test]
+async fn the_credential_port_refuses_a_general_user() {
+    let harness = Harness::new();
+    let service = CredentialServiceImpl::new(harness.credential_usecase);
+
+    let err = service
+        .create_credential(
+            &general(),
+            CreateCredentialRequest {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_credential_port_discloses_the_key_only_where_it_may() {
+    let harness = Harness::new();
+    let service = CredentialServiceImpl::new(harness.credential_usecase);
+
+    let created = service
+        .create_credential(
+            &admin(),
+            CreateCredentialRequest {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "super-secret".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.api_key.as_deref(), Some("super-secret"));
+
+    // The list shows every caller every credential, so it does not
+    // carry the key.
+    let list = service.list_credentials(&admin()).await.unwrap();
+    assert_eq!(list.credentials.len(), 1);
+    assert_eq!(list.credentials[0].api_key, None);
+
+    // The active credential does carry it: the desktop app needs it
+    // to call the model.
+    service
+        .activate_credential(&root(), created.id)
+        .await
+        .unwrap();
+    let active = service.get_active_credential(&general()).await.unwrap();
+    assert_eq!(active.api_key.as_deref(), Some("super-secret"));
+}
+
+#[tokio::test]
+async fn there_is_no_active_credential_before_one_is_activated() {
+    let harness = Harness::new();
+    let service = CredentialServiceImpl::new(harness.credential_usecase);
+
+    let err = service.get_active_credential(&general()).await.unwrap_err();
+    assert!(matches!(err, AgentApiError::NoActiveCredential));
+}
+
+#[tokio::test]
+async fn an_unknown_credential_is_not_found_over_the_port() {
+    let harness = Harness::new();
+    let service = CredentialServiceImpl::new(harness.credential_usecase);
+
+    let err = service
+        .get_credential(&admin(), Uuid::new_v4())
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::NotFound));
+}
+
+// ---- the actor ------------------------------------------------------------
+
+#[test]
+fn the_actor_carries_the_caller_and_their_role() {
+    let actor: Actor = general();
+    assert_eq!(actor.user_code, "user1");
+    assert_eq!(actor.role, apis::user::Role::General);
+}

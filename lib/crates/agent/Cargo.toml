@@ -1,0 +1,28 @@
+[package]
+name = "agent"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+sqlx = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+# `chrono` provides the `DateTime<Utc>` carried on every aggregate's
+# `created_at` / `updated_at` columns.
+chrono = { workspace = true }
+# `serde_json` carries the structured payload of a `tool_call`,
+# `tool_result` or `error` part, stored as JSONB.
+serde_json = { workspace = true }
+# `uuid` is the primary key type of every table this crate owns, and
+# the id the client may supply for an idempotent write.
+uuid = { workspace = true }
+# `apis` provides the outbound `ConversationService` / `CredentialService`
+# ports the facade implements. Path-dep because both crates share the
+# workspace.
+apis = { path = "../apis" }
+
+[dev-dependencies]
+dotenvy = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }

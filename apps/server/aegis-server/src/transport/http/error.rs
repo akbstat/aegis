@@ -64,6 +64,9 @@ pub enum ApiError {
     Structures(#[from] apis::structures::StructureApiError),
 
     #[error("{0}")]
+    Agent(#[from] apis::agent::AgentApiError),
+
+    #[error("{0}")]
     LogIngest(#[from] logging_utils::IngestorError),
 
     #[error("validation failed: {0}")]
@@ -86,6 +89,7 @@ impl ApiError {
             Self::SdtmProject(e) => sdtm_project_status(e),
             Self::Structures(e) => structures_status(e),
             Self::Mission(e) => mission_status(e),
+            Self::Agent(e) => agent_status(e),
             Self::LogIngest(e) => log_ingest_status(e),
             Self::Validation(_) => StatusCode::BAD_REQUEST,
             Self::Forbidden => StatusCode::FORBIDDEN,
@@ -104,6 +108,7 @@ impl ApiError {
             Self::SdtmProject(e) => sdtm_project_code(e),
             Self::Structures(e) => structures_code(e),
             Self::Mission(e) => mission_code(e),
+            Self::Agent(e) => agent_code(e),
             Self::LogIngest(e) => log_ingest_code(e),
             Self::Validation(_) => "validation_failed",
             Self::Forbidden => "forbidden",
@@ -426,6 +431,31 @@ fn mission_code(e: &apis::mission::MissionApiError) -> &'static str {
         MissionApiError::DuplicateMission { .. } => "duplicate_mission",
         MissionApiError::DuplicateAssignee { .. } => "duplicate_assignee",
         MissionApiError::Repository(_) => "repository_error",
+    }
+}
+
+fn agent_status(e: &apis::agent::AgentApiError) -> StatusCode {
+    use apis::agent::AgentApiError;
+    match e {
+        AgentApiError::Validation(_) => StatusCode::BAD_REQUEST,
+        AgentApiError::NotFound | AgentApiError::NoActiveCredential => StatusCode::NOT_FOUND,
+        AgentApiError::Forbidden => StatusCode::FORBIDDEN,
+        AgentApiError::DuplicateName(_) => StatusCode::CONFLICT,
+        AgentApiError::Repository(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+fn agent_code(e: &apis::agent::AgentApiError) -> &'static str {
+    use apis::agent::AgentApiError;
+    match e {
+        AgentApiError::Validation(_) => "validation_failed",
+        AgentApiError::NotFound => "not_found",
+        // The application has no LLM configured — a state the desktop
+        // app reports differently from a missing credential.
+        AgentApiError::NoActiveCredential => "no_active_credential",
+        AgentApiError::Forbidden => "forbidden",
+        AgentApiError::DuplicateName(_) => "duplicate_name",
+        AgentApiError::Repository(_) => "repository_error",
     }
 }
 

@@ -215,10 +215,162 @@ fn build_app(pool: PgPool) -> Router {
         sdtm_project: Arc::new(NullSdtmProjectService)
             as Arc<dyn apis::sdtm_project::SdtmProjectService>,
         structures: Arc::new(NullStructureService) as Arc<dyn apis::structures::StructureService>,
+        agent_conversations: Arc::new(NullAgentConversationService)
+            as Arc<dyn apis::agent::ConversationService>,
+        agent_credentials: Arc::new(NullAgentCredentialService)
+            as Arc<dyn apis::agent::CredentialService>,
         log_ingestor: build_unused_log_ingestor(),
     };
 
     http_router(state)
+}
+
+/// Stub [`apis::agent::ConversationService`] for the live-DB auth
+/// test. Every method `unimplemented!()`s — this test never exercises
+/// the agent endpoints.
+struct NullAgentConversationService;
+
+#[async_trait::async_trait]
+impl apis::agent::ConversationService for NullAgentConversationService {
+    async fn list_conversations(
+        &self,
+        _actor: &apis::agent::Actor,
+    ) -> Result<apis::agent::ConversationList, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn create_conversation(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateConversationRequest,
+    ) -> Result<apis::agent::ConversationView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_conversation(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+    ) -> Result<apis::agent::ConversationView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn delete_conversation(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+    ) -> Result<(), apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn send_message(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::SendMessageRequest,
+    ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn record_reply(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::RecordReplyRequest,
+    ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn fork(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::ForkRequest,
+    ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn switch_branch(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::SwitchBranchRequest,
+    ) -> Result<(), apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn set_system_prompt(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::SetSystemPromptRequest,
+    ) -> Result<(), apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn create_summary(
+        &self,
+        _actor: &apis::agent::Actor,
+        _conversation_id: uuid::Uuid,
+        _req: apis::agent::CreateSummaryRequest,
+    ) -> Result<apis::agent::SummaryView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+}
+
+/// Stub [`apis::agent::CredentialService`] for the live-DB auth
+/// test. Every method `unimplemented!()`s — this test never exercises
+/// the agent endpoints.
+struct NullAgentCredentialService;
+
+#[async_trait::async_trait]
+impl apis::agent::CredentialService for NullAgentCredentialService {
+    async fn list_credentials(
+        &self,
+        _actor: &apis::agent::Actor,
+    ) -> Result<apis::agent::CredentialList, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _credential_id: uuid::Uuid,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_active_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn create_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateCredentialRequest,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn update_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _credential_id: uuid::Uuid,
+        _req: apis::agent::UpdateCredentialRequest,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn delete_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _credential_id: uuid::Uuid,
+    ) -> Result<(), apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn activate_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _credential_id: uuid::Uuid,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn deactivate_credential(
+        &self,
+        _actor: &apis::agent::Actor,
+        _credential_id: uuid::Uuid,
+    ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
 }
 
 /// Stub [`apis::structures::StructureService`] for the live-DB auth

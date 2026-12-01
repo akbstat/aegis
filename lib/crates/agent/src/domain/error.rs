@@ -1,0 +1,62 @@
+//! Domain-level failures.
+//!
+//! These are the invariants the tree and the credential set enforce.
+//! The usecase wraps them in a `UsecaseError`; the adapter maps them
+//! onto the apis error surface.
+
+use thiserror::Error;
+
+/// Every way a domain invariant can be broken.
+#[derive(Debug, Error)]
+pub enum DomainError {
+    #[error("text must not be empty")]
+    EmptyText,
+
+    #[error("name must not be empty")]
+    EmptyName,
+
+    #[error("base url must not be empty")]
+    EmptyBaseUrl,
+
+    #[error("api key must not be empty")]
+    EmptyApiKey,
+
+    #[error("model id must not be empty")]
+    EmptyModelId,
+
+    #[error("conversation not found")]
+    ConversationNotFound,
+
+    /// The row the driver asked for is gone. The more specific
+    /// variants below name *what* was not found; this one is the
+    /// driver's own "no rows" case.
+    #[error("not found")]
+    NotFound,
+
+    #[error("turn not found")]
+    TurnNotFound,
+
+    #[error("credential not found")]
+    CredentialNotFound,
+
+    #[error("no active credential")]
+    NoActiveCredential,
+
+    #[error("credential name already exists: {0}")]
+    DuplicateName(String),
+
+    #[error("the turn does not belong to the conversation")]
+    TurnNotInConversation,
+
+    #[error("only a user turn can be forked")]
+    NotAUserTurn,
+
+    #[error("the first message of a conversation cannot be forked")]
+    CannotForkFirstMessage,
+
+    #[error("a summary already covers this point")]
+    DuplicateSummary,
+
+    #[error("repository error: {0}")]
+    Repository(String),
+}

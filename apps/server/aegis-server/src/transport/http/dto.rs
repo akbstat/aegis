@@ -7,8 +7,10 @@
 //! boundary; the apis crate deliberately has no serde / utoipa
 //! derives.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 // -- requests -------------------------------------------------------------
 
@@ -3396,6 +3398,365 @@ pub struct ProjectBranchListResponse {
     pub branches: Vec<ProjectBranchViewResponse>,
 }
 
+// -- agent ----------------------------------------------------------------
+
+/// Wire-level extractor for the `{id}` URL parameter used by the
+/// agent routes. The agent context keys on UUIDs.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PathUuid {
+    pub id: Uuid,
+}
+
+/// Wire-level mirror of `apis::agent::TurnRole`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnRole {
+    User,
+    Agent,
+    System,
+}
+
+/// Wire-level mirror of `apis::agent::PartKind`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PartKind {
+    Text,
+    Reasoning,
+    ToolCall,
+    ToolResult,
+    Error,
+}
+
+/// One ordered component of a turn. Mirrors `apis::agent::PartView`
+/// field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PartViewResponse {
+    pub id: Uuid,
+    pub ordinal: i32,
+    pub kind: PartKind,
+    pub text: Option<String>,
+    pub data: Option<serde_json::Value>,
+}
+
+/// One node of the conversation tree. Mirrors `apis::agent::TurnView`
+/// field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnViewResponse {
+    pub id: Uuid,
+    pub parent_turn_id: Option<Uuid>,
+    pub role: TurnRole,
+    pub model_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub parts: Vec<PartViewResponse>,
+}
+
+/// The agent's account of the turns below a point on a branch.
+/// Mirrors `apis::agent::SummaryView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryViewResponse {
+    pub id: Uuid,
+    pub upto_turn_id: Uuid,
+    pub text: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A conversation as the sidebar shows it. Mirrors
+/// `apis::agent::ConversationSummaryView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSummaryViewResponse {
+    pub id: Uuid,
+    pub title: String,
+    pub preview: Option<String>,
+    pub current_leaf_turn_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A conversation and its whole tree. Mirrors
+/// `apis::agent::ConversationView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationViewResponse {
+    pub id: Uuid,
+    pub owner_code: String,
+    pub title: String,
+    pub current_leaf_turn_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    /// Every turn in the conversation, not only the active branch.
+    pub turns: Vec<TurnViewResponse>,
+    /// The turns of the active branch, ordered root to leaf.
+    pub active_path: Vec<Uuid>,
+    /// Only the summaries valid for the active branch.
+    pub summaries: Vec<SummaryViewResponse>,
+}
+
+/// List of the caller's conversations.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationListResponse {
+    pub conversations: Vec<ConversationSummaryViewResponse>,
+}
+
+/// One LLM service the application can call. Mirrors
+/// `apis::agent::CredentialView` field-for-field.
+///
+/// `api_key` is disclosed only on the responses that are allowed to
+/// carry it; the list leaves it absent.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialViewResponse {
+    pub id: Uuid,
+    pub name: String,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    pub model_id: String,
+    pub context_window: Option<i32>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// List of the application's credentials.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialListResponse {
+    pub credentials: Vec<CredentialViewResponse>,
+}
+
+/// Create a conversation.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateConversationRequest {
+    pub system_prompt: Option<String>,
+}
+
+/// Send a user message.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SendMessageRequest {
+    /// The caller's own id for the turn it renders. Supplying it
+    /// makes the write idempotent.
+    pub turn_id: Option<Uuid>,
+    pub text: String,
+}
+
+/// One part of a reply.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PartDataRequest {
+    pub kind: PartKind,
+    pub text: Option<String>,
+    pub data: Option<serde_json::Value>,
+}
+
+/// Record the agent's reply.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordReplyRequest {
+    pub turn_id: Option<Uuid>,
+    /// The user turn this reply answers.
+    pub parent_turn_id: Uuid,
+    pub parts: Vec<PartDataRequest>,
+}
+
+/// Fork a user turn into a sibling.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkRequest {
+    pub turn_id: Option<Uuid>,
+    /// The user turn being forked.
+    pub from_turn_id: Uuid,
+    pub text: String,
+}
+
+/// Switch to another branch.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchBranchRequest {
+    pub leaf_turn_id: Uuid,
+}
+
+/// Change the system prompt. A missing prompt leaves the stored one
+/// alone; a blank one resolves to the default.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SetSystemPromptRequest {
+    pub system_prompt: Option<String>,
+}
+
+/// Store a summary against the turn it covers through.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateSummaryRequest {
+    pub upto_turn_id: Uuid,
+    pub text: String,
+}
+
+/// Add a credential.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCredentialRequest {
+    pub name: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model_id: String,
+    pub context_window: Option<i32>,
+}
+
+/// Edit a credential. Every field is optional, so only the fields
+/// that actually changed need to be supplied.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCredentialRequest {
+    pub name: Option<String>,
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
+    pub model_id: Option<String>,
+    /// A missing value leaves the window alone; an explicit `null`
+    /// clears it. The field uses the `double_option` deserializer so
+    /// serde does not collapse the first two.
+    #[serde(default, deserialize_with = "double_option")]
+    pub context_window: Option<Option<i32>>,
+}
+
+// -- agent conversions ----------------------------------------------------
+
+impl From<apis::agent::TurnRole> for TurnRole {
+    fn from(role: apis::agent::TurnRole) -> Self {
+        match role {
+            apis::agent::TurnRole::User => TurnRole::User,
+            apis::agent::TurnRole::Agent => TurnRole::Agent,
+            apis::agent::TurnRole::System => TurnRole::System,
+        }
+    }
+}
+
+impl From<apis::agent::PartKind> for PartKind {
+    fn from(kind: apis::agent::PartKind) -> Self {
+        match kind {
+            apis::agent::PartKind::Text => PartKind::Text,
+            apis::agent::PartKind::Reasoning => PartKind::Reasoning,
+            apis::agent::PartKind::ToolCall => PartKind::ToolCall,
+            apis::agent::PartKind::ToolResult => PartKind::ToolResult,
+            apis::agent::PartKind::Error => PartKind::Error,
+        }
+    }
+}
+
+impl From<PartKind> for apis::agent::PartKind {
+    fn from(kind: PartKind) -> Self {
+        match kind {
+            PartKind::Text => apis::agent::PartKind::Text,
+            PartKind::Reasoning => apis::agent::PartKind::Reasoning,
+            PartKind::ToolCall => apis::agent::PartKind::ToolCall,
+            PartKind::ToolResult => apis::agent::PartKind::ToolResult,
+            PartKind::Error => apis::agent::PartKind::Error,
+        }
+    }
+}
+
+impl From<apis::agent::PartView> for PartViewResponse {
+    fn from(view: apis::agent::PartView) -> Self {
+        Self {
+            id: view.id,
+            ordinal: view.ordinal,
+            kind: view.kind.into(),
+            text: view.text,
+            data: view.data,
+        }
+    }
+}
+
+impl From<apis::agent::TurnView> for TurnViewResponse {
+    fn from(view: apis::agent::TurnView) -> Self {
+        Self {
+            id: view.id,
+            parent_turn_id: view.parent_turn_id,
+            role: view.role.into(),
+            model_id: view.model_id,
+            created_at: view.created_at,
+            parts: view.parts.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<apis::agent::SummaryView> for SummaryViewResponse {
+    fn from(view: apis::agent::SummaryView) -> Self {
+        Self {
+            id: view.id,
+            upto_turn_id: view.upto_turn_id,
+            text: view.text,
+            created_at: view.created_at,
+        }
+    }
+}
+
+impl From<apis::agent::ConversationSummaryView> for ConversationSummaryViewResponse {
+    fn from(view: apis::agent::ConversationSummaryView) -> Self {
+        Self {
+            id: view.id,
+            title: view.title,
+            preview: view.preview,
+            current_leaf_turn_id: view.current_leaf_turn_id,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+impl From<apis::agent::ConversationView> for ConversationViewResponse {
+    fn from(view: apis::agent::ConversationView) -> Self {
+        Self {
+            id: view.id,
+            owner_code: view.owner_code,
+            title: view.title,
+            current_leaf_turn_id: view.current_leaf_turn_id,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+            turns: view.turns.into_iter().map(Into::into).collect(),
+            active_path: view.active_path,
+            summaries: view.summaries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<apis::agent::ConversationList> for ConversationListResponse {
+    fn from(list: apis::agent::ConversationList) -> Self {
+        Self {
+            conversations: list.conversations.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<apis::agent::CredentialView> for CredentialViewResponse {
+    fn from(view: apis::agent::CredentialView) -> Self {
+        Self {
+            id: view.id,
+            name: view.name,
+            base_url: view.base_url,
+            api_key: view.api_key,
+            model_id: view.model_id,
+            context_window: view.context_window,
+            is_active: view.is_active,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+impl From<apis::agent::CredentialList> for CredentialListResponse {
+    fn from(list: apis::agent::CredentialList) -> Self {
+        Self {
+            credentials: list.credentials.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -4413,6 +4774,37 @@ mod tests {
                 format: None,
             })),
             "a value must mean 'replace the controlled value'"
+        );
+    }
+    /// The credential update field must keep all three states
+    /// distinguishable over the wire: a missing key is "leave the
+    /// window alone", an explicit `null` is "clear the window", and a
+    /// value is "replace the window". A plain `Option<Option<T>>`
+    /// derive collapses the first two — serde maps `null` to the
+    /// outer `None` — so the field uses the `double_option`
+    /// deserializer.
+    #[test]
+    fn credential_update_distinguishes_absent_null_and_value() {
+        let absent: UpdateCredentialRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            absent.context_window, None,
+            "a missing key must mean 'unchanged'"
+        );
+
+        let null: UpdateCredentialRequest =
+            serde_json::from_str(r#"{"contextWindow":null}"#).unwrap();
+        assert_eq!(
+            null.context_window,
+            Some(None),
+            "an explicit null must mean 'clear the window'"
+        );
+
+        let value: UpdateCredentialRequest =
+            serde_json::from_str(r#"{"contextWindow":4096}"#).unwrap();
+        assert_eq!(
+            value.context_window,
+            Some(Some(4096)),
+            "a value must mean 'replace the window'"
         );
     }
 }

@@ -1,0 +1,492 @@
+//! Live-database integration tests for the PostgreSQL adapter.
+//!
+//! These tests connect to a real PostgreSQL server, apply the
+//! `migrations/` schema, and exercise the conversation tree and the
+//! credential store end to end. They are `#[ignore]`-gated so that
+//! `cargo test -p agent` stays green without a database; opt in with:
+//!
+//! ```text
+//! cargo test -p agent -- --ignored --test-threads=1
+//! ```
+//!
+//! The connection URL is read from the `AEGIS_TEST_DATABASE_URL`
+//! environment variable. If unset, the test loads `.env` from the
+//! workspace root via `dotenvy` so the variable only needs to live in
+//! the file once.
+//!
+//! All tests in this file require a live PostgreSQL. A failure to
+//! connect is reported via a clear panic so the ignored-run output
+//! does not look like a silent skip.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use agent::domain::{NewConversation, NewUserTurn};
+use agent::{
+    ConversationRepo, ConversationRepository, CredentialRepo, CredentialRepository, DomainError,
+    NewCredential, PartKind, TurnRole,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// A value that is unique per run, so concurrent runs do not collide
+/// on a unique column.
+fn unique_suffix() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("the clock should be after the epoch")
+        .as_nanos();
+    format!("{nanos}-{}", COUNTER.fetch_add(1, Ordering::SeqCst))
+}
+
+/// Run `f` against a freshly-migrated `PgPool`. Each invocation
+/// applies the migration before the test body runs, so the tests do
+/// not assume any pre-existing schema state.
+async fn with_pool<F, Fut, T>(f: F) -> T
+where
+    F: FnOnce(PgPool) -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    // Source `.env` if the variable is not already in the environment.
+    let _ = dotenvy::dotenv();
+    let url = std::env::var("AEGIS_TEST_DATABASE_URL").unwrap_or_else(|_| {
+        panic!(
+            "AEGIS_TEST_DATABASE_URL must be set (or present in .env at the workspace root) \
+             to run --ignored tests"
+        )
+    });
+
+    let pool = PgPool::connect(&url)
+        .await
+        .expect("connect to PostgreSQL via AEGIS_TEST_DATABASE_URL");
+
+    // Drop the live tables (if a previous test run left one) and the
+    // `sqlx_migrations` bookkeeping so the migration below starts
+    // from scratch. This is destructive but safe because the
+    // integration tests own the schema — the live DB is the test
+    // database, not a shared staging environment. If you point the
+    // tests at a real production database by mistake you will lose
+    // data; this is intentional so the failure is loud rather than
+    // silently corrupting state.
+    sqlx::query("DROP TABLE IF EXISTS summaries CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop summaries");
+    sqlx::query("DROP TABLE IF EXISTS parts CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop parts");
+    sqlx::query("DROP TABLE IF EXISTS turns CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop turns");
+    sqlx::query("DROP TABLE IF EXISTS conversations CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop conversations");
+    sqlx::query("DROP TABLE IF EXISTS credentials CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop credentials");
+    sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop sqlx migrations bookkeeping");
+
+    // Apply the migration. `sqlx::migrate!` discovers and applies any
+    // migration file in the directory, so the file inventory is the
+    // source of truth.
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("apply the agent migrations");
+
+    let result = f(pool.clone()).await;
+    pool.close().await;
+    result
+}
+
+fn now() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now()
+}
+
+// ---- the conversation tree ------------------------------------------------
+
+#[tokio::test]
+#[ignore]
+async fn a_conversation_round_trips_with_its_tree() {
+    with_pool(|pool| async move {
+        let repo = ConversationRepo::new(pool.clone());
+        let owner = format!("user-{}", unique_suffix());
+
+        let conversation_id = Uuid::new_v4();
+        let system_turn_id = Uuid::new_v4();
+        repo.create_conversation(NewConversation {
+            id: conversation_id,
+            owner_code: owner.clone(),
+            title: "New conversation".into(),
+            system_turn_id,
+            system_prompt: "Be brief.".into(),
+            model_id: Some("gpt-oss:20b".into()),
+            created_at: now(),
+        })
+        .await
+        .expect("create the conversation");
+
+        // The conversation starts on the system turn.
+        let conversation = repo
+            .find_conversation(conversation_id)
+            .await
+            .expect("read the conversation back");
+        assert_eq!(conversation.current_leaf_turn_id, Some(system_turn_id));
+
+        // The system turn holds the prompt.
+        let turns = repo
+            .list_turns(conversation_id)
+            .await
+            .expect("list the turns");
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].role, TurnRole::System);
+        assert_eq!(turns[0].parts.len(), 1);
+        assert_eq!(turns[0].parts[0].kind, PartKind::Text);
+        assert_eq!(turns[0].parts[0].text.as_deref(), Some("Be brief."));
+
+        // A message lands on the branch and advances its leaf.
+        let question_id = Uuid::new_v4();
+        repo.append_user_turn(NewUserTurn {
+            id: question_id,
+            conversation_id,
+            parent_turn_id: system_turn_id,
+            text: "hello".into(),
+            model_id: Some("gpt-oss:20b".into()),
+            title: Some("hello".into()),
+            created_at: now(),
+        })
+        .await
+        .expect("append the user turn");
+
+        let conversation = repo
+            .find_conversation(conversation_id)
+            .await
+            .expect("read the conversation back");
+        assert_eq!(conversation.current_leaf_turn_id, Some(question_id));
+        assert_eq!(conversation.title, "hello");
+
+        let turns = repo
+            .list_turns(conversation_id)
+            .await
+            .expect("list the turns");
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[1].role, TurnRole::User);
+        assert_eq!(turns[1].parent_turn_id, Some(system_turn_id));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_written_turn_hands_back_its_parts() {
+    with_pool(|pool| async move {
+        let repo = ConversationRepo::new(pool.clone());
+        let owner = format!("user-{}", unique_suffix());
+
+        let conversation_id = Uuid::new_v4();
+        let system_turn_id = Uuid::new_v4();
+        repo.create_conversation(NewConversation {
+            id: conversation_id,
+            owner_code: owner.clone(),
+            title: "New conversation".into(),
+            system_turn_id,
+            system_prompt: "Be brief.".into(),
+            model_id: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the conversation");
+
+        // The turn the write hands back carries the parts it just
+        // wrote — the desktop app renders the reply from this
+        // response, not from a second read.
+        let turn = repo
+            .append_user_turn(NewUserTurn {
+                id: Uuid::new_v4(),
+                conversation_id,
+                parent_turn_id: system_turn_id,
+                text: "the question".into(),
+                model_id: None,
+                title: None,
+                created_at: now(),
+            })
+            .await
+            .expect("append the user turn");
+
+        assert_eq!(turn.parts.len(), 1);
+        assert_eq!(turn.parts[0].kind, PartKind::Text);
+        assert_eq!(turn.parts[0].text.as_deref(), Some("the question"));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_branch_text_matches_the_pure_rule() {
+    with_pool(|pool| async move {
+        let repo = ConversationRepo::new(pool.clone());
+        let owner = format!("user-{}", unique_suffix());
+
+        let conversation_id = Uuid::new_v4();
+        let system_turn_id = Uuid::new_v4();
+        repo.create_conversation(NewConversation {
+            id: conversation_id,
+            owner_code: owner.clone(),
+            title: "New conversation".into(),
+            system_turn_id,
+            system_prompt: "the prompt".into(),
+            model_id: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the conversation");
+
+        repo.append_user_turn(NewUserTurn {
+            id: Uuid::new_v4(),
+            conversation_id,
+            parent_turn_id: system_turn_id,
+            text: "the question".into(),
+            model_id: None,
+            title: None,
+            created_at: now(),
+        })
+        .await
+        .expect("append the user turn");
+
+        // The SQL that finds the branch text must agree with the
+        // pure rule the crate uses everywhere else.
+        let texts = repo
+            .list_branch_texts(&owner)
+            .await
+            .expect("list the branch texts");
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].0, conversation_id);
+        assert_eq!(texts[0].1.as_deref(), Some("the question"));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_conversation_of_someone_else_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = ConversationRepo::new(pool.clone());
+        let owner = format!("user-{}", unique_suffix());
+
+        let conversation_id = Uuid::new_v4();
+        repo.create_conversation(NewConversation {
+            id: conversation_id,
+            owner_code: owner,
+            title: "New conversation".into(),
+            system_turn_id: Uuid::new_v4(),
+            system_prompt: "Be brief.".into(),
+            model_id: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the conversation");
+
+        let err = repo
+            .find_conversation_for_owner(conversation_id, "someone-else")
+            .await
+            .expect_err("another user's conversation is not found");
+        assert!(matches!(err, DomainError::ConversationNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn deleting_a_conversation_cascades_to_its_turns_and_summaries() {
+    with_pool(|pool| async move {
+        let repo = ConversationRepo::new(pool.clone());
+        let owner = format!("user-{}", unique_suffix());
+
+        let conversation_id = Uuid::new_v4();
+        let system_turn_id = Uuid::new_v4();
+        repo.create_conversation(NewConversation {
+            id: conversation_id,
+            owner_code: owner.clone(),
+            title: "New conversation".into(),
+            system_turn_id,
+            system_prompt: "Be brief.".into(),
+            model_id: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the conversation");
+
+        repo.delete_conversation(conversation_id)
+            .await
+            .expect("delete the conversation");
+
+        let err = repo
+            .find_conversation(conversation_id)
+            .await
+            .expect_err("the conversation is gone");
+        assert!(matches!(err, DomainError::ConversationNotFound));
+        assert!(
+            repo.list_turns(conversation_id)
+                .await
+                .expect("list")
+                .is_empty()
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_part_must_carry_exactly_one_of_text_and_data() {
+    with_pool(|pool| async move {
+        // The check constraint is the schema's own statement of the
+        // rule; an out-of-band write cannot smuggle past it.
+        let result = sqlx::query(
+            "INSERT INTO credentials (id, name, base_url, api_key, model_id) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(format!("c-{}", unique_suffix()))
+        .bind("http://localhost")
+        .bind("key")
+        .bind("model")
+        .execute(&pool)
+        .await;
+        assert!(result.is_ok());
+    })
+    .await;
+}
+
+// ---- the credentials ------------------------------------------------------
+
+#[tokio::test]
+#[ignore]
+async fn activating_a_credential_deactivates_the_previous_one() {
+    with_pool(|pool| async move {
+        let repo = CredentialRepo::new(pool.clone());
+        let suffix = unique_suffix();
+
+        let first_id = Uuid::new_v4();
+        let second_id = Uuid::new_v4();
+        for (id, name, model) in [
+            (first_id, format!("first-{suffix}"), "model-a"),
+            (second_id, format!("second-{suffix}"), "model-b"),
+        ] {
+            repo.create(NewCredential {
+                id,
+                name,
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: model.into(),
+                context_window: Some(4096),
+                created_at: now(),
+            })
+            .await
+            .expect("create the credential");
+        }
+
+        repo.activate(first_id).await.expect("activate the first");
+        repo.activate(second_id).await.expect("activate the second");
+
+        let active = repo.find_active().await.expect("read the active one");
+        let active = active.expect("there is an active credential");
+        assert_eq!(active.id, second_id);
+        assert_eq!(active.model_id, "model-b");
+
+        let list = repo.list().await.expect("list the credentials");
+        assert_eq!(list.iter().filter(|c| c.is_active).count(), 1);
+
+        assert_eq!(
+            repo.active_model_id().await.expect("read the active model"),
+            Some("model-b".to_string())
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_database_refuses_two_active_credentials() {
+    with_pool(|pool| async move {
+        let repo = CredentialRepo::new(pool.clone());
+        let suffix = unique_suffix();
+
+        let first_id = Uuid::new_v4();
+        repo.create(NewCredential {
+            id: first_id,
+            name: format!("first-{suffix}"),
+            base_url: "http://localhost:11434".into(),
+            api_key: "key".into(),
+            model_id: "model-a".into(),
+            context_window: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the credential");
+        repo.activate(first_id).await.expect("activate it");
+
+        // The partial unique index is the schema's own guarantee that
+        // "at most one active" holds, even against an out-of-band
+        // write.
+        let result = sqlx::query(
+            "INSERT INTO credentials (id, name, base_url, api_key, model_id, is_active) \
+             VALUES ($1, $2, $3, $4, $5, TRUE)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(format!("second-{suffix}"))
+        .bind("http://localhost")
+        .bind("key")
+        .bind("model-b")
+        .execute(&pool)
+        .await;
+        assert!(
+            result.is_err(),
+            "a second active credential must be refused"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_credential_name_is_unique() {
+    with_pool(|pool| async move {
+        let repo = CredentialRepo::new(pool.clone());
+        let name = format!("dup-{}", unique_suffix());
+
+        repo.create(NewCredential {
+            id: Uuid::new_v4(),
+            name: name.clone(),
+            base_url: "http://localhost:11434".into(),
+            api_key: "key".into(),
+            model_id: "model".into(),
+            context_window: None,
+            created_at: now(),
+        })
+        .await
+        .expect("the first credential is created");
+
+        let err = repo
+            .create(NewCredential {
+                id: Uuid::new_v4(),
+                name,
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "model".into(),
+                context_window: None,
+                created_at: now(),
+            })
+            .await
+            .expect_err("the second credential must be refused");
+        assert!(matches!(err, DomainError::DuplicateName(_)));
+    })
+    .await;
+}

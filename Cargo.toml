@@ -2,6 +2,7 @@
 members = [
     "apps/desktop/aegis-desktop/src-tauri",
     "apps/server/aegis-server",
+    "lib/crates/agent",
     "lib/crates/apis",
     "lib/crates/auth", "lib/crates/crf", "lib/crates/domain-model",
     "lib/crates/logging-utils",
@@ -24,6 +25,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "migrate",
     "chrono",
     "json",
+    "uuid",
 ] }
 tokio = { version = "1.53", features = ["macros", "rt-multi-thread"] }
 argon2 = "0.5.3"
@@ -40,7 +42,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2"
 tower-http = { version = "0.7.0", features = ["trace"] }
-utoipa = { version = "5.5.0", features = ["axum_extras", "debug", "chrono"] }
+utoipa = { version = "5.5.0", features = ["axum_extras", "debug", "chrono", "uuid"] }
 utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
 utoipa-axum = { version = "0.2.0", features = ["debug"] }
 tower = "0.5.3"
@@ -72,6 +74,11 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 # without depending on the server's signing key. Centralized so the
 # desktop `Cargo.toml` stays a one-liner.
 base64 = "0.22"
+# `uuid` mints and carries the primary keys of the `agent` crate's
+# tables (conversations, turns, parts, summaries, credentials) and
+# the ids that cross the `apis::agent` port. The `v4` feature gives
+# random ids; `serde` lets them ride on wire DTOs.
+uuid = { version = "1.24", features = ["v4", "serde"] }
 # `nanoid` mints the URL-safe device prefix persisted to
 # `<app_data_dir>/aegis-desktop-device-prefix`. The default 21-char
 # length + alphanumeric + `-_` alphabet gives ~10^36 ids, so collisions

@@ -1,0 +1,131 @@
+//! View DTOs — what the usecases hand back.
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::domain::{Part, PartKind, Summary, Turn, TurnRole};
+
+/// One ordered component of a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartView {
+    pub id: Uuid,
+    pub ordinal: i32,
+    pub kind: PartKind,
+    pub text: Option<String>,
+    pub data: Option<Value>,
+}
+
+impl From<Part> for PartView {
+    fn from(part: Part) -> Self {
+        Self {
+            id: part.id,
+            ordinal: part.ordinal,
+            kind: part.kind,
+            text: part.text,
+            data: part.data,
+        }
+    }
+}
+
+/// One node in the conversation tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnView {
+    pub id: Uuid,
+    pub parent_turn_id: Option<Uuid>,
+    pub role: TurnRole,
+    pub model_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub parts: Vec<PartView>,
+}
+
+impl From<Turn> for TurnView {
+    fn from(turn: Turn) -> Self {
+        Self {
+            id: turn.id,
+            parent_turn_id: turn.parent_turn_id,
+            role: turn.role,
+            model_id: turn.model_id,
+            created_at: turn.created_at,
+            parts: turn.parts.into_iter().map(PartView::from).collect(),
+        }
+    }
+}
+
+/// The agent's account of the turns below a point on a branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryView {
+    pub id: Uuid,
+    pub upto_turn_id: Uuid,
+    pub text: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<Summary> for SummaryView {
+    fn from(summary: Summary) -> Self {
+        Self {
+            id: summary.id,
+            upto_turn_id: summary.upto_turn_id,
+            text: summary.text,
+            created_at: summary.created_at,
+        }
+    }
+}
+
+impl From<&Summary> for SummaryView {
+    fn from(summary: &Summary) -> Self {
+        Self {
+            id: summary.id,
+            upto_turn_id: summary.upto_turn_id,
+            text: summary.text.clone(),
+            created_at: summary.created_at,
+        }
+    }
+}
+
+/// A conversation as the sidebar shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationSummaryView {
+    pub id: Uuid,
+    pub title: String,
+    /// The most recent thing said on the active branch, truncated.
+    pub preview: Option<String>,
+    pub current_leaf_turn_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A conversation and its whole tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationView {
+    pub id: Uuid,
+    pub owner_code: String,
+    pub title: String,
+    pub current_leaf_turn_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    /// Every turn in the conversation — the whole tree, not only the
+    /// active branch, so the client can show the other branches.
+    pub turns: Vec<TurnView>,
+    /// The turns of the active branch, ordered root to leaf.
+    pub active_path: Vec<Uuid>,
+    /// Only the summaries valid for the active branch, ordered
+    /// shallowest cut first.
+    pub summaries: Vec<SummaryView>,
+}
+
+/// One LLM service the application can call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialView {
+    pub id: Uuid,
+    pub name: String,
+    pub base_url: String,
+    /// The API key, disclosed only on the responses that are allowed
+    /// to carry it.
+    pub api_key: Option<String>,
+    pub model_id: String,
+    pub context_window: Option<i32>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}

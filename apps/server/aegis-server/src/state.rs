@@ -17,6 +17,12 @@ pub struct AppState {
     pub crf: Arc<dyn apis::crf::CrfService>,
     pub sdtm_project: Arc<dyn apis::sdtm_project::SdtmProjectService>,
     pub structures: Arc<dyn apis::structures::StructureService>,
+    /// The conversation tree. Scoped to the caller on every read and
+    /// write.
+    pub agent_conversations: Arc<dyn apis::agent::ConversationService>,
+    /// The application's LLM credentials. Shared by everyone; writing
+    /// one requires the admin or root role.
+    pub agent_credentials: Arc<dyn apis::agent::CredentialService>,
     pub log_ingestor: Arc<logging_utils::LogIngestor>,
 }
 
@@ -1053,6 +1059,156 @@ pub(crate) mod test_support {
             &self,
             _req: apis::project::UpdateProjectBranchRequest,
         ) -> Result<apis::project::ProjectBranchView, apis::project::ProjectApiError> {
+            unimplemented!()
+        }
+    }
+
+    /// A `ConversationService` for tests that need an `AppState` but
+    /// never touch the agent endpoints. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentConversationService;
+
+    #[async_trait]
+    impl apis::agent::ConversationService for NullAgentConversationService {
+        async fn list_conversations(
+            &self,
+            _actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::ConversationList, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_conversation(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateConversationRequest,
+        ) -> Result<apis::agent::ConversationView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_conversation(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+        ) -> Result<apis::agent::ConversationView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_conversation(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn send_message(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::SendMessageRequest,
+        ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn record_reply(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::RecordReplyRequest,
+        ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn fork(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::ForkRequest,
+        ) -> Result<apis::agent::TurnView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn switch_branch(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::SwitchBranchRequest,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn set_system_prompt(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::SetSystemPromptRequest,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_summary(
+            &self,
+            _actor: &apis::agent::Actor,
+            _conversation_id: uuid::Uuid,
+            _req: apis::agent::CreateSummaryRequest,
+        ) -> Result<apis::agent::SummaryView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+    }
+
+    /// A `CredentialService` for tests that need an `AppState` but
+    /// never touch the agent endpoints. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentCredentialService;
+
+    #[async_trait]
+    impl apis::agent::CredentialService for NullAgentCredentialService {
+        async fn list_credentials(
+            &self,
+            _actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::CredentialList, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _credential_id: uuid::Uuid,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_active_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateCredentialRequest,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn update_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _credential_id: uuid::Uuid,
+            _req: apis::agent::UpdateCredentialRequest,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _credential_id: uuid::Uuid,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn activate_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _credential_id: uuid::Uuid,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn deactivate_credential(
+            &self,
+            _actor: &apis::agent::Actor,
+            _credential_id: uuid::Uuid,
+        ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
             unimplemented!()
         }
     }

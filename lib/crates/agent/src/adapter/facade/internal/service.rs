@@ -1,0 +1,461 @@
+//! Adapters that implement the `apis::agent` ports over the agent
+//! crate's usecases.
+//!
+//! Each adapter is generic over the storage ports, so the same impl
+//! serves every backend.
+
+use apis::agent::{
+    Actor, AgentApiError, ConversationList, ConversationService, ConversationSummaryView,
+    ConversationView, CreateConversationRequest, CreateCredentialRequest, CreateSummaryRequest,
+    CredentialList, CredentialService, CredentialView, ForkRequest, PartData, PartKind, PartView,
+    RecordReplyRequest, SendMessageRequest, SetSystemPromptRequest, SummaryView,
+    SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest,
+};
+use async_trait::async_trait;
+
+use crate::domain::{ConversationRepository, CredentialRepository, DomainError};
+use crate::usecase::commands::{
+    CreateConversation, CreateCredential, CreateSummary, Fork, RecordReply, ReplyPart, SendMessage,
+    SetSystemPrompt, SwitchBranch, UpdateCredential,
+};
+use crate::usecase::error::UsecaseError;
+use crate::usecase::{ConversationUsecase, CredentialUsecase};
+
+/// Adapter that implements [`ConversationService`] over a
+/// [`ConversationUsecase`].
+pub struct ConversationServiceImpl<C, R> {
+    usecase: ConversationUsecase<C, R>,
+}
+
+impl<C, R> ConversationServiceImpl<C, R>
+where
+    C: ConversationRepository,
+    R: CredentialRepository,
+{
+    /// Build a new `ConversationServiceImpl` wrapping the supplied
+    /// usecase.
+    pub fn new(usecase: ConversationUsecase<C, R>) -> Self {
+        Self { usecase }
+    }
+}
+
+/// Adapter that implements [`CredentialService`] over a
+/// [`CredentialUsecase`].
+pub struct CredentialServiceImpl<C> {
+    usecase: CredentialUsecase<C>,
+}
+
+impl<C> CredentialServiceImpl<C>
+where
+    C: CredentialRepository,
+{
+    /// Build a new `CredentialServiceImpl` wrapping the supplied
+    /// usecase.
+    pub fn new(usecase: CredentialUsecase<C>) -> Self {
+        Self { usecase }
+    }
+}
+
+/// Translate a [`UsecaseError`] into the API's [`AgentApiError`].
+impl From<UsecaseError> for AgentApiError {
+    fn from(err: UsecaseError) -> Self {
+        match err {
+            UsecaseError::Validation(domain) => AgentApiError::Validation(domain.to_string()),
+            UsecaseError::Forbidden => AgentApiError::Forbidden,
+            UsecaseError::Repository(domain) => match domain {
+                DomainError::ConversationNotFound
+                | DomainError::TurnNotFound
+                | DomainError::CredentialNotFound
+                | DomainError::NotFound => AgentApiError::NotFound,
+                DomainError::NoActiveCredential => AgentApiError::NoActiveCredential,
+                DomainError::DuplicateName(name) => AgentApiError::DuplicateName(name),
+                other => AgentApiError::Repository(other.to_string()),
+            },
+        }
+    }
+}
+
+/// Map the domain's turn role onto the API's.
+fn to_api_turn_role(role: crate::domain::TurnRole) -> TurnRole {
+    match role {
+        crate::domain::TurnRole::User => TurnRole::User,
+        crate::domain::TurnRole::Agent => TurnRole::Agent,
+        crate::domain::TurnRole::System => TurnRole::System,
+    }
+}
+
+/// Map the domain's part kind onto the API's.
+fn to_api_part_kind(kind: crate::domain::PartKind) -> PartKind {
+    match kind {
+        crate::domain::PartKind::Text => PartKind::Text,
+        crate::domain::PartKind::Reasoning => PartKind::Reasoning,
+        crate::domain::PartKind::ToolCall => PartKind::ToolCall,
+        crate::domain::PartKind::ToolResult => PartKind::ToolResult,
+        crate::domain::PartKind::Error => PartKind::Error,
+    }
+}
+
+/// Map the API's part kind onto the domain's.
+fn to_domain_part_kind(kind: PartKind) -> crate::domain::PartKind {
+    match kind {
+        PartKind::Text => crate::domain::PartKind::Text,
+        PartKind::Reasoning => crate::domain::PartKind::Reasoning,
+        PartKind::ToolCall => crate::domain::PartKind::ToolCall,
+        PartKind::ToolResult => crate::domain::PartKind::ToolResult,
+        PartKind::Error => crate::domain::PartKind::Error,
+    }
+}
+
+/// Map the API's part data onto the domain's reply part.
+fn to_reply_part(part: PartData) -> ReplyPart {
+    ReplyPart {
+        kind: to_domain_part_kind(part.kind),
+        text: part.text,
+        data: part.data,
+    }
+}
+
+/// Project the usecase's part view onto the API's part view.
+fn part_view_from(view: crate::usecase::PartView) -> PartView {
+    PartView {
+        id: view.id,
+        ordinal: view.ordinal,
+        kind: to_api_part_kind(view.kind),
+        text: view.text,
+        data: view.data,
+    }
+}
+
+/// Project the usecase's turn view onto the API's turn view.
+fn turn_view_from(view: crate::usecase::TurnView) -> TurnView {
+    TurnView {
+        id: view.id,
+        parent_turn_id: view.parent_turn_id,
+        role: to_api_turn_role(view.role),
+        model_id: view.model_id,
+        created_at: view.created_at,
+        parts: view.parts.into_iter().map(part_view_from).collect(),
+    }
+}
+
+/// Project the usecase's summary view onto the API's summary view.
+fn summary_view_from(view: crate::usecase::SummaryView) -> SummaryView {
+    SummaryView {
+        id: view.id,
+        upto_turn_id: view.upto_turn_id,
+        text: view.text,
+        created_at: view.created_at,
+    }
+}
+
+/// Project the usecase's conversation onto the API's conversation view.
+fn conversation_view_from(view: crate::usecase::ConversationView) -> ConversationView {
+    ConversationView {
+        id: view.id,
+        owner_code: view.owner_code,
+        title: view.title,
+        current_leaf_turn_id: view.current_leaf_turn_id,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+        turns: view.turns.into_iter().map(turn_view_from).collect(),
+        active_path: view.active_path,
+        summaries: view.summaries.into_iter().map(summary_view_from).collect(),
+    }
+}
+
+/// Project the usecase's conversation summary onto the API's.
+fn conversation_summary_view_from(
+    view: crate::usecase::ConversationSummaryView,
+) -> ConversationSummaryView {
+    ConversationSummaryView {
+        id: view.id,
+        title: view.title,
+        preview: view.preview,
+        current_leaf_turn_id: view.current_leaf_turn_id,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+    }
+}
+
+/// Project the usecase's credential onto the API's credential view.
+fn credential_view_from(view: crate::usecase::CredentialView) -> CredentialView {
+    CredentialView {
+        id: view.id,
+        name: view.name,
+        base_url: view.base_url,
+        api_key: view.api_key,
+        model_id: view.model_id,
+        context_window: view.context_window,
+        is_active: view.is_active,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+    }
+}
+
+#[async_trait]
+impl<C, R> ConversationService for ConversationServiceImpl<C, R>
+where
+    C: ConversationRepository,
+    R: CredentialRepository,
+{
+    async fn list_conversations(&self, actor: &Actor) -> Result<ConversationList, AgentApiError> {
+        let views = self.usecase.list(actor).await?;
+        Ok(ConversationList {
+            conversations: views
+                .into_iter()
+                .map(conversation_summary_view_from)
+                .collect(),
+        })
+    }
+
+    async fn create_conversation(
+        &self,
+        actor: &Actor,
+        req: CreateConversationRequest,
+    ) -> Result<ConversationView, AgentApiError> {
+        let view = self
+            .usecase
+            .create(
+                actor,
+                CreateConversation {
+                    system_prompt: req.system_prompt,
+                },
+            )
+            .await?;
+        Ok(conversation_view_from(view))
+    }
+
+    async fn get_conversation(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+    ) -> Result<ConversationView, AgentApiError> {
+        let view = self.usecase.get(actor, conversation_id).await?;
+        Ok(conversation_view_from(view))
+    }
+
+    async fn delete_conversation(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+    ) -> Result<(), AgentApiError> {
+        self.usecase.delete(actor, conversation_id).await?;
+        Ok(())
+    }
+
+    async fn send_message(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: SendMessageRequest,
+    ) -> Result<TurnView, AgentApiError> {
+        let view = self
+            .usecase
+            .send_message(
+                actor,
+                conversation_id,
+                SendMessage {
+                    turn_id: req.turn_id,
+                    text: req.text,
+                },
+            )
+            .await?;
+        Ok(turn_view_from(view))
+    }
+
+    async fn record_reply(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: RecordReplyRequest,
+    ) -> Result<TurnView, AgentApiError> {
+        let view = self
+            .usecase
+            .record_reply(
+                actor,
+                conversation_id,
+                RecordReply {
+                    turn_id: req.turn_id,
+                    parent_turn_id: req.parent_turn_id,
+                    parts: req.parts.into_iter().map(to_reply_part).collect(),
+                },
+            )
+            .await?;
+        Ok(turn_view_from(view))
+    }
+
+    async fn fork(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: ForkRequest,
+    ) -> Result<TurnView, AgentApiError> {
+        let view = self
+            .usecase
+            .fork(
+                actor,
+                conversation_id,
+                Fork {
+                    turn_id: req.turn_id,
+                    from_turn_id: req.from_turn_id,
+                    text: req.text,
+                },
+            )
+            .await?;
+        Ok(turn_view_from(view))
+    }
+
+    async fn switch_branch(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: SwitchBranchRequest,
+    ) -> Result<(), AgentApiError> {
+        self.usecase
+            .switch_branch(
+                actor,
+                conversation_id,
+                SwitchBranch {
+                    leaf_turn_id: req.leaf_turn_id,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn set_system_prompt(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: SetSystemPromptRequest,
+    ) -> Result<(), AgentApiError> {
+        self.usecase
+            .set_system_prompt(
+                actor,
+                conversation_id,
+                SetSystemPrompt {
+                    system_prompt: req.system_prompt,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn create_summary(
+        &self,
+        actor: &Actor,
+        conversation_id: uuid::Uuid,
+        req: CreateSummaryRequest,
+    ) -> Result<SummaryView, AgentApiError> {
+        let view = self
+            .usecase
+            .create_summary(
+                actor,
+                conversation_id,
+                CreateSummary {
+                    upto_turn_id: req.upto_turn_id,
+                    text: req.text,
+                },
+            )
+            .await?;
+        Ok(summary_view_from(view))
+    }
+}
+
+#[async_trait]
+impl<C> CredentialService for CredentialServiceImpl<C>
+where
+    C: CredentialRepository,
+{
+    async fn list_credentials(&self, actor: &Actor) -> Result<CredentialList, AgentApiError> {
+        let views = self.usecase.list(actor).await?;
+        Ok(CredentialList {
+            credentials: views.into_iter().map(credential_view_from).collect(),
+        })
+    }
+
+    async fn get_credential(
+        &self,
+        actor: &Actor,
+        credential_id: uuid::Uuid,
+    ) -> Result<CredentialView, AgentApiError> {
+        let view = self.usecase.get(actor, credential_id).await?;
+        Ok(credential_view_from(view))
+    }
+
+    async fn get_active_credential(&self, actor: &Actor) -> Result<CredentialView, AgentApiError> {
+        let view = self.usecase.get_active(actor).await?;
+        Ok(credential_view_from(view))
+    }
+
+    async fn create_credential(
+        &self,
+        actor: &Actor,
+        req: CreateCredentialRequest,
+    ) -> Result<CredentialView, AgentApiError> {
+        let view = self
+            .usecase
+            .create(
+                actor,
+                CreateCredential {
+                    name: req.name,
+                    base_url: req.base_url,
+                    api_key: req.api_key,
+                    model_id: req.model_id,
+                    context_window: req.context_window,
+                },
+            )
+            .await?;
+        Ok(credential_view_from(view))
+    }
+
+    async fn update_credential(
+        &self,
+        actor: &Actor,
+        credential_id: uuid::Uuid,
+        req: UpdateCredentialRequest,
+    ) -> Result<CredentialView, AgentApiError> {
+        let view = self
+            .usecase
+            .update(
+                actor,
+                credential_id,
+                UpdateCredential {
+                    name: req.name,
+                    base_url: req.base_url,
+                    api_key: req.api_key,
+                    model_id: req.model_id,
+                    context_window: req.context_window,
+                },
+            )
+            .await?;
+        Ok(credential_view_from(view))
+    }
+
+    async fn delete_credential(
+        &self,
+        actor: &Actor,
+        credential_id: uuid::Uuid,
+    ) -> Result<(), AgentApiError> {
+        self.usecase.delete(actor, credential_id).await?;
+        Ok(())
+    }
+
+    async fn activate_credential(
+        &self,
+        actor: &Actor,
+        credential_id: uuid::Uuid,
+    ) -> Result<CredentialView, AgentApiError> {
+        let view = self.usecase.activate(actor, credential_id).await?;
+        Ok(credential_view_from(view))
+    }
+
+    async fn deactivate_credential(
+        &self,
+        actor: &Actor,
+        credential_id: uuid::Uuid,
+    ) -> Result<CredentialView, AgentApiError> {
+        let view = self.usecase.deactivate(actor, credential_id).await?;
+        Ok(credential_view_from(view))
+    }
+}

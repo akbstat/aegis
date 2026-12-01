@@ -45,6 +45,7 @@ dependencies = [
 name = "aegis-server"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "apis",
  "argon2",
  "async-trait",
@@ -75,6 +76,22 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "utoipa-swagger-ui",
+ "uuid",
+]
+
+[[package]]
+name = "agent"
+version = "0.1.0"
+dependencies = [
+ "apis",
+ "async-trait",
+ "chrono",
+ "dotenvy",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.19",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -142,6 +159,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.19",
+ "uuid",
 ]
 
 [[package]]
@@ -5056,6 +5074,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -5122,6 +5141,7 @@ dependencies = [
  "sqlx-core",
  "thiserror 2.0.19",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5157,6 +5177,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.19",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -5183,6 +5204,7 @@ dependencies = [
  "thiserror 2.0.19",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -6459,6 +6481,7 @@ dependencies = [
  "quote",
  "regex",
  "syn 2.0.119",
+ "uuid",
 ]
 
 [[package]]

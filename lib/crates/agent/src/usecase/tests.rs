@@ -1,0 +1,1306 @@
+//! Usecase-layer unit tests.
+//!
+//! Drives the full surface through the two usecases over the
+//! in-memory fakes. These tests are where the rules that span
+//! aggregates live: which turn a fork hangs off, who may write a
+//! credential, what a conversation's preview says, and what a caller
+//! is allowed to see.
+
+use apis::user::Role;
+use uuid::Uuid;
+
+use crate::domain::{DomainError, PartKind, TurnRole};
+use crate::usecase::{
+    CreateConversation, CreateCredential, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork, RecordReply,
+    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UsecaseError,
+};
+
+use super::test_support::{Harness, actor, admin, general, root};
+
+// ---- conversations ---------------------------------------------------------
+
+#[tokio::test]
+async fn a_new_conversation_has_a_system_turn_holding_the_prompt() {
+    let harness = Harness::new();
+
+    let view = harness
+        .conversation_usecase
+        .create(
+            &general(),
+            CreateConversation {
+                system_prompt: Some("Be brief.".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.turns.len(), 1);
+    let system_turn = &view.turns[0];
+    assert_eq!(system_turn.role, TurnRole::System);
+    assert_eq!(system_turn.parent_turn_id, None);
+    assert_eq!(system_turn.parts.len(), 1);
+    assert_eq!(system_turn.parts[0].text.as_deref(), Some("Be brief."));
+}
+
+#[tokio::test]
+async fn a_new_conversation_starts_on_the_system_turn() {
+    let harness = Harness::new();
+
+    let view = harness
+        .conversation_usecase
+        .create(&general(), CreateConversation::default())
+        .await
+        .unwrap();
+
+    assert_eq!(view.current_leaf_turn_id, Some(view.turns[0].id));
+    assert_eq!(view.active_path, vec![view.turns[0].id]);
+}
+
+#[tokio::test]
+async fn a_blank_system_prompt_resolves_to_the_default() {
+    let harness = Harness::new();
+
+    let view = harness
+        .conversation_usecase
+        .create(
+            &general(),
+            CreateConversation {
+                system_prompt: Some("   ".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        view.turns[0].parts[0].text.as_deref(),
+        Some(DEFAULT_SYSTEM_PROMPT)
+    );
+}
+
+#[tokio::test]
+async fn a_new_conversation_is_titled_new_conversation() {
+    let harness = Harness::new();
+
+    let view = harness
+        .conversation_usecase
+        .create(&general(), CreateConversation::default())
+        .await
+        .unwrap();
+
+    assert_eq!(view.title, "New conversation");
+}
+
+#[tokio::test]
+async fn a_conversation_of_someone_else_is_not_found() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+
+    let err = harness
+        .conversation_usecase
+        .get(&actor("user2", Role::General), conversation_id)
+        .await
+        .unwrap_err();
+
+    // Not found, not forbidden: the server does not confirm that it
+    // exists.
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::ConversationNotFound)
+    ));
+}
+
+#[tokio::test]
+async fn a_message_becomes_a_user_turn_on_the_active_branch() {
+    let harness = Harness::new();
+    let (conversation_id, system_turn_id) = harness.conversations.seed("user1", "prompt");
+
+    let turn = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(turn.role, TurnRole::User);
+    assert_eq!(turn.parent_turn_id, Some(system_turn_id));
+    assert_eq!(turn.parts[0].text.as_deref(), Some("hello"));
+}
+
+#[tokio::test]
+async fn the_branch_leaf_advances_to_the_new_turn() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+
+    let turn = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.current_leaf_turn_id, Some(turn.id));
+    assert_eq!(view.active_path.last().copied(), Some(turn.id));
+}
+
+#[tokio::test]
+async fn the_first_message_names_the_conversation() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+
+    harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "how do I model a trial?".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.title, "how do I model a trial?");
+}
+
+#[tokio::test]
+async fn a_later_message_does_not_rename_the_conversation() {
+    let harness = Harness::new();
+    let (conversation_id, system_turn_id) = harness.conversations.seed("user1", "prompt");
+    harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "second".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.title, "first");
+    assert!(system_turn_id != view.current_leaf_turn_id.unwrap());
+}
+
+#[tokio::test]
+async fn a_repeated_turn_id_returns_the_turn_that_already_exists() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let turn_id = Uuid::new_v4();
+
+    let first = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: Some(turn_id),
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let second = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: Some(turn_id),
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(first.id, second.id);
+    // The retry did not append a second turn.
+    assert_eq!(harness.conversations.turns_of(conversation_id).len(), 2);
+}
+
+#[tokio::test]
+async fn a_message_must_not_be_empty() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+
+    let err = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "   ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyText)
+    ));
+}
+
+#[tokio::test]
+async fn the_reply_is_recorded_as_an_agent_turn_with_its_parts() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let reply = harness
+        .conversation_usecase
+        .record_reply(
+            &general(),
+            conversation_id,
+            RecordReply {
+                turn_id: None,
+                parent_turn_id: question.id,
+                parts: vec![
+                    ReplyPart {
+                        kind: PartKind::Reasoning,
+                        text: Some("thinking".into()),
+                        data: None,
+                    },
+                    ReplyPart {
+                        kind: PartKind::Text,
+                        text: Some("the answer".into()),
+                        data: None,
+                    },
+                    ReplyPart {
+                        kind: PartKind::ToolCall,
+                        text: None,
+                        data: Some(serde_json::json!({"name": "search"})),
+                    },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(reply.role, TurnRole::Agent);
+    assert_eq!(reply.parent_turn_id, Some(question.id));
+    assert_eq!(reply.parts.len(), 3);
+    assert_eq!(reply.parts[0].kind, PartKind::Reasoning);
+    assert_eq!(reply.parts[1].text.as_deref(), Some("the answer"));
+    assert!(reply.parts[2].data.is_some());
+}
+
+#[tokio::test]
+async fn the_reply_advances_the_branch_leaf() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let reply = harness
+        .conversation_usecase
+        .record_reply(
+            &general(),
+            conversation_id,
+            RecordReply {
+                turn_id: None,
+                parent_turn_id: question.id,
+                parts: vec![ReplyPart {
+                    kind: PartKind::Text,
+                    text: Some("the answer".into()),
+                    data: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.current_leaf_turn_id, Some(reply.id));
+}
+
+// ---- forking ---------------------------------------------------------------
+
+#[tokio::test]
+async fn a_fork_hangs_off_the_forked_turns_parent() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let first = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let second = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "second".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let fork = harness
+        .conversation_usecase
+        .fork(
+            &general(),
+            conversation_id,
+            Fork {
+                turn_id: None,
+                from_turn_id: second.id,
+                text: "a different second".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // The fork is a *sibling* of the turn it forks from, not a child.
+    assert_eq!(fork.parent_turn_id, Some(first.id));
+    assert_ne!(fork.parent_turn_id, Some(second.id));
+    assert_eq!(fork.role, TurnRole::User);
+}
+
+#[tokio::test]
+async fn a_fork_advances_the_branch_leaf() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let second = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "second".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let fork = harness
+        .conversation_usecase
+        .fork(
+            &general(),
+            conversation_id,
+            Fork {
+                turn_id: None,
+                from_turn_id: second.id,
+                text: "other".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.current_leaf_turn_id, Some(fork.id));
+    // system → first → fork
+    assert_eq!(view.active_path.len(), 3);
+}
+
+#[tokio::test]
+async fn the_first_message_cannot_be_forked() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let first = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .conversation_usecase
+        .fork(
+            &general(),
+            conversation_id,
+            Fork {
+                turn_id: None,
+                from_turn_id: first.id,
+                text: "other".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::CannotForkFirstMessage)
+    ));
+}
+
+#[tokio::test]
+async fn an_agent_turn_cannot_be_forked() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let reply = harness
+        .conversation_usecase
+        .record_reply(
+            &general(),
+            conversation_id,
+            RecordReply {
+                turn_id: None,
+                parent_turn_id: question.id,
+                parts: vec![ReplyPart {
+                    kind: PartKind::Text,
+                    text: Some("the answer".into()),
+                    data: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .conversation_usecase
+        .fork(
+            &general(),
+            conversation_id,
+            Fork {
+                turn_id: None,
+                from_turn_id: reply.id,
+                text: "other".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::NotAUserTurn)
+    ));
+}
+
+// ---- branches --------------------------------------------------------------
+
+#[tokio::test]
+async fn switching_branch_moves_the_leaf() {
+    let harness = Harness::new();
+    let (conversation_id, system_turn_id) = harness.conversations.seed("user1", "prompt");
+    let first = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .conversation_usecase
+        .switch_branch(
+            &general(),
+            conversation_id,
+            SwitchBranch {
+                leaf_turn_id: system_turn_id,
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.current_leaf_turn_id, Some(system_turn_id));
+    assert_eq!(view.active_path, vec![system_turn_id]);
+    // The other branch is still there, so the user can switch back.
+    assert!(view.turns.iter().any(|turn| turn.id == first.id));
+}
+
+#[tokio::test]
+async fn a_leaf_from_another_conversation_is_refused() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let (other_id, other_system) = harness.conversations.seed("user1", "prompt");
+
+    let err = harness
+        .conversation_usecase
+        .switch_branch(
+            &general(),
+            conversation_id,
+            SwitchBranch {
+                leaf_turn_id: other_system,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::TurnNotInConversation)
+    ));
+    let _ = other_id;
+}
+
+// ---- the system prompt ----------------------------------------------------
+
+#[tokio::test]
+async fn the_prompt_is_rewritten_in_the_system_turns_part() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "old prompt");
+
+    harness
+        .conversation_usecase
+        .set_system_prompt(
+            &general(),
+            conversation_id,
+            SetSystemPrompt {
+                system_prompt: Some("new prompt".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    let system_turn = view
+        .turns
+        .iter()
+        .find(|turn| turn.role == TurnRole::System)
+        .unwrap();
+    assert_eq!(system_turn.parts[0].text.as_deref(), Some("new prompt"));
+}
+
+#[tokio::test]
+async fn a_blank_prompt_resolves_to_the_default() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "old prompt");
+
+    harness
+        .conversation_usecase
+        .set_system_prompt(
+            &general(),
+            conversation_id,
+            SetSystemPrompt {
+                system_prompt: Some("  ".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    let system_turn = view
+        .turns
+        .iter()
+        .find(|turn| turn.role == TurnRole::System)
+        .unwrap();
+    assert_eq!(
+        system_turn.parts[0].text.as_deref(),
+        Some(DEFAULT_SYSTEM_PROMPT)
+    );
+}
+
+#[tokio::test]
+async fn an_absent_prompt_leaves_the_stored_one_alone() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "old prompt");
+
+    harness
+        .conversation_usecase
+        .set_system_prompt(
+            &general(),
+            conversation_id,
+            SetSystemPrompt {
+                system_prompt: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    let system_turn = view
+        .turns
+        .iter()
+        .find(|turn| turn.role == TurnRole::System)
+        .unwrap();
+    assert_eq!(system_turn.parts[0].text.as_deref(), Some("old prompt"));
+}
+
+// ---- summaries -------------------------------------------------------------
+
+#[tokio::test]
+async fn a_summary_is_stored_against_the_turn_it_covers_through() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let summary = harness
+        .conversation_usecase
+        .create_summary(
+            &general(),
+            conversation_id,
+            CreateSummary {
+                upto_turn_id: question.id,
+                text: "the gist".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(summary.upto_turn_id, question.id);
+    assert_eq!(summary.text, "the gist");
+}
+
+#[tokio::test]
+async fn only_the_summaries_valid_for_the_active_branch_are_returned() {
+    let harness = Harness::new();
+    let (conversation_id, system_turn_id) = harness.conversations.seed("user1", "prompt");
+    let first = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "first".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let second = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "second".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // A summary cut on the shared part of the two branches.
+    harness
+        .conversation_usecase
+        .create_summary(
+            &general(),
+            conversation_id,
+            CreateSummary {
+                upto_turn_id: system_turn_id,
+                text: "shared".into(),
+            },
+        )
+        .await
+        .unwrap();
+    // A summary cut on the branch the user is about to leave.
+    harness
+        .conversation_usecase
+        .create_summary(
+            &general(),
+            conversation_id,
+            CreateSummary {
+                upto_turn_id: second.id,
+                text: "abandoned".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Fork away, so the active branch no longer passes through
+    // `second`.
+    harness
+        .conversation_usecase
+        .fork(
+            &general(),
+            conversation_id,
+            Fork {
+                turn_id: None,
+                from_turn_id: second.id,
+                text: "other".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.summaries.len(), 1);
+    assert_eq!(view.summaries[0].text, "shared");
+    // The abandoned cut is still stored — it is simply not valid for
+    // the branch that is active now.
+    assert!(first.id != view.summaries[0].upto_turn_id);
+}
+
+// ---- reading ---------------------------------------------------------------
+
+#[tokio::test]
+async fn a_conversation_returns_its_whole_tree() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+    harness
+        .conversation_usecase
+        .record_reply(
+            &general(),
+            conversation_id,
+            RecordReply {
+                turn_id: None,
+                parent_turn_id: question.id,
+                parts: vec![ReplyPart {
+                    kind: PartKind::Text,
+                    text: Some("the answer".into()),
+                    data: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .conversation_usecase
+        .get(&general(), conversation_id)
+        .await
+        .unwrap();
+    assert_eq!(view.turns.len(), 3);
+    assert_eq!(view.active_path.len(), 3);
+}
+
+#[tokio::test]
+async fn the_preview_is_the_most_recent_thing_said() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "a question".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let views = harness.conversation_usecase.list(&general()).await.unwrap();
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].preview.as_deref(), Some("a question"));
+}
+
+#[tokio::test]
+async fn the_list_shows_only_the_callers_conversations() {
+    let harness = Harness::new();
+    harness.conversations.seed("user1", "prompt");
+    harness.conversations.seed("user2", "prompt");
+
+    let views = harness.conversation_usecase.list(&general()).await.unwrap();
+    assert_eq!(views.len(), 1);
+}
+
+#[tokio::test]
+async fn deleting_a_conversation_removes_its_turns_and_summaries() {
+    let harness = Harness::new();
+    let (conversation_id, _) = harness.conversations.seed("user1", "prompt");
+    let question = harness
+        .conversation_usecase
+        .send_message(
+            &general(),
+            conversation_id,
+            SendMessage {
+                turn_id: None,
+                text: "hello".into(),
+            },
+        )
+        .await
+        .unwrap();
+    harness
+        .conversation_usecase
+        .create_summary(
+            &general(),
+            conversation_id,
+            CreateSummary {
+                upto_turn_id: question.id,
+                text: "the gist".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .conversation_usecase
+        .delete(&general(), conversation_id)
+        .await
+        .unwrap();
+
+    assert!(harness.conversations.turns_of(conversation_id).is_empty());
+    let views = harness.conversation_usecase.list(&general()).await.unwrap();
+    assert!(views.is_empty());
+}
+
+// ---- credentials -----------------------------------------------------------
+
+#[tokio::test]
+async fn a_general_user_cannot_write_a_credential() {
+    let harness = Harness::new();
+
+    let err = harness
+        .credential_usecase
+        .create(
+            &general(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_list_the_credentials() {
+    let harness = Harness::new();
+
+    let err = harness
+        .credential_usecase
+        .list(&general())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_read_a_credential() {
+    let harness = Harness::new();
+    let credential = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .credential_usecase
+        .get(&general(), credential.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_can_fetch_the_active_credential() {
+    let harness = Harness::new();
+    let credential = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+    harness
+        .credential_usecase
+        .activate(&admin(), credential.id)
+        .await
+        .unwrap();
+
+    let view = harness
+        .credential_usecase
+        .get_active(&general())
+        .await
+        .unwrap();
+    assert_eq!(view.id, credential.id);
+    assert_eq!(view.api_key.as_deref(), Some("key"));
+}
+
+#[tokio::test]
+async fn a_root_can_write_a_credential() {
+    let harness = Harness::new();
+
+    let view = harness
+        .credential_usecase
+        .create(
+            &root(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: Some(4096),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.name, "local");
+    assert_eq!(view.context_window, Some(4096));
+}
+
+#[tokio::test]
+async fn a_new_credential_is_not_active() {
+    let harness = Harness::new();
+
+    let view = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(!view.is_active);
+    assert_eq!(harness.credentials.active_model(), None);
+}
+
+#[tokio::test]
+async fn activating_a_credential_deactivates_the_previous_one() {
+    let harness = Harness::new();
+    let first = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "first".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "model-a".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+    let second = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "second".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "model-b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .credential_usecase
+        .activate(&admin(), first.id)
+        .await
+        .unwrap();
+    harness
+        .credential_usecase
+        .activate(&admin(), second.id)
+        .await
+        .unwrap();
+
+    let list = harness.credential_usecase.list(&admin()).await.unwrap();
+    let active: Vec<&str> = list
+        .iter()
+        .filter(|c| c.is_active)
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(active, vec!["second"]);
+    assert_eq!(
+        harness.credentials.active_model().as_deref(),
+        Some("model-b")
+    );
+}
+
+#[tokio::test]
+async fn there_is_at_most_one_active_credential() {
+    let harness = Harness::new();
+    let credential = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .credential_usecase
+        .activate(&admin(), credential.id)
+        .await
+        .unwrap();
+    harness
+        .credential_usecase
+        .activate(&admin(), credential.id)
+        .await
+        .unwrap();
+
+    let list = harness.credential_usecase.list(&admin()).await.unwrap();
+    assert_eq!(list.iter().filter(|c| c.is_active).count(), 1);
+}
+
+#[tokio::test]
+async fn the_api_key_is_not_disclosed_in_the_list() {
+    let harness = Harness::new();
+    harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "super-secret".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let list = harness.credential_usecase.list(&admin()).await.unwrap();
+    assert_eq!(list[0].api_key, None);
+}
+
+#[tokio::test]
+async fn deleting_the_active_credential_leaves_none() {
+    let harness = Harness::new();
+    let credential = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: None,
+            },
+        )
+        .await
+        .unwrap();
+    harness
+        .credential_usecase
+        .activate(&admin(), credential.id)
+        .await
+        .unwrap();
+
+    harness
+        .credential_usecase
+        .delete(&admin(), credential.id)
+        .await
+        .unwrap();
+
+    let err = harness
+        .credential_usecase
+        .get_active(&general())
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::NoActiveCredential)
+    ));
+}
+
+#[tokio::test]
+async fn a_credential_update_leaves_the_untouched_fields_alone() {
+    let harness = Harness::new();
+    let credential = harness
+        .credential_usecase
+        .create(
+            &admin(),
+            CreateCredential {
+                name: "local".into(),
+                base_url: "http://localhost:11434".into(),
+                api_key: "key".into(),
+                model_id: "gpt-oss:20b".into(),
+                context_window: Some(4096),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .credential_usecase
+        .update(
+            &admin(),
+            credential.id,
+            UpdateCredential {
+                name: Some("renamed".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.name, "renamed");
+    assert_eq!(view.base_url, "http://localhost:11434");
+    assert_eq!(view.model_id, "gpt-oss:20b");
+    assert_eq!(view.context_window, Some(4096));
+}
