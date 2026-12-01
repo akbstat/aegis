@@ -78,6 +78,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent"
+version = "0.1.0"
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5056,6 +5060,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -5122,6 +5127,7 @@ dependencies = [
  "sqlx-core",
  "thiserror 2.0.19",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5157,6 +5163,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.19",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -5183,6 +5190,7 @@ dependencies = [
  "thiserror 2.0.19",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -6459,6 +6467,7 @@ dependencies = [
  "quote",
  "regex",
  "syn 2.0.119",
+ "uuid",
 ]
 
 [[package]]
