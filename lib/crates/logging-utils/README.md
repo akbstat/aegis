@@ -90,7 +90,7 @@ most once within the cache TTL (default 600 s); repeated IDs return
 1 000 envelopes) is full, `submit` returns `IngestorError::ChannelFull`
 and the just-inserted cache entry is invalidated so the same
 `batch_id` can be retried once the writer drains. See
-`docs/superpowers/specs/2026-10-02-log-ingestor-design.md` for the
+`docs/_archive/superpowers/specs/2026-10-02-log-ingestor-design.md` for the
 full design.
 
 ## Verification

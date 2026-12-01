@@ -2,7 +2,7 @@
 //! submitter for `aegis-desktop`. The producer-side counterpart to
 //! `log_ingestor`, which is the server-side consumer.
 //!
-//! See `docs/superpowers/specs/2026-10-04-log-submitter-design.md`.
+//! See `docs/_archive/superpowers/specs/2026-10-04-log-submitter-design.md`.
 
 mod config;
 mod pending;

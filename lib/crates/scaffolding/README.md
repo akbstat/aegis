@@ -65,4 +65,4 @@ The tests need no disk and no database.
 ## Further reading
 
 The design this crate implements lives in
-[`docs/superpowers/specs/2026-11-06-initialize-project-folder-design.md`](../../../docs/superpowers/specs/2026-11-06-initialize-project-folder-design.md).
+[`docs/_archive/superpowers/specs/2026-11-06-initialize-project-folder-design.md`](../../../docs/_archive/superpowers/specs/2026-11-06-initialize-project-folder-design.md).

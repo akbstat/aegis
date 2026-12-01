@@ -31,9 +31,9 @@ This crate is a business lib crate; see
 `docs/guidelines/lib-crate-development.md` for the cross-cutting
 conventions (workspace wiring, DDD layout, error chain, the
 five-tier test rule) and
-`docs/superpowers/specs/2026-09-01-mission-crate-design.md` for
+`docs/_archive/superpowers/specs/2026-09-01-mission-crate-design.md` for
 the data model + port surface.
-`docs/superpowers/specs/2026-09-20-mission-issue-design.md`
+`docs/_archive/superpowers/specs/2026-09-20-mission-issue-design.md`
 covers the issue + comment aggregate.
 
 ## Source layout

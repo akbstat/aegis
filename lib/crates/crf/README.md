@@ -79,5 +79,5 @@ the `auth` and `project` crate tests):
 cargo test -p crf -- --ignored --test-threads=1
 ```
 
-Spec: `docs/superpowers/specs/2026-08-27-crf-crate-design.md`.
+Spec: `docs/_archive/superpowers/specs/2026-08-27-crf-crate-design.md`.
 Conventions: `docs/guidelines/lib-crate-development.md`.
