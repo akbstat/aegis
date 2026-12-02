@@ -49,11 +49,11 @@ fn table_block(sql: &str, table: &str) -> String {
 fn the_schema_declares_the_five_agent_tables() {
     let sql = migration_sql();
     for table in [
-        "credentials",
-        "conversations",
-        "turns",
-        "parts",
-        "summaries",
+        "agent_credentials",
+        "agent_conversations",
+        "agent_turns",
+        "agent_parts",
+        "agent_summaries",
     ] {
         assert!(
             sql.contains(&format!("CREATE TABLE {table} (")),
@@ -66,11 +66,11 @@ fn the_schema_declares_the_five_agent_tables() {
 fn the_schema_uses_uuid_primary_keys() {
     let sql = migration_sql();
     for table in [
-        "credentials",
-        "conversations",
-        "turns",
-        "parts",
-        "summaries",
+        "agent_credentials",
+        "agent_conversations",
+        "agent_turns",
+        "agent_parts",
+        "agent_summaries",
     ] {
         let block = table_block(&sql, table);
         assert!(
@@ -96,11 +96,11 @@ fn the_schema_uses_uuid_primary_keys() {
 fn the_schema_makes_at_most_one_credential_active() {
     let sql = migration_sql();
     assert!(
-        sql.contains("CREATE UNIQUE INDEX credentials_one_active_idx"),
+        sql.contains("CREATE UNIQUE INDEX agent_credentials_one_active_idx"),
         "the partial unique index is what makes 'at most one active' a fact of the data"
     );
     assert!(
-        sql.contains("ON credentials ((TRUE))"),
+        sql.contains("ON agent_credentials ((TRUE))"),
         "the index must cover only the active rows"
     );
     assert!(sql.contains("WHERE is_active"));
@@ -109,7 +109,7 @@ fn the_schema_makes_at_most_one_credential_active() {
 #[test]
 fn the_schema_constrains_a_parts_payload_to_exactly_one_of_text_and_data() {
     let sql = migration_sql();
-    assert!(sql.contains("CONSTRAINT parts_text_or_data_check CHECK ("));
+    assert!(sql.contains("CONSTRAINT agent_parts_text_or_data_check CHECK ("));
     assert!(sql.contains("kind IN ('text', 'reasoning') AND text IS NOT NULL AND data IS NULL"));
     assert!(sql.contains(
         "kind IN ('tool_call', 'tool_result', 'error') AND data IS NOT NULL AND text IS NULL"
@@ -130,20 +130,16 @@ fn the_schema_constrains_the_turn_roles_and_the_part_kinds() {
 #[test]
 fn the_schema_cascades_a_conversation_to_its_turns_parts_and_summaries() {
     let sql = migration_sql();
-    assert!(
-        sql.contains(
-            "conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE"
-        )
-    );
-    assert!(sql.contains("turn_id   UUID NOT NULL REFERENCES turns(id) ON DELETE CASCADE"));
-    assert!(
-        sql.contains(
-            "conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE"
-        )
-    );
+    assert!(sql.contains(
+        "conversation_id UUID NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE"
+    ));
+    assert!(sql.contains("turn_id   UUID NOT NULL REFERENCES agent_turns(id) ON DELETE CASCADE"));
+    assert!(sql.contains(
+        "conversation_id UUID NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE"
+    ));
     // The turn tree itself is not cascaded: deleting a turn that has
     // children is refused rather than silently orphaning the branch.
-    assert!(sql.contains("parent_turn_id  UUID REFERENCES turns(id),"));
+    assert!(sql.contains("parent_turn_id  UUID REFERENCES agent_turns(id),"));
 }
 
 #[test]
@@ -159,10 +155,10 @@ fn the_schema_keeps_the_conversation_owner_free_of_a_foreign_key() {
 #[test]
 fn the_schema_refreshes_updated_at_with_a_trigger() {
     let sql = migration_sql();
-    assert!(sql.contains("CREATE OR REPLACE FUNCTION credentials_set_updated_at()"));
-    assert!(sql.contains("CREATE TRIGGER credentials_set_updated_at"));
-    assert!(sql.contains("CREATE OR REPLACE FUNCTION conversations_set_updated_at()"));
-    assert!(sql.contains("CREATE TRIGGER conversations_set_updated_at"));
+    assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_credentials_set_updated_at()"));
+    assert!(sql.contains("CREATE TRIGGER agent_credentials_set_updated_at"));
+    assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_conversations_set_updated_at()"));
+    assert!(sql.contains("CREATE TRIGGER agent_conversations_set_updated_at"));
 }
 
 // ---- row conversions ------------------------------------------------------

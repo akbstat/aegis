@@ -28,7 +28,7 @@ impl CredentialRepo {
 impl CredentialRepository for CredentialRepo {
     async fn create(&self, input: NewCredential) -> Result<Credential, DomainError> {
         let row: CredentialRow = sqlx::query_as(
-            "INSERT INTO credentials (id, name, base_url, api_key, model_id, context_window, \
+            "INSERT INTO agent_credentials (id, name, base_url, api_key, model_id, context_window, \
                                     is_active, created_at) \
              VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7) \
              RETURNING id, name, base_url, api_key, model_id, context_window, is_active, \
@@ -52,7 +52,7 @@ impl CredentialRepository for CredentialRepo {
         let row: CredentialRow = sqlx::query_as(
             "SELECT id, name, base_url, api_key, model_id, context_window, is_active, \
                     created_at, updated_at \
-             FROM credentials WHERE id = $1",
+             FROM agent_credentials WHERE id = $1",
         )
         .bind(credential_id)
         .fetch_optional(&self.pool)
@@ -67,7 +67,7 @@ impl CredentialRepository for CredentialRepo {
         let rows: Vec<CredentialRow> = sqlx::query_as(
             "SELECT id, name, base_url, api_key, model_id, context_window, is_active, \
                     created_at, updated_at \
-             FROM credentials ORDER BY name",
+             FROM agent_credentials ORDER BY name",
         )
         .fetch_all(&self.pool)
         .await
@@ -82,7 +82,7 @@ impl CredentialRepository for CredentialRepo {
         let row: Option<CredentialRow> = sqlx::query_as(
             "SELECT id, name, base_url, api_key, model_id, context_window, is_active, \
                     created_at, updated_at \
-             FROM credentials WHERE is_active LIMIT 1",
+             FROM agent_credentials WHERE is_active LIMIT 1",
         )
         .fetch_optional(&self.pool)
         .await
@@ -93,7 +93,7 @@ impl CredentialRepository for CredentialRepo {
 
     async fn active_model_id(&self) -> Result<Option<String>, DomainError> {
         let model_id: Option<(String,)> =
-            sqlx::query_as("SELECT model_id FROM credentials WHERE is_active LIMIT 1")
+            sqlx::query_as("SELECT model_id FROM agent_credentials WHERE is_active LIMIT 1")
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(map_db_error)?;
@@ -102,7 +102,7 @@ impl CredentialRepository for CredentialRepo {
     }
 
     async fn update(&self, input: CredentialUpdate) -> Result<Credential, DomainError> {
-        let mut qb = sqlx::QueryBuilder::new("UPDATE credentials SET ");
+        let mut qb = sqlx::QueryBuilder::new("UPDATE agent_credentials SET ");
         let mut first = true;
         let mut sep = |qb: &mut sqlx::QueryBuilder<sqlx::Postgres>| {
             if first {
@@ -152,7 +152,7 @@ impl CredentialRepository for CredentialRepo {
     }
 
     async fn delete(&self, credential_id: Uuid) -> Result<(), DomainError> {
-        sqlx::query("DELETE FROM credentials WHERE id = $1")
+        sqlx::query("DELETE FROM agent_credentials WHERE id = $1")
             .bind(credential_id)
             .execute(&self.pool)
             .await
@@ -166,13 +166,13 @@ impl CredentialRepository for CredentialRepo {
         // Deactivate whichever was active, then activate this one —
         // inside one transaction, so the partial unique index never
         // sees two active rows.
-        sqlx::query("UPDATE credentials SET is_active = FALSE WHERE is_active")
+        sqlx::query("UPDATE agent_credentials SET is_active = FALSE WHERE is_active")
             .execute(&mut *tx)
             .await
             .map_err(map_db_error)?;
 
         let row: CredentialRow = sqlx::query_as(
-            "UPDATE credentials SET is_active = TRUE WHERE id = $1 \
+            "UPDATE agent_credentials SET is_active = TRUE WHERE id = $1 \
              RETURNING id, name, base_url, api_key, model_id, context_window, is_active, \
                        created_at, updated_at",
         )
@@ -189,7 +189,7 @@ impl CredentialRepository for CredentialRepo {
 
     async fn deactivate(&self, credential_id: Uuid) -> Result<Credential, DomainError> {
         let row: CredentialRow = sqlx::query_as(
-            "UPDATE credentials SET is_active = FALSE WHERE id = $1 \
+            "UPDATE agent_credentials SET is_active = FALSE WHERE id = $1 \
              RETURNING id, name, base_url, api_key, model_id, context_window, is_active, \
                        created_at, updated_at",
         )

@@ -9,7 +9,7 @@ use crate::domain::{
     Conversation, Credential, DomainError, Part, PartKind, Summary, Turn, TurnRole,
 };
 
-/// A row of the `conversations` table.
+/// A row of the `agent_conversations` table.
 #[derive(Clone, FromRow)]
 pub struct ConversationRow {
     pub id: Uuid,
@@ -35,7 +35,7 @@ impl TryFrom<ConversationRow> for Conversation {
     }
 }
 
-/// A row of the `turns` table.
+/// A row of the `agent_turns` table.
 #[derive(Clone, FromRow)]
 pub struct TurnRow {
     pub id: Uuid,
@@ -63,7 +63,7 @@ impl TryFrom<TurnRow> for Turn {
     }
 }
 
-/// A row of the `parts` table.
+/// A row of the `agent_parts` table.
 #[derive(Clone, FromRow)]
 pub struct PartRow {
     pub id: Uuid,
@@ -89,7 +89,7 @@ impl TryFrom<PartRow> for Part {
     }
 }
 
-/// A row of the `summaries` table.
+/// A row of the `agent_summaries` table.
 #[derive(Clone, FromRow)]
 pub struct SummaryRow {
     pub id: Uuid,
@@ -113,7 +113,7 @@ impl TryFrom<SummaryRow> for Summary {
     }
 }
 
-/// A row of the `credentials` table.
+/// A row of the `agent_credentials` table.
 #[derive(Clone, FromRow)]
 pub struct CredentialRow {
     pub id: Uuid,

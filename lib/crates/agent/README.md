@@ -65,6 +65,23 @@ another crate's migrations: the sqlx CLI checks the whole `_sqlx_migrations`
 table against the resolved set, and the rows belonging to a sibling crate are
 not in this directory.
 
+The migration file was rewritten in place when the crate's tables took the
+`agent_` prefix. sqlx checksums every applied migration and refuses to run a
+file whose checksum has changed, so a database that applied the pre-rename
+file fails with a version mismatch. Recreate such a database, or drop the
+pre-rename tables and the migration row by hand:
+
+```bash
+psql "$AEGIS_DATABASE_URL" -c \
+  'DROP TABLE IF EXISTS credentials, conversations, turns, parts, summaries CASCADE;
+   DROP FUNCTION IF EXISTS credentials_set_updated_at(), conversations_set_updated_at();
+   DELETE FROM _sqlx_migrations WHERE version = 20261201052142;'
+```
+
+`DROP TABLE ... CASCADE` takes the triggers with the tables, but the trigger
+functions are standalone objects and survive it — hence the explicit
+`DROP FUNCTION`.
+
 The live-DB tests read `AEGIS_TEST_DATABASE_URL` and are destructive against
 whatever database that points at — use a disposable test database, never the
 server's `AEGIS_DATABASE_URL`.

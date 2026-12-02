@@ -20,7 +20,7 @@ use super::row::{BranchTextRow, ConversationRow, PartRow, SummaryRow, TurnRow};
 const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
 
 /// The constraint that keeps one summary per cut point.
-const SUMMARIES_CUT_CONSTRAINT: &str = "summaries_conversation_cut_unique";
+const SUMMARIES_CUT_CONSTRAINT: &str = "agent_summaries_conversation_cut_unique";
 
 #[derive(Clone)]
 pub struct ConversationRepo {
@@ -42,7 +42,7 @@ impl ConversationRepository for ConversationRepo {
         let mut tx = self.pool.begin().await.map_err(map_db_error)?;
 
         sqlx::query(
-            "INSERT INTO conversations (id, owner_code, title, created_at) \
+            "INSERT INTO agent_conversations (id, owner_code, title, created_at) \
              VALUES ($1, $2, $3, $4)",
         )
         .bind(input.id)
@@ -55,7 +55,7 @@ impl ConversationRepository for ConversationRepo {
 
         // The system turn is the tree's root: no parent.
         sqlx::query(
-            "INSERT INTO turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
+            "INSERT INTO agent_turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
              VALUES ($1, $2, NULL, 'system', $3, $4)",
         )
         .bind(input.system_turn_id)
@@ -92,7 +92,7 @@ impl ConversationRepository for ConversationRepo {
         let mut tx = self.pool.begin().await.map_err(map_db_error)?;
 
         sqlx::query(
-            "INSERT INTO turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
+            "INSERT INTO agent_turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
              VALUES ($1, $2, $3, 'user', $4, $5)",
         )
         .bind(input.id)
@@ -136,7 +136,7 @@ impl ConversationRepository for ConversationRepo {
         let mut tx = self.pool.begin().await.map_err(map_db_error)?;
 
         sqlx::query(
-            "INSERT INTO turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
+            "INSERT INTO agent_turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
              VALUES ($1, $2, $3, 'agent', $4, $5)",
         )
         .bind(input.id)
@@ -166,7 +166,7 @@ impl ConversationRepository for ConversationRepo {
         let mut tx = self.pool.begin().await.map_err(map_db_error)?;
 
         sqlx::query(
-            "INSERT INTO turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
+            "INSERT INTO agent_turns (id, conversation_id, parent_turn_id, role, model_id, created_at) \
              VALUES ($1, $2, $3, 'user', $4, $5)",
         )
         .bind(input.id)
@@ -218,16 +218,17 @@ impl ConversationRepository for ConversationRepo {
     ) -> Result<(), DomainError> {
         let mut tx = self.pool.begin().await.map_err(map_db_error)?;
 
-        let system_turn_id: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM turns WHERE conversation_id = $1 AND role = 'system'")
-                .bind(conversation_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(map_db_error)?;
+        let system_turn_id: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM agent_turns WHERE conversation_id = $1 AND role = 'system'",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
         let system_turn_id = system_turn_id.ok_or(DomainError::TurnNotFound)?.0;
 
         // The system turn holds exactly one part: the prompt.
-        sqlx::query("DELETE FROM parts WHERE turn_id = $1")
+        sqlx::query("DELETE FROM agent_parts WHERE turn_id = $1")
             .bind(system_turn_id)
             .execute(&mut *tx)
             .await
@@ -252,7 +253,7 @@ impl ConversationRepository for ConversationRepo {
 
     async fn insert_summary(&self, input: NewSummary) -> Result<Summary, DomainError> {
         let row: SummaryRow = sqlx::query_as(
-            "INSERT INTO summaries (id, conversation_id, upto_turn_id, text, created_at) \
+            "INSERT INTO agent_summaries (id, conversation_id, upto_turn_id, text, created_at) \
              VALUES ($1, $2, $3, $4, $5) \
              RETURNING id, conversation_id, upto_turn_id, text, created_at",
         )
@@ -273,7 +274,7 @@ impl ConversationRepository for ConversationRepo {
 
         // Clear the pointer first, so the cascade does not have to
         // reason about the foreign key that references it.
-        sqlx::query("UPDATE conversations SET current_leaf_turn_id = NULL WHERE id = $1")
+        sqlx::query("UPDATE agent_conversations SET current_leaf_turn_id = NULL WHERE id = $1")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
@@ -281,7 +282,7 @@ impl ConversationRepository for ConversationRepo {
 
         // The cascades remove the turns, their parts and the
         // summaries.
-        sqlx::query("DELETE FROM conversations WHERE id = $1")
+        sqlx::query("DELETE FROM agent_conversations WHERE id = $1")
             .bind(conversation_id)
             .execute(&mut *tx)
             .await
@@ -294,7 +295,7 @@ impl ConversationRepository for ConversationRepo {
     async fn find_conversation(&self, conversation_id: Uuid) -> Result<Conversation, DomainError> {
         let row: ConversationRow = sqlx::query_as(
             "SELECT id, owner_code, title, current_leaf_turn_id, created_at, updated_at \
-             FROM conversations WHERE id = $1",
+             FROM agent_conversations WHERE id = $1",
         )
         .bind(conversation_id)
         .fetch_optional(&self.pool)
@@ -312,7 +313,7 @@ impl ConversationRepository for ConversationRepo {
     ) -> Result<Conversation, DomainError> {
         let row: ConversationRow = sqlx::query_as(
             "SELECT id, owner_code, title, current_leaf_turn_id, created_at, updated_at \
-             FROM conversations WHERE id = $1 AND owner_code = $2",
+             FROM agent_conversations WHERE id = $1 AND owner_code = $2",
         )
         .bind(conversation_id)
         .bind(owner_code)
@@ -329,7 +330,7 @@ impl ConversationRepository for ConversationRepo {
     async fn list_conversations(&self, owner_code: &str) -> Result<Vec<Conversation>, DomainError> {
         let rows: Vec<ConversationRow> = sqlx::query_as(
             "SELECT id, owner_code, title, current_leaf_turn_id, created_at, updated_at \
-             FROM conversations WHERE owner_code = $1 ORDER BY updated_at DESC, id DESC",
+             FROM agent_conversations WHERE owner_code = $1 ORDER BY updated_at DESC, id DESC",
         )
         .bind(owner_code)
         .fetch_all(&self.pool)
@@ -351,25 +352,25 @@ impl ConversationRepository for ConversationRepo {
         let rows: Vec<BranchTextRow> = sqlx::query_as(
             "WITH RECURSIVE chain AS ( \
                  SELECT c.id AS conversation_id, t.id, t.parent_turn_id, t.role, 1 AS depth \
-                   FROM conversations c \
-                   JOIN turns t ON t.id = c.current_leaf_turn_id \
+                   FROM agent_conversations c \
+                   JOIN agent_turns t ON t.id = c.current_leaf_turn_id \
                   WHERE c.owner_code = $1 \
                  UNION ALL \
                  SELECT ch.conversation_id, t.id, t.parent_turn_id, t.role, ch.depth + 1 \
                    FROM chain ch \
-                   JOIN turns t ON t.id = ch.parent_turn_id \
+                   JOIN agent_turns t ON t.id = ch.parent_turn_id \
              ) \
              SELECT c.id AS conversation_id, \
                     (SELECT p.text \
                        FROM chain ch2 \
-                       JOIN parts p ON p.turn_id = ch2.id \
+                       JOIN agent_parts p ON p.turn_id = ch2.id \
                       WHERE ch2.conversation_id = c.id \
                         AND ch2.role <> 'system' \
                         AND p.kind = 'text' \
                         AND p.text IS NOT NULL \
                       ORDER BY ch2.depth ASC, p.ordinal DESC \
                       LIMIT 1) AS preview \
-               FROM conversations c \
+               FROM agent_conversations c \
               WHERE c.owner_code = $1",
         )
         .bind(owner_code)
@@ -386,7 +387,7 @@ impl ConversationRepository for ConversationRepo {
     async fn list_turns(&self, conversation_id: Uuid) -> Result<Vec<Turn>, DomainError> {
         let rows: Vec<TurnRow> = sqlx::query_as(
             "SELECT id, conversation_id, parent_turn_id, role, model_id, created_at \
-             FROM turns WHERE conversation_id = $1 ORDER BY created_at, id",
+             FROM agent_turns WHERE conversation_id = $1 ORDER BY created_at, id",
         )
         .bind(conversation_id)
         .fetch_all(&self.pool)
@@ -407,7 +408,7 @@ impl ConversationRepository for ConversationRepo {
     async fn find_turn(&self, turn_id: Uuid) -> Result<Turn, DomainError> {
         let row: TurnRow = sqlx::query_as(
             "SELECT id, conversation_id, parent_turn_id, role, model_id, created_at \
-             FROM turns WHERE id = $1",
+             FROM agent_turns WHERE id = $1",
         )
         .bind(turn_id)
         .fetch_optional(&self.pool)
@@ -425,7 +426,7 @@ impl ConversationRepository for ConversationRepo {
     async fn list_summaries(&self, conversation_id: Uuid) -> Result<Vec<Summary>, DomainError> {
         let rows: Vec<SummaryRow> = sqlx::query_as(
             "SELECT id, conversation_id, upto_turn_id, text, created_at \
-             FROM summaries WHERE conversation_id = $1 ORDER BY created_at, id",
+             FROM agent_summaries WHERE conversation_id = $1 ORDER BY created_at, id",
         )
         .bind(conversation_id)
         .fetch_all(&self.pool)
@@ -451,7 +452,7 @@ impl ConversationRepo {
 
         let rows: Vec<PartRow> = sqlx::query_as(
             "SELECT id, turn_id, ordinal, kind, text, data \
-             FROM parts WHERE turn_id = ANY($1) ORDER BY turn_id, ordinal",
+             FROM agent_parts WHERE turn_id = ANY($1) ORDER BY turn_id, ordinal",
         )
         .bind(&turn_ids)
         .fetch_all(&self.pool)
@@ -477,7 +478,7 @@ async fn insert_part(
     part: NewPart,
 ) -> Result<(), DomainError> {
     sqlx::query(
-        "INSERT INTO parts (id, turn_id, ordinal, kind, text, data) \
+        "INSERT INTO agent_parts (id, turn_id, ordinal, kind, text, data) \
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(part.id)
@@ -499,7 +500,7 @@ async fn set_leaf(
     leaf_turn_id: Uuid,
     title: Option<&str>,
 ) -> Result<(), DomainError> {
-    let mut qb = sqlx::QueryBuilder::new("UPDATE conversations SET current_leaf_turn_id = ");
+    let mut qb = sqlx::QueryBuilder::new("UPDATE agent_conversations SET current_leaf_turn_id = ");
     qb.push_bind(leaf_turn_id);
     if let Some(title) = title {
         qb.push(", title = ").push_bind(title);

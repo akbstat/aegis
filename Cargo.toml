@@ -75,9 +75,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 # desktop `Cargo.toml` stays a one-liner.
 base64 = "0.22"
 # `uuid` mints and carries the primary keys of the `agent` crate's
-# tables (conversations, turns, parts, summaries, credentials) and
-# the ids that cross the `apis::agent` port. The `v4` feature gives
-# random ids; `serde` lets them ride on wire DTOs.
+# tables (agent_credentials, agent_conversations, agent_turns,
+# agent_parts, agent_summaries) and the ids that cross the
+# `apis::agent` port. The `v4` feature gives random ids; `serde` lets
+# them ride on wire DTOs.
 uuid = { version = "1.24", features = ["v4", "serde"] }
 # `nanoid` mints the URL-safe device prefix persisted to
 # `<app_data_dir>/aegis-desktop-device-prefix`. The default 21-char
