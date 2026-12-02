@@ -69,26 +69,26 @@ where
     // tests at a real production database by mistake you will lose
     // data; this is intentional so the failure is loud rather than
     // silently corrupting state.
-    sqlx::query("DROP TABLE IF EXISTS summaries CASCADE")
+    sqlx::query("DROP TABLE IF EXISTS agent_summaries CASCADE")
         .execute(&pool)
         .await
-        .expect("drop summaries");
-    sqlx::query("DROP TABLE IF EXISTS parts CASCADE")
+        .expect("drop agent_summaries");
+    sqlx::query("DROP TABLE IF EXISTS agent_parts CASCADE")
         .execute(&pool)
         .await
-        .expect("drop parts");
-    sqlx::query("DROP TABLE IF EXISTS turns CASCADE")
+        .expect("drop agent_parts");
+    sqlx::query("DROP TABLE IF EXISTS agent_turns CASCADE")
         .execute(&pool)
         .await
-        .expect("drop turns");
-    sqlx::query("DROP TABLE IF EXISTS conversations CASCADE")
+        .expect("drop agent_turns");
+    sqlx::query("DROP TABLE IF EXISTS agent_conversations CASCADE")
         .execute(&pool)
         .await
-        .expect("drop conversations");
-    sqlx::query("DROP TABLE IF EXISTS credentials CASCADE")
+        .expect("drop agent_conversations");
+    sqlx::query("DROP TABLE IF EXISTS agent_credentials CASCADE")
         .execute(&pool)
         .await
-        .expect("drop credentials");
+        .expect("drop agent_credentials");
     sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations CASCADE")
         .execute(&pool)
         .await
@@ -350,7 +350,7 @@ async fn a_part_must_carry_exactly_one_of_text_and_data() {
         // The check constraint is the schema's own statement of the
         // rule; an out-of-band write cannot smuggle past it.
         let result = sqlx::query(
-            "INSERT INTO credentials (id, name, base_url, api_key, model_id) \
+            "INSERT INTO agent_credentials (id, name, base_url, api_key, model_id) \
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(Uuid::new_v4())
@@ -437,7 +437,7 @@ async fn the_database_refuses_two_active_credentials() {
         // "at most one active" holds, even against an out-of-band
         // write.
         let result = sqlx::query(
-            "INSERT INTO credentials (id, name, base_url, api_key, model_id, is_active) \
+            "INSERT INTO agent_credentials (id, name, base_url, api_key, model_id, is_active) \
              VALUES ($1, $2, $3, $4, $5, TRUE)",
         )
         .bind(Uuid::new_v4())
