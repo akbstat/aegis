@@ -479,7 +479,6 @@ export const en = {
   "crf.missionAssign.failure": "Could not update assignees",
 
   // Project SDTM — the per-project copy of the SDTM model tree.
-  "projectSdtm.page.title": "Project SDTM",
   "projectSdtm.toolbar.createVersion": "Create SDTM version",
   "projectSdtm.version.label": "SDTM Version",
   "projectSdtm.version.empty": "This project has no SDTM version yet.",
@@ -502,6 +501,7 @@ export const en = {
   "projectSdtm.drawer.field.category": "Category",
   "projectSdtm.drawer.field.description": "Description",
   "projectSdtm.drawer.field.structure": "Structure",
+  "projectSdtm.drawer.language.label": "Language",
   "projectSdtm.drawer.submit.create": "Create",
   "projectSdtm.filter.title": "Filter SDTM Domains",
   "projectSdtm.filter.assignee": "Assignee",

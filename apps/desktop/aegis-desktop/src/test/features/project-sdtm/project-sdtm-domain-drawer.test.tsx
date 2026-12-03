@@ -29,6 +29,13 @@ const modelDomains: SdtmDomainView[] = [
           structure: "One record per subject per adverse event",
         },
       },
+      {
+        lang: "zh-CN",
+        details: {
+          description: "不良事件",
+          structure: "每个受试者每条不良事件一条记录",
+        },
+      },
     ],
     createdAt: "",
     updatedAt: "",
@@ -76,7 +83,7 @@ afterEach(() => {
 
 function renderDrawer(
   args: {
-    language?: string;
+    projectLanguage?: string | null;
     modelDomains?: SdtmDomainView[];
     onCreate?: (input: unknown) => void;
   } = {},
@@ -92,7 +99,9 @@ function renderDrawer(
           <ProjectSdtmDomainDrawer
             open
             versionId={7}
-            language={args.language ?? "en"}
+            projectLanguage={
+              args.projectLanguage === undefined ? "en" : args.projectLanguage
+            }
             modelDomains={args.modelDomains ?? modelDomains}
             onClose={vi.fn()}
             onCreate={onCreate}
@@ -122,6 +131,11 @@ function descriptionInput(): HTMLInputElement {
 
 function structureInput(): HTMLInputElement {
   return screen.getByLabelText(/^structure$/i) as HTMLInputElement;
+}
+
+/** Switch to a language tab. */
+function selectTab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
 }
 
 /**
@@ -157,64 +171,14 @@ describe("ProjectSdtmDomainDrawer — the code autocomplete", () => {
     expect(codeInput()).toHaveValue("VS");
   });
 
-  it("applies the model domain's category, description and structure on pick", () => {
+  it("applies the model domain's category on pick", () => {
     renderDrawer();
 
     pickDomain("AE");
 
-    expect(descriptionInput()).toHaveValue("Adverse Events");
-    expect(structureInput()).toHaveValue(
-      "One record per subject per adverse event",
-    );
     expect(screen.getByRole("combobox", { name: /category/i })).toHaveTextContent(
       "Events",
     );
-  });
-
-  it("submits the prefilled description, structure and category", () => {
-    const onCreate = vi.fn();
-    renderDrawer({ onCreate });
-
-    pickDomain("VS");
-    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
-
-    expect(onCreate).toHaveBeenCalledWith({
-      sdtmProjectVersionId: 7,
-      domainCode: "VS",
-      category: "Findings",
-      descriptions: [
-        {
-          lang: "en",
-          details: {
-            description: "Vital Signs",
-            structure: "One record per subject",
-          },
-        },
-      ],
-      keyVariables: [],
-    });
-  });
-
-  it("leaves the description and structure empty when the model has no description in the project's language", () => {
-    renderDrawer({ language: "en" });
-
-    pickDomain("DM");
-
-    expect(descriptionInput()).toHaveValue("");
-    expect(structureInput()).toHaveValue("");
-    // The category still comes from the model domain.
-    expect(screen.getByRole("combobox", { name: /category/i })).toHaveTextContent(
-      "Special Purpose",
-    );
-  });
-
-  it("applies the model's description when it is in the project's language", () => {
-    renderDrawer({ language: "zh-CN" });
-
-    pickDomain("DM");
-
-    expect(descriptionInput()).toHaveValue("人口统计");
-    expect(structureInput()).toHaveValue("每个受试者一条记录");
   });
 
   it("leaves the other fields alone for a code the model does not carry", () => {
@@ -238,5 +202,170 @@ describe("ProjectSdtmDomainDrawer — the code autocomplete", () => {
     fireEvent.change(codeInput(), { target: { value: "ZZ" } });
 
     expect(descriptionInput()).toHaveValue("custom");
+  });
+});
+
+describe("ProjectSdtmDomainDrawer — the language tabs", () => {
+  it("offers an English and a Simplified Chinese tab", () => {
+    renderDrawer();
+
+    expect(screen.getByRole("tab", { name: "English" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Simplified Chinese" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens on the project's preferred language", () => {
+    renderDrawer({ projectLanguage: "zh-CN" });
+
+    expect(screen.getByRole("tab", { name: "Simplified Chinese" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("opens on English when the project does not specify a language", () => {
+    renderDrawer({ projectLanguage: null });
+
+    expect(screen.getByRole("tab", { name: "English" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("keeps each language's own text when the tab changes", () => {
+    renderDrawer();
+
+    fireEvent.change(descriptionInput(), { target: { value: "english text" } });
+    selectTab("Simplified Chinese");
+    fireEvent.change(descriptionInput(), { target: { value: "chinese text" } });
+
+    expect(descriptionInput()).toHaveValue("chinese text");
+
+    selectTab("English");
+    expect(descriptionInput()).toHaveValue("english text");
+  });
+});
+
+describe("ProjectSdtmDomainDrawer — the model domain prefill", () => {
+  it("fills the description and structure of the language being shown", () => {
+    renderDrawer();
+
+    pickDomain("AE");
+
+    expect(descriptionInput()).toHaveValue("Adverse Events");
+    expect(structureInput()).toHaveValue(
+      "One record per subject per adverse event",
+    );
+  });
+
+  it("fills every language the model carries, not just the open tab", () => {
+    renderDrawer({ projectLanguage: "en" });
+
+    pickDomain("AE");
+
+    // The model carries a Simplified Chinese description too, so the
+    // other tab is filled as well.
+    selectTab("Simplified Chinese");
+    expect(descriptionInput()).toHaveValue("不良事件");
+    expect(structureInput()).toHaveValue("每个受试者每条不良事件一条记录");
+  });
+
+  it("leaves a language the model does not carry untouched", () => {
+    renderDrawer({ projectLanguage: "en" });
+
+    // The user writes their own Simplified Chinese text…
+    selectTab("Simplified Chinese");
+    fireEvent.change(descriptionInput(), { target: { value: "我的描述" } });
+    selectTab("English");
+
+    // …then picks a model domain that has no Simplified Chinese
+    // description. The user's text survives.
+    pickDomain("VS");
+
+    selectTab("Simplified Chinese");
+    expect(descriptionInput()).toHaveValue("我的描述");
+    selectTab("English");
+    expect(descriptionInput()).toHaveValue("Vital Signs");
+  });
+
+  it("leaves the description empty for a language the model lacks", () => {
+    // "DM" carries only a Simplified Chinese description.
+    renderDrawer({ projectLanguage: "en" });
+
+    pickDomain("DM");
+
+    expect(descriptionInput()).toHaveValue("");
+    expect(structureInput()).toHaveValue("");
+    selectTab("Simplified Chinese");
+    expect(descriptionInput()).toHaveValue("人口统计");
+  });
+});
+
+describe("ProjectSdtmDomainDrawer — the submitted payload", () => {
+  it("sends one entry per language the user filled", () => {
+    const onCreate = vi.fn();
+    renderDrawer({ onCreate });
+
+    pickDomain("AE");
+    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+
+    expect(onCreate).toHaveBeenCalledWith({
+      sdtmProjectVersionId: 7,
+      domainCode: "AE",
+      category: "Events",
+      descriptions: [
+        {
+          lang: "en",
+          details: {
+            description: "Adverse Events",
+            structure: "One record per subject per adverse event",
+          },
+        },
+        {
+          lang: "zh-CN",
+          details: {
+            description: "不良事件",
+            structure: "每个受试者每条不良事件一条记录",
+          },
+        },
+      ],
+      keyVariables: [],
+    });
+  });
+
+  it("sends no entry for a language the user did not fill", () => {
+    const onCreate = vi.fn();
+    renderDrawer({ onCreate });
+
+    // "VS" carries only an English description.
+    pickDomain("VS");
+    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        descriptions: [
+          {
+            lang: "en",
+            details: {
+              description: "Vital Signs",
+              structure: "One record per subject",
+            },
+          },
+        ],
+      }),
+    );
+  });
+
+  it("sends no description entry at all when nothing was written", () => {
+    const onCreate = vi.fn();
+    renderDrawer({ onCreate });
+
+    fireEvent.change(codeInput(), { target: { value: "ZZ" } });
+    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ descriptions: [] }),
+    );
   });
 });

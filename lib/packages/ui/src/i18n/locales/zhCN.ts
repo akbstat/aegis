@@ -459,7 +459,6 @@ export const zhCN = {
   "crf.missionAssign.failure": "更新负责人失败",
 
   // Project SDTM — the per-project copy of the SDTM model tree.
-  "projectSdtm.page.title": "项目 SDTM",
   "projectSdtm.toolbar.createVersion": "新建 SDTM 版本",
   "projectSdtm.version.label": "SDTM 版本",
   "projectSdtm.version.empty": "该项目还没有 SDTM 版本。",
@@ -482,6 +481,7 @@ export const zhCN = {
   "projectSdtm.drawer.field.category": "分类",
   "projectSdtm.drawer.field.description": "描述",
   "projectSdtm.drawer.field.structure": "结构",
+  "projectSdtm.drawer.language.label": "语言",
   "projectSdtm.drawer.submit.create": "新建",
   "projectSdtm.filter.title": "筛选 SDTM 域",
   "projectSdtm.filter.assignee": "负责人",

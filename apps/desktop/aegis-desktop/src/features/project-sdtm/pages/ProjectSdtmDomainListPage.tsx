@@ -5,7 +5,6 @@ import {
   CircularProgress,
   IconButton,
   Tooltip,
-  Typography,
 } from "@aegis/ui/mui";
 import { NoteAdd as NoteAddIcon } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
@@ -169,7 +168,6 @@ export function ProjectSdtmDomainListPage() {
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography variant="h5">{t("projectSdtm.page.title")}</Typography>
       <Box
         sx={{
           display: "flex",
@@ -240,7 +238,7 @@ export function ProjectSdtmDomainListPage() {
       <ProjectSdtmDomainDrawer
         open={drawerOpen}
         versionId={selectedVersionId}
-        language={language}
+        projectLanguage={sdtmContext.language}
         modelDomains={sdtmContext.domains}
         onClose={() => setDrawerOpen(false)}
         onCreate={(input) => {

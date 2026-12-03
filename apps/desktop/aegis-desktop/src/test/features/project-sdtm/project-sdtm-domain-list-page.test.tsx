@@ -190,10 +190,6 @@ describe("ProjectSdtmDomainListPage", () => {
     mockBackend();
     renderPage(["/project/abc/sdtm?versionId=7"]);
 
-    expect(
-      await screen.findByRole("heading", { name: /project sdtm/i }),
-    ).toBeInTheDocument();
-
     expect(await screen.findByText("Adverse Events")).toBeInTheDocument();
     expect(screen.getByText("Demographics")).toBeInTheDocument();
   });
