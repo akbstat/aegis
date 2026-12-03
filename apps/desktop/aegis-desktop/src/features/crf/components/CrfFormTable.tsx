@@ -30,8 +30,9 @@ import {
 } from "@aegis/ui/dnd";
 import { useI18n } from "@aegis/ui/i18n";
 import type { CrfForm, MissionViewResponse } from "../../../shared/api";
+import { AssigneeChip } from "../../../shared/components/AssigneeChip";
 import { useIsProjectLeader } from "../../mission";
-import { useUserNameMap } from "../../user/data/list";
+import { useUserNameMap } from "../../user";
 
 /**
  * Move `sourceId` to `targetId`'s slot in the ordered id sequence, shifting
@@ -114,29 +115,6 @@ interface DraggableRowProps {
   onEdit: (row: CrfForm) => void;
   onDelete: (row: CrfForm) => void;
   onOpenDetail: (row: CrfForm) => void;
-}
-
-function AssigneeChip({
-  role,
-  name,
-}: {
-  role: "dev" | "qc";
-  name: string;
-}) {
-  // The chip carries the assignee's display name; the role is
-  // communicated by the chip's border style. Both chips are
-  // outlined. QC uses a dashed border; DEV keeps the default
-  // (solid).
-  const isQc = role === "qc";
-  return (
-    <Chip
-      size="small"
-      label={name}
-      variant="outlined"
-      color="primary"
-      sx={isQc ? { borderStyle: "dashed" } : undefined}
-    />
-  );
 }
 
 function DraggableRow({

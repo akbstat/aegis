@@ -8,8 +8,8 @@ import {
 import {
   useListSdtmDomains,
   useListSdtmVersions,
-} from "../../domain-model/data";
-import { useProject, useUpdateProject } from "../../project-list/data/projects";
+} from "./list";
+import { useProject, useUpdateProject } from "../../project-list";
 
 export interface SdtmContext {
   /** Resolved SDTMIG version id. `null` while versions are still
@@ -28,8 +28,13 @@ export interface SdtmContext {
 }
 
 /**
- * Resolve the project's SDTMIG version + language for the CRF detail
- * page, and expose the SDTM domain list for the resolved version.
+ * Resolve the project's SDTMIG version + language, and expose the SDTM
+ * model domains for the resolved version.
+ *
+ * Used by every surface that reads the SDTM *model* on behalf of a
+ * project — the CRF detail page (which annotates domains) and the
+ * project SDTM domain list (which offers the model's domain codes as
+ * the source for a new project domain).
  *
  * Resolution rules:
  *   1. If `configurations.sdtmig.versionId` is unset → pick the
@@ -40,6 +45,9 @@ export interface SdtmContext {
  *      still exists → fire a one-shot `useUpdateProject` to swap
  *      in the matching `versionId` and use it.
  *   4. Otherwise → fall back to (1).
+ *
+ * The server lists model versions `ORDER BY id ASC`, so the *first*
+ * entry is the oldest — "latest" is the highest id, not index 0.
  *
  * Language is `project.configurations.language ?? "en"`.
  */

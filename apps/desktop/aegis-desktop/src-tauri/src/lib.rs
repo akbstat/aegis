@@ -124,6 +124,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::crf::domain_annotation::update_crf_domain_annotation,
             commands::crf::domain_annotation::delete_crf_domain_annotation,
             commands::crf::domain_annotation::search_crf_domain_annotations_by_version,
+            // project sdtm
+            commands::project_sdtm::version::list_project_sdtm_versions,
+            commands::project_sdtm::version::create_project_sdtm_version,
+            commands::project_sdtm::domain::list_project_sdtm_domains_by_version,
+            commands::project_sdtm::domain::create_project_sdtm_domain,
+            commands::project_sdtm::domain::delete_project_sdtm_domain,
             // structures
             commands::structures::list_structures,
             commands::structures::get_structure,

@@ -417,6 +417,72 @@ export interface SdtmVersionListResponse {
   versions: SdtmVersionView[];
 }
 
+// Project SDTM
+//
+// The per-project copy of the SDTM model tree, served by
+// `/api/sdtm-project/*`. Distinct from the *domain model* types above,
+// which describe the global SDTM standard every project copies from:
+// a "project SDTM version" is one snapshot of one project's tree, and a
+// "project SDTM domain" is one domain (AE, DM, …) inside that
+// snapshot.
+//
+// The domain carries no assignee — assignees live on the `Mission`
+// aggregate, keyed by `(project, kind = "sdtm", missionCode =
+// domainCode)`.
+
+export interface ProjectSdtmVersionView {
+  id: number;
+  projectCode: string;
+  versionName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSdtmVersionListResponse {
+  versions: ProjectSdtmVersionView[];
+}
+
+export interface ProjectSdtmDomainDescriptionDetail {
+  description: string;
+  structure: string;
+}
+
+export interface ProjectSdtmDomainDescription {
+  lang: string;
+  details: ProjectSdtmDomainDescriptionDetail;
+}
+
+export interface ProjectSdtmDomainView {
+  id: number;
+  sdtmProjectVersionId: number;
+  domainCode: string;
+  category: DomainCategory;
+  descriptions: ProjectSdtmDomainDescription[];
+  keyVariables: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSdtmDomainListResponse {
+  domains: ProjectSdtmDomainView[];
+}
+
+/**
+ * Body for creating a project SDTM domain.
+ *
+ * `keyVariables` is always empty on create: the server rejects a
+ * non-empty list with `key_variable_not_found`, because a brand-new
+ * domain has no variables yet. Key variables are attached later with
+ * `PUT /api/sdtm-project/domains/{id}`.
+ */
+export interface CreateProjectSdtmDomainInput {
+  sdtmProjectVersionId: number;
+  domainCode: string;
+  category: DomainCategory;
+  descriptions: ProjectSdtmDomainDescription[];
+  keyVariables: string[];
+}
+
 // SDTM variables
 
 export type SdtmVariableType = "Numeric" | "Character";

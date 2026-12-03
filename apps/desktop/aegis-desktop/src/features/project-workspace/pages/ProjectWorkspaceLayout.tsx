@@ -7,6 +7,7 @@ import {
   Dashboard as DashboardIcon,
   Launch as LaunchIcon,
   Settings as SettingsIcon,
+  Storage as StorageIcon,
 } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
@@ -16,6 +17,7 @@ import { useActiveBranchId, useProjectBranches } from "../data/project-branches"
 const DashboardMenuIcon = () => <DashboardIcon />;
 const ConfigMenuIcon = () => <SettingsIcon />;
 const CrfMenuIcon = () => <AssignmentIcon />;
+const SdtmMenuIcon = () => <StorageIcon />;
 
 /**
  * Workspace window shell. Sidebar header is the project code; menu
@@ -48,6 +50,11 @@ export function ProjectWorkspaceLayout() {
       link: `/project/${projectCode}/crf`,
       title: t("workspace.menu.crf"),
       icon: CrfMenuIcon,
+    },
+    {
+      link: `/project/${projectCode}/sdtm`,
+      title: t("workspace.menu.sdtm"),
+      icon: SdtmMenuIcon,
     },
     {
       link: `/project/${projectCode}/configuration`,

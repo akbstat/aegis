@@ -21,6 +21,7 @@ import type {
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
+  CreateProjectSdtmDomainInput,
   CreateSdtmDomainInput,
   CreateSdtmVariableInput,
   CreateStructureInput,
@@ -49,6 +50,10 @@ import type {
   PagedCodeItemListResponse,
   PagedCodeListListResponse,
   ProjectBranchView,
+  ProjectSdtmDomainListResponse,
+  ProjectSdtmDomainView,
+  ProjectSdtmVersionListResponse,
+  ProjectSdtmVersionView,
   ProjectView,
   RegisterUserInput,
   RegisterUserResponse,
@@ -503,6 +508,49 @@ export const api = {
   deleteCrfAnnotation: (id: number): Promise<void> =>
     call<void>("delete_crf_annotation", { id }),
 
+  // project SDTM
+  //
+  // The per-project SDTM model tree, served by `/api/sdtm-project/*`.
+  // Distinct from the `domain-model` SDTM calls above, which describe
+  // the global SDTM standard.
+  listProjectSdtmVersions: async (
+    projectCode: string,
+  ): Promise<ProjectSdtmVersionView[]> => {
+    const resp = await call<ProjectSdtmVersionListResponse>(
+      "list_project_sdtm_versions",
+      { projectCode },
+    );
+    return resp.versions;
+  },
+  createProjectSdtmVersion: (
+    projectCode: string,
+    versionName: string,
+  ): Promise<ProjectSdtmVersionView> =>
+    call<ProjectSdtmVersionView>("create_project_sdtm_version", {
+      projectCode,
+      versionName,
+    }),
+  listProjectSdtmDomainsByVersion: async (
+    versionId: number,
+  ): Promise<ProjectSdtmDomainView[]> => {
+    const resp = await call<ProjectSdtmDomainListResponse>(
+      "list_project_sdtm_domains_by_version",
+      { versionId },
+    );
+    return resp.domains;
+  },
+  createProjectSdtmDomain: (
+    input: CreateProjectSdtmDomainInput,
+  ): Promise<ProjectSdtmDomainView> =>
+    // The Rust command's struct payload parameter is named `input`; the
+    // wrapper must match that key or Tauri rejects the call with
+    // "command create_project_sdtm_domain missing required key input".
+    call<ProjectSdtmDomainView>("create_project_sdtm_domain", {
+      input: { ...input },
+    }),
+  deleteProjectSdtmDomain: (id: number): Promise<void> =>
+    call<void>("delete_project_sdtm_domain", { id }),
+
   // mission
   listMissionsByProject: (
     projectCode: string,
@@ -634,6 +682,7 @@ export type {
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
+  CreateProjectSdtmDomainInput,
   CreateSdtmDomainInput,
   CreateSdtmVariableInput,
   CreateStructureInput,
@@ -675,6 +724,12 @@ export type {
   ProjectConfigurationSdtmig,
   ProjectConfigurationTerminology,
   ProjectLanguage,
+  ProjectSdtmDomainDescription,
+  ProjectSdtmDomainDescriptionDetail,
+  ProjectSdtmDomainListResponse,
+  ProjectSdtmDomainView,
+  ProjectSdtmVersionListResponse,
+  ProjectSdtmVersionView,
   ProjectView,
   Role,
   RegisterUserInput,

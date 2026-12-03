@@ -57,7 +57,7 @@ import {
   useUpdateDomainAnnotation,
   useUpdateOwnerNotSubmitted,
 } from "../data/detail";
-import { useSdtmContext } from "../data/sdtm";
+import { useSdtmContext } from "../../domain-model";
 import type {
   Annotation,
   AnnotationOwner,
