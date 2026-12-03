@@ -29,6 +29,7 @@ import {
   useListProjectSdtmVersions,
 } from "../data";
 import { useIsProjectLeader, useListMissionsByProject } from "../../mission";
+import { useSdtmContext } from "../../domain-model";
 import { useProject } from "../../project-list";
 import type { ProjectSdtmDomainView, UserSummary } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
@@ -86,10 +87,14 @@ export function ProjectSdtmDomainListPage() {
   const missionsQuery = useListMissionsByProject(projectCode, "sdtm");
   const missions = missionsQuery.data ?? [];
 
-  // The project's language decides which description the Description
-  // column shows.
+  // The SDTM model this project is aligned to: the resolved model
+  // version, the project's language, and the model domains that the
+  // add drawer offers as the source of a new domain's code.
+  const sdtmContext = useSdtmContext(projectCode);
+  const language = sdtmContext.language;
+
+  // The project itself — its members are the candidate assignees.
   const projectQuery = useProject(projectCode, { enabled: true });
-  const language = projectQuery.data?.configurations.language ?? "en";
 
   // Project membership — the candidate list for the assignee filter.
   const members = useMemo<UserSummary[]>(() => {
@@ -236,6 +241,7 @@ export function ProjectSdtmDomainListPage() {
         open={drawerOpen}
         versionId={selectedVersionId}
         language={language}
+        modelDomains={sdtmContext.domains}
         onClose={() => setDrawerOpen(false)}
         onCreate={(input) => {
           createDomainMutation.mutate(input, {

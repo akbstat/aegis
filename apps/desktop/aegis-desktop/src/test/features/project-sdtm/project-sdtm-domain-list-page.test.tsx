@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
@@ -40,11 +40,33 @@ const PROJECT = {
   description: "",
   members: { leaders: [{ code: "u", name: "U" }], workers: [] },
   unblindMembers: { leaders: [], workers: [] },
-  configurations: { language: "en", tags: [] },
+  configurations: {
+    language: "en",
+    tags: [],
+    sdtmig: { versionId: 5, versionName: "SDTMIG v3.4" },
+  },
   active: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
+
+/** The SDTM *model* domains of the version the project is aligned to. */
+const MODEL_DOMAINS = [
+  {
+    id: 100,
+    versionId: 5,
+    name: "AE",
+    category: "Events",
+    descriptions: [
+      {
+        lang: "en",
+        details: { description: "Adverse Events", structure: "One per subject" },
+      },
+    ],
+    createdAt: "",
+    updatedAt: "",
+  },
+];
 
 const VERSION = {
   id: 7,
@@ -127,6 +149,14 @@ function mockBackend(overrides: Record<string, () => unknown> = {}) {
     list_project_sdtm_domains_by_version: () => ({ domains: DOMAINS }),
     list_missions_by_project: () => MISSIONS,
     list_users: () => USERS,
+    // The SDTM model the project is aligned to — the add drawer offers
+    // its domain codes.
+    list_sdtm_versions: () => ({
+      versions: [
+        { id: 5, name: "SDTMIG v3.4", createdAt: "", updatedAt: "" },
+      ],
+    }),
+    list_sdtm_domains_by_version: () => ({ domains: MODEL_DOMAINS }),
     ...overrides,
   });
 }
@@ -282,6 +312,43 @@ describe("ProjectSdtmDomainListPage", () => {
       expect(mockInvoke).toHaveBeenCalledWith("delete_project_sdtm_domain", {
         id: 11,
       });
+    });
+  });
+
+  it("offers the SDTM model domain codes in the add drawer", async () => {
+    mockBackend();
+    renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await userEvent.click(screen.getByRole("button", { name: /add domain/i }));
+
+    const codeInput = (await screen.findByRole("combobox", {
+      name: /domain code/i,
+    })) as HTMLInputElement;
+    fireEvent.change(codeInput, { target: { value: "A" } });
+    fireEvent.keyDown(codeInput, { key: "ArrowDown" });
+
+    expect(await screen.findByRole("option", { name: "AE" })).toBeInTheDocument();
+  });
+
+  it("applies the picked model domain's description to the add drawer", async () => {
+    mockBackend();
+    renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await userEvent.click(screen.getByRole("button", { name: /add domain/i }));
+
+    const codeInput = (await screen.findByRole("combobox", {
+      name: /domain code/i,
+    })) as HTMLInputElement;
+    fireEvent.change(codeInput, { target: { value: "AE" } });
+    fireEvent.keyDown(codeInput, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "AE" }));
+
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText(/^description$/i) as HTMLInputElement).value,
+      ).toBe("Adverse Events");
     });
   });
 
