@@ -6,13 +6,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a Cargo + pnpm monorepo. The Rust side is a Cargo workspace; the TS side is a pnpm workspace; the two coexist at the same root.
 
-- **Rust workspace** (`Cargo.toml`): members under `apps/desktop/aegis-desktop/src-tauri`, `apps/server/aegis-server`, and `lib/crates/{apis, auth, domain-model, project, terminology, user, windows-utils}`. `edition = "2024"`, `resolver = "3"`. Shared deps (sqlx, tokio, serde, reqwest, thiserror, chrono, axum, jsonwebtoken, …) are declared once in `[workspace.dependencies]` and inherited via `{ workspace = true }`. Local-only deps need a one-line `why` comment.
+- **Rust workspace** (`Cargo.toml`): the members are listed there — [`docs/agents/architecture.md`](docs/agents/architecture.md) says what each one is for and where its seam sits. `edition = "2024"`, `resolver = "3"`. Shared deps (sqlx, tokio, serde, reqwest, thiserror, chrono, axum, jsonwebtoken, …) are declared once in `[workspace.dependencies]` and inherited via `{ workspace = true }`. Local-only deps need a one-line `why` comment.
 - **pnpm workspace** (`pnpm-workspace.yaml`): `apps/desktop/*` and `lib/packages/*`. The desktop app pulls `@aegis/ui` via `"workspace:*"`. Package manager is `pnpm@10.33.0`.
 - **Two layers of architectural docs** already live in [`docs/guidelines/`](docs/guidelines/):
   - `lib-crate-development.md` — the Rust business-lib convention (DDD layered, ports-and-adapters, per-crate schema, ignored live-DB tests). Every business lib crate follows it.
   - `aegis-desktop-development.md` — the Tauri shell convention (transport-only Rust backend, feature-module TS frontend, file-based routing, query-key factory, settings persistence). The desktop app follows it.
 
 Read those two files first; they are the source of truth for "how do I add a thing here." CLAUDE.md covers only the cross-workspace shape and the commands.
+
+### Where to look when the code is not the whole story
+
+- **`CONTEXT.md`** — the project's vocabulary: what each domain concept is, and which synonyms to avoid. Read it before naming anything that names a domain concept, and use its words in types, tables, feature folders and API paths.
+- **`docs/adr/`** — decisions whose reason is not visible in the code. Read the ADRs that touch the area you are about to work in.
+- **`docs/agents/architecture.md`** — the map of the modules, their interfaces and seams, the runtime hand-off between the Rust and TypeScript halves, and the gotchas the configuration does not confess. Read it when changing a cross-crate interface, when tracing how a request travels from the frontend to the database, or when it is unclear which half owns a behaviour.
 
 ### `docs/_archive/superpowers/` — archived Superpowers artifacts
 
