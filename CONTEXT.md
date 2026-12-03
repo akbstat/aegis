@@ -5,25 +5,289 @@ clinical content of a study is authored inside it — the CRF forms that
 capture data, the SDTM model that describes the data, and the missions
 that assign the people who build it.
 
-## SDTM
+Every term below is defined once, here. The `_Defined in_` line names where
+the concept lives in code; the code and this file are two views of the same
+thing, and the code is where a term is *implemented*, not where it is
+*defined*.
 
-SDTM is the standard that describes how clinical trial data is
-structured. Aegis holds it twice, and the two are different things.
+## Project
+
+**Project**:
+One study. The unit that owns a clinical programme, its people, and its
+authored content.
+_Avoid_: Study, Trial, Product
+_Defined in_: `lib/crates/project/src/domain/project.rs`
+
+**Project branch**:
+A named line of work inside a project. At most one branch is active at a
+time — activating one deactivates the other in a single transaction — and a
+branch is never removed, only deactivated.
+_Avoid_: Environment, Sandbox, Stream
+_Defined in_: `lib/crates/project/src/domain/project_branch.rs`
+
+**Project configuration**:
+A project's settings: its working **project language**, its **project tag**
+list, and the **SDTM-IG version** and **SDTM terminology version** it
+targets. A configuration is replaced whole, never merged field by field.
+_Avoid_: Project settings, Preferences
+_Defined in_: `lib/crates/project/src/domain/project_configuration.rs`
+
+**Project tag**:
+A key/value label carried by a project.
+_Avoid_: Label, Category
+_Defined in_: `lib/crates/project/src/domain/project_tag.rs`
+
+**Project language**:
+The language a project's content is authored in — English or Simplified
+Chinese. It selects which language variant of a description applies.
+_Avoid_: Locale, Language tag
+_Defined in_: `lib/crates/project/src/domain/project_language.rs`
+
+**Project team**:
+The people on a project, split into **leader** and **worker** roles. A
+person may be both. The team is one thing with two role buckets, not a list
+of per-person memberships.
+_Avoid_: Member, Participant, ProjectMember
+_Defined in_: `lib/crates/project/src/domain/project_member.rs`
+
+**Unblinded team**:
+The second, parallel **project team** whose people may see unblinded data.
+A project carries two teams; they are independent of one another.
+_Avoid_: Blind team, Second team, Unblind members
+_Defined in_: `lib/crates/project/src/domain/project.rs`
+
+**Leader**:
+A person on a **project team** who may change the project's content.
+_Avoid_: Owner, Manager, Admin
+_Defined in_: `lib/crates/project/src/domain/team_role.rs`
+
+**Worker**:
+A person on a **project team** who may work on the project but not change
+its content.
+_Avoid_: Member, Staff
+_Defined in_: `lib/crates/project/src/domain/team_role.rs`
+
+## Mission
+
+**Mission**:
+A unit of assignment within a project, scoped to one **mission kind** and
+one piece of that work. It is what carries the people doing the work.
+_Avoid_: Task, Assignment, Job
+_Defined in_: `lib/crates/mission/src/domain/mission.rs`
+
+**Mission kind**:
+The kind of work a **mission** covers: CRF, SDTM, ADaM, or TFL. A mission
+is identified by its project, its kind, and its code.
+_Avoid_: Mission type, Work type
+_Defined in_: `lib/crates/mission/src/domain/mission_kind.rs`
+
+**Mission role**:
+The role an **assignee** holds on a **mission**: Dev or QC. It is a role in
+the work, not an **account role**.
+_Avoid_: Role, Assignee role
+_Defined in_: `lib/crates/mission/src/domain/mission_role.rs`
+
+**Assignee**:
+A person on a **mission**, in one **mission role**. A mission may hold the
+same person twice under different roles.
+_Avoid_: Taker, Member, Participant
+_Defined in_: `lib/crates/mission/src/domain/assignee.rs`
+
+**Mission issue**:
+A review finding raised against a **mission**, optionally against a
+**target item** within it. Its description is editable; its state and its
+comments are not.
+_Avoid_: Issue, Defect, Ticket, Bug
+_Defined in_: `lib/crates/mission/src/domain/issue.rs`
+
+**Issue comment**:
+An append-only comment on a **mission issue**. Comments are never edited
+or removed.
+_Avoid_: Comment, Note, Reply
+_Defined in_: `lib/crates/mission/src/domain/issue_comment.rs`
+
+**Issue state**:
+Whether a **mission issue** is opened or closed. Reopening is allowed.
+_Avoid_: Status
+_Defined in_: `lib/crates/mission/src/domain/issue_state.rs`
+
+**Target item**:
+The thing a **mission issue** is raised against inside its mission.
+_Avoid_: Subject, Target
+_Defined in_: `lib/crates/mission/src/domain/issue.rs`
+
+## CRF
+
+**CRF version**:
+A named set of **CRF forms** for a project — the unit a version of the
+data-capture design belongs to.
+_Avoid_: CRF, Form version
+_Defined in_: `lib/crates/crf/src/domain/crf_version.rs`
+
+**CRF form**:
+One page of a **CRF version** — the unit a form is designed and approved
+in. A form carries its own approval state.
+_Avoid_: Form, Page, Case report form
+_Defined in_: `lib/crates/crf/src/domain/crf_form.rs`
+
+**CRF item**:
+One field of a **CRF form**, of one **CRF item kind**.
+_Avoid_: Field, Item, Question
+_Defined in_: `lib/crates/crf/src/domain/crf_item.rs`
+
+**CRF item kind**:
+What a **CRF item** is: text, selection, checkbox, datetime, or label. The
+kind decides which fields the item may carry.
+_Avoid_: Item type, Data type
+_Defined in_: `lib/crates/crf/src/domain/crf_item_kind.rs`
+
+**CRF option**:
+One allowed value of a selection **CRF item**.
+_Avoid_: Choice, Value, Answer
+_Defined in_: `lib/crates/crf/src/domain/crf_option.rs`
+
+**CRF unit**:
+The unit a numeric **CRF item** is captured in.
+_Avoid_: Unit type, Measure
+_Defined in_: `lib/crates/crf/src/domain/crf_unit.rs`
+
+**EDC type**:
+The capture system a **CRF version** is built for: Rave, eCollect V6, or
+eCollect Legacy.
+_Avoid_: EDC, Capture system, Platform
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/http/crf/version.rs`
+
+**Annotation**:
+A note attached to a **CRF form**, **CRF item**, **CRF option** or
+**CRF unit** — whichever its **annotation owner** names.
+_Avoid_: Comment, Note, Remark
+_Defined in_: `lib/crates/crf/src/domain/annotation.rs`
+
+**Annotation owner**:
+The kind of CRF entity an **annotation** is attached to: a form, an item, an
+option, or a unit.
+_Avoid_: Annotation target, Subject
+_Defined in_: `lib/crates/crf/src/domain/annotation.rs`
+
+**Domain annotation**:
+A named category of **annotation** owned by a **CRF form**. It groups the
+annotations written against that form. It has nothing to do with an
+**SDTM model domain**.
+_Avoid_: SDTM domain, Domain, Annotation category
+_Defined in_: `lib/crates/crf/src/domain/domain_annotation.rs`
+
+## Terminology
+
+**Terminology version**:
+A release of controlled terminology, of one **terminology kind**.
+_Avoid_: Terminology, Terminology release
+_Defined in_: `lib/crates/terminology/src/domain/terminology_version.rs`
+
+**Terminology kind**:
+The standard a **terminology version** belongs to: SDTM or ADaM.
+_Avoid_: Terminology type, Standard
+_Defined in_: `lib/crates/terminology/src/domain/terminology_kind.rs`
+
+**Code list**:
+A named set of coded values inside a **terminology version**.
+_Avoid_: Codelist, Value list, Value set
+_Defined in_: `lib/crates/terminology/src/domain/code_list.rs`
+
+**Code item**:
+One value in a **code list**.
+_Avoid_: Codelist item, Term, Value
+_Defined in_: `lib/crates/terminology/src/domain/code_item.rs`
+
+**Submission value**:
+The value submitted for a **code list** or **code item**, as opposed to its
+synonym, definition, or NCI preferred term.
+_Avoid_: Value, Term value
+_Defined in_: `lib/crates/terminology/src/domain/code_list.rs`
+
+**Extensible**:
+Whether a **code list** accepts values beyond the ones it enumerates.
+_Avoid_: Open, Extendable
+_Defined in_: `lib/crates/terminology/src/domain/code_list.rs`
+
+## SDTM model
 
 **SDTM model**:
-The global, study-independent definition of SDTM — its versions,
-domains, and variables. It is the template every project copies from.
+The global, study-independent definition of SDTM — its versions, domains,
+and variables. It is the template every project copies from.
 _Avoid_: SDTM version, SDTM domain (when the standard is meant)
+_Defined in_: `lib/crates/domain-model`
 
 **SDTM model version**:
 One release of the SDTM model. Referenced by a project through its
-SDTM-IG configuration.
-_Avoid_: SDTM version
+**SDTM-IG version** configuration.
+_Avoid_: SDTM version, SDTM model, Model version
+_Defined in_: `lib/crates/domain-model/src/domain/sdtm_version.rs`
 
 **SDTM model domain**:
-One domain of the SDTM model (AE, DM, …), with its category,
+One domain of the SDTM model (AE, DM, …), with its **domain category**,
 descriptions, and variables.
-_Avoid_: SDTM domain (when the standard is meant)
+_Avoid_: SDTM domain (when the standard is meant), Domain
+_Defined in_: `lib/crates/domain-model/src/domain/sdtm_domain.rs`
+
+**Domain category**:
+The SDTM class an **SDTM model domain** or **project SDTM domain** belongs
+to: Special Purpose, Interventions, Events, Findings, Trial Design,
+Relationships, or Study Reference.
+_Avoid_: Domain type
+_Defined in_: `lib/crates/domain-model/src/domain/domain_category.rs`
+
+**SDTM variable**:
+One variable of an **SDTM model domain**.
+_Avoid_: Variable, Item, Field
+_Defined in_: `lib/crates/domain-model/src/domain/sdtm_variable.rs`
+
+**Variable type**:
+Whether an **SDTM variable** is Numeric or Character.
+_Avoid_: Data type
+_Defined in_: `lib/crates/domain-model/src/domain/variable_type.rs`
+
+**Variable core**:
+An **SDTM variable**'s SDTM core — Required, Expected, Permissible, or
+Supplemental.
+_Avoid_: Core, Variable status
+_Defined in_: `lib/crates/domain-model/src/domain/variable_type.rs`
+
+**Variable role**:
+An **SDTM variable**'s SDTM role — Identifier, Topic, Timing, Record
+Qualifier, Synonym Qualifier, Variable Qualifier, Grouping Qualifier, or
+Rule. A variable role is not a **key variable**.
+_Avoid_: Role, Variable type, Key variable
+_Defined in_: `lib/crates/domain-model/src/domain/variable_type.rs`
+
+**Controlled terminology**:
+The **code list** attachment on an **SDTM variable**, naming the values the
+variable may take and the format it takes them in.
+_Avoid_: Terminology, Codelist
+_Defined in_: `lib/crates/domain-model/src/domain/variable_type.rs`
+
+**Variable description**:
+A per-language label for an **SDTM variable**.
+_Avoid_: Label, Variable label
+_Defined in_: `lib/crates/domain-model/src/domain/sdtm_variable.rs`
+
+**Domain description**:
+A per-language description and structure note for an **SDTM model domain**
+or **project SDTM domain**.
+_Avoid_: Description, Domain label
+_Defined in_: `lib/crates/domain-model/src/domain/sdtm_domain.rs`
+
+**SDTM-IG version**:
+The release of the SDTM implementation guide a project targets. It is a
+pointer on a **project configuration**, not an **SDTM model version**.
+_Avoid_: SDTM version, SDTM model version, SDTM-IG
+_Defined in_: `lib/crates/project/src/domain/model_version.rs`
+
+**SDTM terminology version**:
+The release of SDTM controlled terminology a project targets. It is a
+pointer on a **project configuration**, not an **SDTM model version** — and
+not the **terminology version** that holds the code lists themselves.
+_Avoid_: SDTM version, Terminology version
+_Defined in_: `lib/crates/project/src/domain/terminology_version.rs`
 
 ## Project SDTM
 
@@ -34,35 +298,282 @@ is editable; the model it was copied from is not.
 One snapshot of a project's SDTM model tree. A project may have several,
 and each is independent.
 _Avoid_: SDTM version, SDTM model version
+_Defined in_: `lib/crates/sdtm-project/src/domain/sdtm_project_version.rs`
 
 **Project SDTM domain**:
-One domain (AE, DM, …) inside a project SDTM version — the project's own
-copy of a domain from the SDTM model.
-_Avoid_: SDTM domain (when a project's copy is meant)
+One domain (AE, DM, …) inside a **project SDTM version** — the project's own
+copy of a domain from the **SDTM model**.
+_Avoid_: SDTM domain (when a project's copy is meant), Domain
+_Defined in_: `lib/crates/sdtm-project/src/domain/sdtm_project_domain.rs`
 
-**Domain category**:
-The SDTM class a domain belongs to: Special Purpose, Interventions,
-Events, Findings, Trial Design, Relationships, or Study Reference.
-_Avoid_: Domain type
+**Project SDTM variable**:
+One variable of a **project SDTM domain** — the project's own copy of an
+**SDTM variable**, carrying its own **conversion rule**s.
+_Avoid_: SDTM variable, Variable
+_Defined in_: `lib/crates/sdtm-project/src/domain/sdtm_project_variable.rs`
 
 **Key variable**:
-A variable a domain is identified by. A domain's key variables must
-already exist as variables of that domain.
-_Avoid_: Primary variable, Identifier
+A **project SDTM variable** a **project SDTM domain** is identified by. A
+domain's key variables must already exist as variables of that domain.
+_Avoid_: Primary variable, Identifier, Variable role
+_Defined in_: `lib/crates/sdtm-project/src/domain/sdtm_project_domain.rs`
 
-## Work
+**Variable source**:
+Where a **project SDTM variable**'s value comes from: Protocol, Derived,
+Assigned, CRF, or eDT.
+_Avoid_: Source type, Origin
+_Defined in_: `lib/crates/sdtm-project/src/domain/conversion_rule.rs`
 
-**Mission**:
-A unit of assignment within a project, scoped to one kind of work and
-one piece of that work — a CRF form, or a project SDTM domain. It is
-what carries the people doing the work.
-_Avoid_: Task, Assignment
+**Conversion rule**:
+The rule that derives a **project SDTM variable**'s value from its
+**variable source**. The rule text is opaque — nothing parses or evaluates
+it.
+_Avoid_: Derivation, Mapping, Transform
+_Defined in_: `lib/crates/sdtm-project/src/domain/conversion_rule.rs`
 
-**Assignee**:
-A person on a mission, in one role: Dev or QC.
-_Avoid_: Member, Participant
+## Structure
 
-**Project leader**:
-A project member who leads it. Leaders may change a project's content;
-other members may not.
-_Avoid_: Owner, Manager
+**Structure**:
+A tree of folders and files describing a project folder layout. Its
+**structure level** decides whether it is a reusable template or one
+project's own copy.
+_Avoid_: Folder structure, Directory tree, Template
+_Defined in_: `lib/crates/structures/src/domain/structure.rs`
+
+**Structure level**:
+Whether a **structure** is a template or belongs to a project.
+_Avoid_: Level, Type, Scope
+_Defined in_: `lib/crates/structures/src/domain/structure_level.rs`
+
+**Structure node**:
+One entry in a **structure** — a folder or a file. A node is named by its
+own name among its siblings; its nesting comes from its parent, and the
+server stores no path.
+_Avoid_: Path, File, Folder, Node
+_Defined in_: `lib/crates/structures/src/domain/node.rs`
+
+**Migration**:
+A rule attached to a **structure node** naming the directory and the filter
+that decide what moves with the node.
+_Avoid_: Move rule, Transformation
+_Defined in_: `lib/crates/structures/src/domain/migration.rs`
+
+**Standard folder structure**:
+The **structure** template for the standard statistical-programming project
+layout, defined by an external SOP.
+_Avoid_: Folder template, Default structure
+_Defined in_: `lib/crates/structures/src/domain/structure.rs`
+
+**Scaffold**:
+The ordered filesystem operations a **structure** resolves to, plus the
+nodes that could not be planned. It is a plan, not an action.
+_Avoid_: Plan, Init report
+_Defined in_: `lib/crates/scaffolding/src/scaffold.rs`
+
+**Skip reason**:
+Why a **structure node** could not be scaffolded.
+_Avoid_: Failure, Error
+_Defined in_: `lib/crates/scaffolding/src/report.rs`
+
+**Study code**:
+The code that names a study. Its product and trial are derived from it; a
+code with no separator carries no trial.
+_Avoid_: Study identifier, Project code
+_Defined in_: `lib/crates/scaffolding/src/context.rs`
+
+## Agent
+
+The agent is the LLM the application talks to. It runs in the desktop app;
+the server holds its state and the rules about who may read and write what.
+
+**Conversation**:
+A named, owned tree of turns. One entry in a sidebar.
+_Avoid_: Chat, Thread, Session
+_Defined in_: `lib/crates/agent/src/domain/conversation.rs`
+
+**Turn**:
+One node in a conversation's tree: the system prompt, one user input, or
+one complete agent reply. A turn holds an ordered list of **Part**s.
+_Avoid_: Message — a turn is not one message; a single agent turn can hold
+several
+_Defined in_: `lib/crates/agent/src/domain/turn.rs`
+
+**Part**:
+An ordered component of a turn — reasoning, text, a tool call, a tool
+result, or an error. A turn is read as a whole set of parts.
+_Avoid_: Message, Chunk
+_Defined in_: `lib/crates/agent/src/domain/turn.rs`
+
+**Branch**:
+A root-to-leaf path through a conversation's turn tree.
+_Avoid_: Path
+_Defined in_: `lib/crates/agent/src/domain/tree.rs`
+
+**Active branch**:
+The branch a conversation points at. New messages continue from it, and it
+is the branch the agent is shown.
+_Avoid_: Current thread, Selected branch
+_Defined in_: `lib/crates/agent/src/domain/conversation.rs`
+
+**Fork**:
+Adding a *sibling* turn to an existing user turn, creating a second branch
+that shares everything above it. The forked turn and its reply leave the
+branch.
+_Avoid_: Branch, Edit, Regenerate, Retry
+_Defined in_: `lib/crates/agent/src/domain/repository.rs`
+
+**System turn**:
+A conversation's root turn. It holds the system prompt as its single text
+part and is never replayed as a message.
+_Avoid_: System message, Preamble — the preamble is the prompt *as sent to
+the provider*, which is not the same thing as the turn
+_Defined in_: `lib/crates/agent/src/domain/repository.rs`
+
+**Summary**:
+The agent's account of the turns below a point on a branch, given to it in
+place of those turns. Derived from those turns; not one of them.
+_Avoid_: Compaction, Condensation, Digest
+_Defined in_: `lib/crates/agent/src/domain/summary.rs`
+
+**Agent's view**:
+The history actually sent to the model. It may be shorter than the
+conversation — a summary stands in for the turns it covers. The transcript
+and the agent's view can disagree.
+_Avoid_: Context — the conversation is not the context; the context is the
+agent's view
+_Defined in_: `lib/crates/agent/src/domain/tree.rs`
+
+**Model history**:
+The agent's view expressed as the provider's message list: the preamble
+outside the messages, a summary standing in for the turns it covers, then
+one message per user turn, then the parts of each agent turn folded into
+assistant and tool-result messages.
+_Avoid_: Payload, Request
+_Defined in_: `lib/crates/agent/src/domain/tree.rs`
+
+**Credential**:
+One LLM service's name, endpoint, API key and model — the unit the
+application stores so that it can call a model. The credential is shared by
+the whole application, not owned by a user.
+_Avoid_: Endpoint — an endpoint is only the base URL; Model — a model is only
+the id
+_Defined in_: `lib/crates/agent/src/domain/credential.rs`
+
+**Context window**:
+How many tokens a model holds at once. It belongs to the **credential**,
+because the credential is what names the model. A credential without one has
+not had it measured; the application then assumes a conservative window
+rather than none.
+_Avoid_: Token limit, Max tokens
+_Defined in_: `lib/crates/agent/src/domain/credential.rs`
+
+**Active credential**:
+The single credential the application uses. At most one is active at a
+time; the application may have none.
+_Avoid_: Default credential, Current credential
+_Defined in_: `lib/crates/agent/src/domain/credential.rs`
+
+**Conversation owner**:
+The user a conversation belongs to, identified by the user's code. A
+conversation belonging to someone else is *not found* — the server does not
+confirm that it exists.
+_Avoid_: Author, Created by
+_Defined in_: `lib/crates/agent/src/domain/conversation.rs`
+
+## Identity and authority
+
+**User**:
+A person who can sign in to the application.
+_Avoid_: Account, Member, Person
+_Defined in_: `lib/crates/user/src/domain/user.rs`
+
+**Account role**:
+A user's standing in the application: root, admin, or general. It is not a
+**mission role**, not a project **leader**, and not a **variable role**.
+_Avoid_: Role, User role, Permission
+_Defined in_: `lib/crates/user/src/domain/role.rs`
+
+**User credential**:
+A user's password-based sign-in row: the code, the password hash, and the
+**token version** that invalidates the user's tokens.
+_Avoid_: Password, Login, Account
+_Defined in_: `lib/crates/auth/src/domain/credentials.rs`
+
+**Directory domain**:
+The enterprise directory a user belongs to and may sign in with. It has
+nothing to do with an **SDTM model domain** or a **domain annotation**.
+_Avoid_: Domain, SDTM domain, Domain annotation
+_Defined in_: `lib/crates/auth/src/domain/domain_identity.rs`
+
+**Domain identity**:
+The **directory domain**, hostname, and SID that identify a user to the
+application — the sign-in that does not use a password.
+_Avoid_: Identity, Machine identity, Windows identity
+_Defined in_: `lib/crates/auth/src/domain/domain_identity.rs`
+
+**Token version**:
+A counter on a **user credential**. Bumping it invalidates every token
+already issued for that user.
+_Avoid_: Token generation, Session version
+_Defined in_: `lib/crates/auth/src/domain/credentials.rs`
+
+**Actor**:
+The authenticated caller a port acts on behalf of: their user code, and —
+where the policy needs it — their **account role**. A caller may never name
+themselves; the transport derives the actor from the token.
+_Avoid_: Caller, Principal, Subject
+_Defined in_: `lib/crates/apis/src/agent.rs`
+
+**Authority**:
+Who may act on a thing. It is the union of a **mission role** on the mission
+and being a **leader** on the project — a mission's QC may approve a
+**CRF form**, a project's leaders may change its content. No type carries
+it; each rule lives in the usecase that enforces it.
+_Avoid_: Permission, Role, Access control
+_Defined in_: `lib/crates/mission/src/usecase/`
+
+**Involved**:
+A filter predicate over **Assignee** participation — the work a person
+touches, as opposed to the work assigned to them.
+_Avoid_: Assigned, My work
+_Defined in_: `apps/desktop/aegis-desktop/src/features/crf`
+
+## Not domain terms
+
+These are named in the code but carry no Aegis vocabulary. Do not give them
+glossary entries.
+
+- Transport and error types — `ApiError`, `ErrorBody`, `*ApiError`,
+  `DomainError`, `UsecaseError`. They describe how a call failed, not what
+  it was about. Each crate defines its own `DomainError` and
+  `UsecaseError` with a different variant set.
+- Wire-mirror DTOs — every `*View`, `*ViewResponse`, `*Request`,
+  `*Input`, `*New`, `*Update`, `*Data` type. These are the same concepts
+  as the entries above, named for the wire. The desktop's TypeScript types
+  mirror the server's Rust DTOs by hand, one for one.
+- Command and query DTOs — `Create*`, `Update*`, `*New`, `*Update`,
+  `*ListQuery`. They carry a shape for one operation, not a concept.
+- Lookup and lookup-shaped ports — `ProjectLookup`, `UserLookup`,
+  `UserService`, `TokenVersionCache`. Each is a cross-crate existence
+  check, repeated per crate; four crates declare their own `ProjectLookup`.
+- Generic envelopes — `Page<T>`, `SearchTerms`.
+- The desktop's `Identity` — the OS identity the desktop reads to pre-fill
+  the sign-in form. It repeats the **domain identity** for the frontend's
+  benefit and is not a concept of its own.
+- UI-local state — `SdtmContext`, `SdtmTerminologyVersion`, `FlatEntry`,
+  `StructureFormValue`, `IssueScope`, `CrfStatusFilter`,
+  `ProjectSdtmStatusFilter`, `ListPagedOptions`. A screen's shape, not a
+  thing. `SdtmTerminologyVersion` in particular is a resolution result,
+  not a **terminology version**.
+- The `apis` crate's value objects — `DomainCategory`, `SdtmVariableType`,
+  `SdtmVariableCore`, `SdtmRole`, `SdtmVariableControlled`, and the
+  description DTOs. They are copies of the entries above, held per area so
+  that the areas may drift apart, and the two transport layers hold a copy
+  each of their own.
+- The `apis` crate itself — it declares ports and their DTOs, and
+  carries no domain logic.
+- The `logging-utils` and `windows-utils` crates — infrastructure. No
+  domain vocabulary.
+- `@aegis/ui` — a MUI, theme and i18n shell. Every type it exports is
+  a UI-shell type.
+- `aegis-server` and `aegis-desktop` — applications, not vocabularies.

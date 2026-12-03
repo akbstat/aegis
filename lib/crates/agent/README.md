@@ -30,7 +30,8 @@ src/
     └── facade/internal/          adapts the usecases to the apis::agent ports
 ```
 
-`GLOSSARY.md` next to this file holds the vocabulary of the agent context.
+The vocabulary of the agent context is in the root
+[`CONTEXT.md`](../../../CONTEXT.md), under its **Agent** section.
 
 ## The model
 
