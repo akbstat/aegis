@@ -5,14 +5,14 @@ import { AegisI18nProvider } from "@aegis/ui/i18n";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import { mockCommands, mockInvoke } from "../../../test/helpers/tauri-mock";
-import { TestQueryProvider } from "../../../test/helpers/test-query-provider";
-import { useSdtmContext } from "./sdtm";
+import { mockCommands, mockInvoke } from "../../../helpers/tauri-mock";
+import { TestQueryProvider } from "../../../helpers/test-query-provider";
+import { useSdtmContext } from "../../../../features/domain-model/data/sdtm-context";
 import type {
   ProjectView,
   SdtmDomainView,
   SdtmVersionView,
-} from "../../../shared/api";
+} from "../../../../shared/api";
 
 function Probe({ projectCode }: { projectCode: string }) {
   const ctx = useSdtmContext(projectCode);
