@@ -81,6 +81,13 @@ export const queryKeys = {
     searchAnnotationsByVersion: (v: number, f: string) =>
       ["crf", "searchAnnotationsByVersion", v, f] as const,
   },
+  projectSdtm: {
+    versionsByProject: (projectCode: string) =>
+      ["projectSdtm", "versionsByProject", projectCode] as const,
+    domainsByVersion: (versionId: number) =>
+      ["projectSdtm", "domainsByVersion", versionId] as const,
+    domain: (id: number) => ["projectSdtm", "domain", id] as const,
+  },
   mission: {
     byProject: (projectCode: string, kind: string) =>
       ["mission", "byProject", projectCode, kind] as const,

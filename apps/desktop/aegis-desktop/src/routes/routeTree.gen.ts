@@ -36,6 +36,8 @@ import { Route as AuthedLayoutTerminologyKindSearchRouteImport } from './_authed
 import { Route as AuthedProjectProjectCodeCrfIndexRouteImport } from './_authed/project/$projectCode/crf/index'
 import { Route as AuthedProjectProjectCodeCrfFormIdRouteImport } from './_authed/project/$projectCode/crf/$formId'
 import { Route as AuthedProjectProjectCodeCrfSearchRouteImport } from './_authed/project/$projectCode/crf/search'
+import { Route as AuthedProjectProjectCodeSdtmIndexRouteImport } from './_authed/project/$projectCode/sdtm/index'
+import { Route as AuthedProjectProjectCodeSdtmDomainIdRouteImport } from './_authed/project/$projectCode/sdtm/$domainId'
 import { Route as AuthedLayoutTerminologyKindCodelistsCodelistIdRouteImport } from './_authed/_layout/terminology/$kind/codelists/$codelistId'
 import { Route as AuthedProjectProjectCodeCrfVersionsNewRouteImport } from './_authed/project/$projectCode/crf/versions/new'
 
@@ -190,6 +192,18 @@ const AuthedProjectProjectCodeCrfSearchRoute =
     path: '/crf/search',
     getParentRoute: () => AuthedProjectProjectCodeRouteRoute,
   } as any)
+const AuthedProjectProjectCodeSdtmIndexRoute =
+  AuthedProjectProjectCodeSdtmIndexRouteImport.update({
+    id: '/sdtm/',
+    path: '/sdtm/',
+    getParentRoute: () => AuthedProjectProjectCodeRouteRoute,
+  } as any)
+const AuthedProjectProjectCodeSdtmDomainIdRoute =
+  AuthedProjectProjectCodeSdtmDomainIdRouteImport.update({
+    id: '/sdtm/$domainId',
+    path: '/sdtm/$domainId',
+    getParentRoute: () => AuthedProjectProjectCodeRouteRoute,
+  } as any)
 const AuthedLayoutTerminologyKindCodelistsCodelistIdRoute =
   AuthedLayoutTerminologyKindCodelistsCodelistIdRouteImport.update({
     id: '/terminology/$kind/codelists/$codelistId',
@@ -226,9 +240,11 @@ export interface FileRoutesByFullPath {
   '/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/domain-model/sdtm/': typeof AuthedLayoutDomainModelSdtmIndexRoute
   '/templates/structure/': typeof AuthedLayoutTemplatesStructureIndexRoute
   '/project/$projectCode/crf/': typeof AuthedProjectProjectCodeCrfIndexRoute
+  '/project/$projectCode/sdtm/': typeof AuthedProjectProjectCodeSdtmIndexRoute
   '/terminology/$kind/codelists/$codelistId': typeof AuthedLayoutTerminologyKindCodelistsCodelistIdRoute
   '/project/$projectCode/crf/versions/new': typeof AuthedProjectProjectCodeCrfVersionsNewRoute
 }
@@ -254,9 +270,11 @@ export interface FileRoutesByTo {
   '/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/domain-model/sdtm': typeof AuthedLayoutDomainModelSdtmIndexRoute
   '/templates/structure': typeof AuthedLayoutTemplatesStructureIndexRoute
   '/project/$projectCode/crf': typeof AuthedProjectProjectCodeCrfIndexRoute
+  '/project/$projectCode/sdtm': typeof AuthedProjectProjectCodeSdtmIndexRoute
   '/terminology/$kind/codelists/$codelistId': typeof AuthedLayoutTerminologyKindCodelistsCodelistIdRoute
   '/project/$projectCode/crf/versions/new': typeof AuthedProjectProjectCodeCrfVersionsNewRoute
 }
@@ -286,9 +304,11 @@ export interface FileRoutesById {
   '/_authed/_layout/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/_authed/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/_authed/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/_authed/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/_authed/_layout/domain-model/sdtm/': typeof AuthedLayoutDomainModelSdtmIndexRoute
   '/_authed/_layout/templates/structure/': typeof AuthedLayoutTemplatesStructureIndexRoute
   '/_authed/project/$projectCode/crf/': typeof AuthedProjectProjectCodeCrfIndexRoute
+  '/_authed/project/$projectCode/sdtm/': typeof AuthedProjectProjectCodeSdtmIndexRoute
   '/_authed/_layout/terminology/$kind/codelists/$codelistId': typeof AuthedLayoutTerminologyKindCodelistsCodelistIdRoute
   '/_authed/project/$projectCode/crf/versions/new': typeof AuthedProjectProjectCodeCrfVersionsNewRoute
 }
@@ -317,9 +337,11 @@ export interface FileRouteTypes {
     | '/terminology/$kind/search'
     | '/project/$projectCode/crf/$formId'
     | '/project/$projectCode/crf/search'
+    | '/project/$projectCode/sdtm/$domainId'
     | '/domain-model/sdtm/'
     | '/templates/structure/'
     | '/project/$projectCode/crf/'
+    | '/project/$projectCode/sdtm/'
     | '/terminology/$kind/codelists/$codelistId'
     | '/project/$projectCode/crf/versions/new'
   fileRoutesByTo: FileRoutesByTo
@@ -345,9 +367,11 @@ export interface FileRouteTypes {
     | '/terminology/$kind/search'
     | '/project/$projectCode/crf/$formId'
     | '/project/$projectCode/crf/search'
+    | '/project/$projectCode/sdtm/$domainId'
     | '/domain-model/sdtm'
     | '/templates/structure'
     | '/project/$projectCode/crf'
+    | '/project/$projectCode/sdtm'
     | '/terminology/$kind/codelists/$codelistId'
     | '/project/$projectCode/crf/versions/new'
   id:
@@ -376,9 +400,11 @@ export interface FileRouteTypes {
     | '/_authed/_layout/terminology/$kind/search'
     | '/_authed/project/$projectCode/crf/$formId'
     | '/_authed/project/$projectCode/crf/search'
+    | '/_authed/project/$projectCode/sdtm/$domainId'
     | '/_authed/_layout/domain-model/sdtm/'
     | '/_authed/_layout/templates/structure/'
     | '/_authed/project/$projectCode/crf/'
+    | '/_authed/project/$projectCode/sdtm/'
     | '/_authed/_layout/terminology/$kind/codelists/$codelistId'
     | '/_authed/project/$projectCode/crf/versions/new'
   fileRoutesById: FileRoutesById
@@ -581,6 +607,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedProjectProjectCodeCrfSearchRouteImport
       parentRoute: typeof AuthedProjectProjectCodeRouteRoute
     }
+    '/_authed/project/$projectCode/sdtm/': {
+      id: '/_authed/project/$projectCode/sdtm/'
+      path: '/sdtm'
+      fullPath: '/project/$projectCode/sdtm/'
+      preLoaderRoute: typeof AuthedProjectProjectCodeSdtmIndexRouteImport
+      parentRoute: typeof AuthedProjectProjectCodeRouteRoute
+    }
+    '/_authed/project/$projectCode/sdtm/$domainId': {
+      id: '/_authed/project/$projectCode/sdtm/$domainId'
+      path: '/sdtm/$domainId'
+      fullPath: '/project/$projectCode/sdtm/$domainId'
+      preLoaderRoute: typeof AuthedProjectProjectCodeSdtmDomainIdRouteImport
+      parentRoute: typeof AuthedProjectProjectCodeRouteRoute
+    }
     '/_authed/_layout/terminology/$kind/codelists/$codelistId': {
       id: '/_authed/_layout/terminology/$kind/codelists/$codelistId'
       path: '/terminology/$kind/codelists/$codelistId'
@@ -663,7 +703,9 @@ interface AuthedProjectProjectCodeRouteRouteChildren {
   AuthedProjectProjectCodeIndexRoute: typeof AuthedProjectProjectCodeIndexRoute
   AuthedProjectProjectCodeCrfFormIdRoute: typeof AuthedProjectProjectCodeCrfFormIdRoute
   AuthedProjectProjectCodeCrfSearchRoute: typeof AuthedProjectProjectCodeCrfSearchRoute
+  AuthedProjectProjectCodeSdtmDomainIdRoute: typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   AuthedProjectProjectCodeCrfIndexRoute: typeof AuthedProjectProjectCodeCrfIndexRoute
+  AuthedProjectProjectCodeSdtmIndexRoute: typeof AuthedProjectProjectCodeSdtmIndexRoute
   AuthedProjectProjectCodeCrfVersionsNewRoute: typeof AuthedProjectProjectCodeCrfVersionsNewRoute
 }
 
@@ -678,8 +720,12 @@ const AuthedProjectProjectCodeRouteRouteChildren: AuthedProjectProjectCodeRouteR
       AuthedProjectProjectCodeCrfFormIdRoute,
     AuthedProjectProjectCodeCrfSearchRoute:
       AuthedProjectProjectCodeCrfSearchRoute,
+    AuthedProjectProjectCodeSdtmDomainIdRoute:
+      AuthedProjectProjectCodeSdtmDomainIdRoute,
     AuthedProjectProjectCodeCrfIndexRoute:
       AuthedProjectProjectCodeCrfIndexRoute,
+    AuthedProjectProjectCodeSdtmIndexRoute:
+      AuthedProjectProjectCodeSdtmIndexRoute,
     AuthedProjectProjectCodeCrfVersionsNewRoute:
       AuthedProjectProjectCodeCrfVersionsNewRoute,
   }
