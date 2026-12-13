@@ -1116,6 +1116,62 @@ export interface AgentChatResult {
   turnId: string;
 }
 
+/**
+ * One part of a reply that is still arriving.
+ *
+ * Mirrors `http::agent::conversation::PartDataRequest`: the parts are
+ * the ones the server stores, so that a reply that is picked up is the
+ * same shape as one that has already been recorded.
+ */
+export interface PartData {
+  kind: PartKind;
+  text: string | null;
+  data: unknown;
+}
+
+/**
+ * How a turn stands.
+ *
+ * Mirrors `agent::running::TurnStatus`.
+ */
+export type TurnStatus = "streaming" | "completed" | "cancelled" | "failed";
+
+/**
+ * A turn that is running, and what it has said so far.
+ *
+ * Mirrors `agent::running::RunningTurnView`.
+ */
+export interface RunningTurnView {
+  /**
+   * The id the turn is named by: the id of the message that began it,
+   * and the id a stop is routed by.
+   */
+  turnId: string;
+  /**
+   * The reply's own turn id — the id the reply is recorded under, and
+   * the id the chat renders it under.
+   */
+  replyTurnId: string | null;
+  /** The conversation the turn belongs to, once it is known. */
+  conversationId: string | null;
+  /** How the turn stands. */
+  status: TurnStatus;
+  /** What the model has produced so far. */
+  parts: PartData[];
+}
+
+/**
+ * What the desktop says about the turns that are running.
+ *
+ * Mirrors `agent::running::AgentSubscriptionEvent`. One subscription
+ * carries the events of every turn that is running, and a subscriber is
+ * handed the turns that are running as they stand when it arrives — so
+ * a subscriber is never behind.
+ */
+export type AgentSubscriptionEvent =
+  | { type: "snapshot"; turns: RunningTurnView[] }
+  | ({ type: "update" } & RunningTurnView);
+
 /** The arguments of the `agent_send_message` command. */
 export interface AgentChatInput {
   /**

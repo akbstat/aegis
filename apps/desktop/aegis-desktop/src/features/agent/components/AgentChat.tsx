@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@aegis/ui/mui";
 import { useI18n, type TranslationKey } from "@aegis/ui/i18n";
 import { ChatBox, type ChatConversationListProps } from "@aegis/ui/chat";
 
 import { queryKeys, useQueryClient } from "../../../shared/query";
+import type { RunningTurnView } from "../../../shared/api";
 
 import { createAgentChatAdapter } from "../data/agentChat";
-import { toChatConversation, useListConversations } from "../data/conversations";
+import {
+  toChatConversation,
+  useListConversations,
+  withRunningReply,
+  type ChatMessage,
+} from "../data/conversations";
+import { runningTurnIn, runningTurns } from "../data/runningTurns";
 
-import { AgentConversations, StreamingConversationContext } from "./AgentConversations";
-import { AgentSendButton } from "./AgentSendButton";
+import { AgentConversations } from "./AgentConversations";
+import { AgentAdapterProvider, AgentSendButton } from "./AgentSendButton";
 
 /**
  * The chat runtime labels a message's status and a tool call's state
@@ -36,6 +43,21 @@ const TOOL_STATE_LABEL: Record<string, TranslationKey> = {
   "output-denied": "agent.chat.toolState.denied",
 };
 
+export interface AgentChatProps {
+  /**
+   * The conversation the page names, if it names one.
+   *
+   * The page that mounts the chat is what names the conversation: the
+   * address it is on does. The chat follows it, so that the user comes
+   * back to the conversation they left.
+   */
+  conversationId?: string;
+  /**
+   * The conversation changed, and the page is to name it.
+   */
+  onConversationChange?: (conversationId: string | undefined) => void;
+}
+
 /**
  * The chat surface.
  *
@@ -49,7 +71,10 @@ const TOOL_STATE_LABEL: Record<string, TranslationKey> = {
  * desktop's part is the pane around it — the control that starts a new
  * conversation and the control that removes one.
  */
-export function AgentChat() {
+export function AgentChat({
+  conversationId,
+  onConversationChange,
+}: AgentChatProps = {}) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const { data: conversations } = useListConversations();
@@ -57,14 +82,23 @@ export function AgentChat() {
   // The conversation the runtime is showing. It is the server's own
   // conversation once one exists: the turn's first event names it, and
   // the list selects it.
-  const [activeConversationId, setActiveConversationId] = useState<
+  //
+  // The page names the conversation when it names one — the address is
+  // what the user came back to — and the chat keeps its own when the
+  // page names none.
+  const [ownConversationId, setOwnConversationId] = useState<
     string | undefined
   >(undefined);
-  // The conversation the model is replying in. A conversation cannot be
-  // removed while the model is replying in it.
-  const [streamingConversationId, setStreamingConversationId] = useState<
-    string | undefined
-  >(undefined);
+  const activeConversationId = conversationId ?? ownConversationId;
+
+  /** The conversation changed, and the page is to name it. */
+  const selectConversation = useCallback(
+    (id: string | undefined) => {
+      setOwnConversationId(id);
+      onConversationChange?.(id);
+    },
+    [onConversationChange],
+  );
 
   // The adapter is built once: rebuilding it would drop the
   // conversation, and the conversation lives for the whole session.
@@ -80,12 +114,11 @@ export function AgentChat() {
       createAgentChatAdapter({
         queryClient,
         onConversationId: (conversationId) => {
-          setActiveConversationId(conversationId);
-          setStreamingConversationId(conversationId);
+          selectConversation(conversationId);
         },
         fallbackErrorMessage: () => fallbackErrorMessage.current,
       }),
-    [queryClient],
+    [queryClient, selectConversation],
   );
 
   // The conversation that was last used opens with the application, so
@@ -95,14 +128,81 @@ export function AgentChat() {
     if (openedRef.current) return;
     if (conversations === undefined) return;
     openedRef.current = true;
-    setActiveConversationId(conversations[0]?.id);
-  }, [conversations]);
+    // The address names the conversation: the user came back to it,
+    // and it is not ours to choose.
+    if (conversationId !== undefined) return;
+    selectConversation(conversations[0]?.id);
+  }, [conversationId, conversations, selectConversation]);
+
+  // The turns that are running, and the replies they are answering.
+  //
+  // The store outlives this view: the reply carries on whether the
+  // user is looking at it or not.
+  const [turns, setTurns] = useState<RunningTurnView[]>([]);
+  useEffect(() => {
+    const read = (): void => setTurns(runningTurns.running());
+    read();
+    return runningTurns.subscribe(read);
+  }, []);
 
   // The conversations the runtime holds. The server's order is the one
   // the user sees: the most recently used first.
+  //
+  // A conversation whose reply is still arriving says so, and shows
+  // what that reply has said so far.
   const chatConversations = useMemo(
-    () => (conversations ?? []).map(toChatConversation),
-    [conversations],
+    () =>
+      (conversations ?? []).map((summary) =>
+        toChatConversation(summary, runningTurnIn(turns, summary.id)),
+      ),
+    [conversations, turns],
+  );
+
+  // The transcript is **ours**, not the runtime's: a reply that is
+  // still arriving is folded into it, and the runtime is told what the
+  // thread holds.
+  const [runtimeMessages, setRuntimeMessages] = useState<ChatMessage[]>([]);
+
+  // The thread follows the conversation.
+  //
+  // The thread is ours, and the runtime does not empty it for us: it
+  // loads a conversation's messages and leaves the rest to whoever
+  // holds the thread. So the messages that belong to another
+  // conversation are dropped here — otherwise the previous
+  // conversation's transcript would sit in the thread until the new one
+  // arrived.
+  //
+  // A message the user has just sent belongs to the conversation that
+  // is being opened: it has no conversation of its own yet, and the
+  // turn names it when it starts. So it is kept.
+  //
+  // A layout effect, so that the thread is emptied before the runtime
+  // reads anything: the read is asynchronous, and an ordinary effect
+  // would run after it.
+  useLayoutEffect(() => {
+    setRuntimeMessages((current) =>
+      current.every(
+        (message) =>
+          message.conversationId === activeConversationId ||
+          message.conversationId === undefined,
+      )
+        ? current
+        : [],
+    );
+  }, [activeConversationId]);
+
+  // The reply that is still arriving in the open conversation.
+  const liveReply = useMemo(
+    () =>
+      activeConversationId === undefined
+        ? undefined
+        : runningTurnIn(turns, activeConversationId),
+    [turns, activeConversationId],
+  );
+
+  const messages = useMemo(
+    () => withRunningReply(runtimeMessages, liveReply),
+    [runtimeMessages, liveReply],
   );
 
   // Read through a ref, so that the pane and the list inside it keep
@@ -120,30 +220,30 @@ export function AgentChat() {
    * its title.
    */
   const startNewConversation = useCallback(() => {
-    setActiveConversationId(undefined);
-  }, []);
+    selectConversation(undefined);
+  }, [selectConversation]);
 
   /**
    * A conversation was removed. When it was the open one, the next
    * conversation opens in its place — or a fresh, empty conversation
    * when none remains.
    */
-  const handleConversationRemoved = useCallback((conversationId: string) => {
-    setActiveConversationId((current) => {
-      if (current !== conversationId) return current;
+  const handleConversationRemoved = useCallback(
+    (removedId: string) => {
+      if (activeConversationId !== removedId) return;
       const next = conversationsRef.current?.find(
-        (conversation) => conversation.id !== conversationId,
+        (conversation) => conversation.id !== removedId,
       );
-      return next?.id;
-    });
-  }, []);
+      selectConversation(next?.id);
+    },
+    [activeConversationId, selectConversation],
+  );
 
   /**
    * The turn is over. The conversation's title and its place in the
    * list have both moved, so both are read again.
    */
   const handleFinish = useCallback(() => {
-    setStreamingConversationId(undefined);
     void queryClient.invalidateQueries({
       queryKey: queryKeys.agent.conversations(),
     });
@@ -190,78 +290,84 @@ export function AgentChat() {
         overflow: "hidden",
       }}
     >
-      <StreamingConversationContext.Provider value={streamingConversationId}>
-        <ChatBox
-          adapter={adapter}
-          variant="compact"
-          density="compact"
-          // The runtime scopes a reply to the active conversation, so the
-          // id the server named is handed to it as soon as it is known.
-          activeConversationId={activeConversationId}
-          onActiveConversationChange={setActiveConversationId}
-          onFinish={handleFinish}
-          conversations={chatConversations}
-          slots={slots}
-          features={{
-            // The conversation list is the runtime's own: it holds the
-            // conversations and selects one. The desktop's pane adds the
-            // control that starts a new one and the one that removes it.
-            conversationList: true,
-            // This feature has no attachment pipeline.
-            attachments: false,
-            // The header titles the conversation, and the conversation does
-            // not exist until the first message — so it would be an empty
-            // bar over the empty state. Its actions belong to a
-            // conversation list this feature does not have.
-            conversationHeader: false,
-            // The reply is in flight from the moment the user sends, which
-            // is before the runtime knows that an assistant is replying.
-            streamingIndicator: true,
-            // There are no prompt suggestions to offer.
-            suggestions: false,
-          }}
-          localeText={{
-            composerInputPlaceholder: t("agent.chat.composer.placeholder"),
-            composerInputAriaLabel: t("agent.chat.composer.ariaLabel"),
-            composerSendButtonLabel: t("agent.chat.composer.send"),
-            composerLandmarkLabel: t("agent.chat.composer.landmark"),
-            threadLandmarkLabel: t("agent.chat.thread.landmark"),
-            threadNoMessagesLabel: t("agent.chat.thread.empty"),
-            threadNoMessagesHelperText: t("agent.chat.thread.emptyHelper"),
-            messageListLabel: t("agent.chat.message.listLabel"),
-            messageLabel: t("agent.chat.message.label"),
-            messageActionsLabel: t("agent.chat.message.actionsLabel"),
-            messageCopyButtonLabel: t("agent.chat.message.copy"),
-            retryButtonLabel: t("agent.chat.message.retry"),
-            messageAuthorUserLabel: t("agent.chat.message.user"),
-            messageAuthorAssistantLabel: t("agent.chat.message.assistant"),
-            messageAuthorSystemLabel: t("agent.chat.message.system"),
-            messageReasoningLabel: t("agent.chat.message.reasoning"),
-            messageReasoningStreamingLabel: t(
-              "agent.chat.message.reasoningStreaming",
-            ),
-            messageToolInputLabel: t("agent.chat.message.toolInput"),
-            messageToolOutputLabel: t("agent.chat.message.toolOutput"),
-            genericErrorLabel: t("agent.chat.error.generic"),
-            loadingLabel: t("agent.chat.loading"),
-            scrollToBottomLabel: t("agent.chat.scrollToBottom"),
-            conversationListLandmarkLabel: t("agent.conversations.list"),
-            conversationListNoConversationsLabel: t(
-              "agent.conversations.empty",
-            ),
-            conversationHeaderMenuLabel: t("agent.conversations.list"),
-            messageStatusLabel: (status) => {
-              const key = MESSAGE_STATUS_LABEL[status];
-              return key === undefined ? status : t(key);
-            },
-            toolStateLabel: (state) => {
-              const key = TOOL_STATE_LABEL[state];
-              return key === undefined ? state : t(key);
-            },
-          }}
-          sx={{ flex: 1, minHeight: 0 }}
-        />
-      </StreamingConversationContext.Provider>
+      <AgentAdapterProvider value={adapter}>
+          <ChatBox
+            adapter={adapter}
+            variant="compact"
+            density="compact"
+            // The thread is ours: the runtime is told what it holds,
+            // and the reply that is still arriving is folded into it.
+            messages={messages}
+            onMessagesChange={setRuntimeMessages}
+            // The runtime scopes a reply to the active conversation, so the
+            // id the server named is handed to it as soon as it is known.
+            activeConversationId={activeConversationId}
+            onActiveConversationChange={selectConversation}
+            onFinish={handleFinish}
+            conversations={chatConversations}
+            slots={slots}
+            features={{
+              // The conversation list is the runtime's own: it holds the
+              // conversations and selects one. The desktop's pane adds the
+              // control that starts a new one and the one that removes it.
+              conversationList: true,
+              // This feature has no attachment pipeline.
+              attachments: false,
+              // The header titles the conversation, and the conversation does
+              // not exist until the first message — so it would be an empty
+              // bar over the empty state. Its actions belong to a
+              // conversation list this feature does not have.
+              conversationHeader: false,
+              // The reply is in flight from the moment the user sends, which
+              // is before the runtime knows that an assistant is replying.
+              streamingIndicator: true,
+              // There are no prompt suggestions to offer.
+              suggestions: false,
+            }}
+            localeText={{
+              composerInputPlaceholder: t("agent.chat.composer.placeholder"),
+              composerInputAriaLabel: t("agent.chat.composer.ariaLabel"),
+              composerSendButtonLabel: t("agent.chat.composer.send"),
+              composerLandmarkLabel: t("agent.chat.composer.landmark"),
+              threadLandmarkLabel: t("agent.chat.thread.landmark"),
+              threadNoMessagesLabel: t("agent.chat.thread.empty"),
+              threadNoMessagesHelperText: t(
+                "agent.chat.thread.emptyHelper",
+              ),
+              messageListLabel: t("agent.chat.message.listLabel"),
+              messageLabel: t("agent.chat.message.label"),
+              messageActionsLabel: t("agent.chat.message.actionsLabel"),
+              messageCopyButtonLabel: t("agent.chat.message.copy"),
+              retryButtonLabel: t("agent.chat.message.retry"),
+              messageAuthorUserLabel: t("agent.chat.message.user"),
+              messageAuthorAssistantLabel: t("agent.chat.message.assistant"),
+              messageAuthorSystemLabel: t("agent.chat.message.system"),
+              messageReasoningLabel: t("agent.chat.message.reasoning"),
+              messageReasoningStreamingLabel: t(
+                "agent.chat.message.reasoningStreaming",
+              ),
+              messageToolInputLabel: t("agent.chat.message.toolInput"),
+              messageToolOutputLabel: t("agent.chat.message.toolOutput"),
+              genericErrorLabel: t("agent.chat.error.generic"),
+              loadingLabel: t("agent.chat.loading"),
+              scrollToBottomLabel: t("agent.chat.scrollToBottom"),
+              conversationListLandmarkLabel: t("agent.conversations.list"),
+              conversationListNoConversationsLabel: t(
+                "agent.conversations.empty",
+              ),
+              conversationHeaderMenuLabel: t("agent.conversations.list"),
+              messageStatusLabel: (status) => {
+                const key = MESSAGE_STATUS_LABEL[status];
+                return key === undefined ? status : t(key);
+              },
+              toolStateLabel: (state) => {
+                const key = TOOL_STATE_LABEL[state];
+                return key === undefined ? state : t(key);
+              },
+            }}
+            sx={{ flex: 1, minHeight: 0 }}
+          />
+        </AgentAdapterProvider>
     </Box>
   );
 }

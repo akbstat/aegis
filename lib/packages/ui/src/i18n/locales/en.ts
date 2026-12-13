@@ -290,6 +290,7 @@ export const en = {
   'agent.chat.loading': 'Loading…',
   'agent.chat.scrollToBottom': 'Scroll to bottom',
 
+  'agent.conversations.arriving': 'A reply is arriving',
   'agent.conversations.new': 'New conversation',
   'agent.conversations.list': 'Conversations',
   'agent.conversations.empty': 'No conversations yet',

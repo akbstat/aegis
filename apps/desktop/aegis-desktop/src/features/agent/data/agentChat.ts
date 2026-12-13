@@ -5,7 +5,8 @@ import type { ChatBoxProps } from "@aegis/ui/chat";
 import { api, type AgentChatEvent } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query";
 
-import { toChatMessages } from "./conversations";
+import { toChatMessages, withRunningReply } from "./conversations";
+import { runningTurns } from "./runningTurns";
 
 // The adapter the chat runtime drives.
 //
@@ -23,6 +24,30 @@ import { toChatMessages } from "./conversations";
 
 /** The chat runtime's adapter contract. */
 export type ChatAdapter = NonNullable<ChatBoxProps["adapter"]>;
+
+/**
+ * The desktop's adapter: the runtime's contract, and the one thing the
+ * desktop adds to it.
+ *
+ * The runtime's contract can stop *reading* a reply, but it cannot stop
+ * the turn itself: the runtime does not know that a turn is running, or
+ * what it is called. The desktop's stop is a command that names the
+ * turn, so the adapter carries it.
+ */
+export interface AgentChatAdapter extends ChatAdapter {
+  /**
+   * Stop the turn with this id.
+   *
+   * The turn is named by the id of the message that began it — the id
+   * the runtime minted and the desktop sent — so a stop can be routed
+   * even before the model has produced anything.
+   *
+   * The turn is named by the caller rather than remembered here: more
+   * than one reply may be on its way at once, and the caller knows
+   * which one it means.
+   */
+  cancelTurn?: (turnId: string) => void;
+}
 
 /**
  * One chunk of the runtime's chunk vocabulary, read off the adapter's own
@@ -74,13 +99,12 @@ export interface AgentChatAdapterOptions {
  */
 export function createAgentChatAdapter(
   options: AgentChatAdapterOptions,
-): ChatAdapter {
-  // The turn that is running, and the conversation it runs in.
+): AgentChatAdapter {
+  // The conversation the turn runs in.
   //
   // The runtime owns the conversation: the id it hands the adapter says
   // which conversation the turn belongs to, and the id the server names
   // comes back in the turn's first event.
-  let currentTurnId: string | undefined;
   let currentConversationId: string | undefined;
 
   return {
@@ -89,7 +113,16 @@ export function createAgentChatAdapter(
         queryKey: queryKeys.agent.conversation(conversationId),
         queryFn: () => api.getAgentConversation(conversationId),
       });
-      return { messages: toChatMessages(conversation) };
+      const messages = toChatMessages(conversation);
+      // A reply that is still arriving is not in the transcript yet: it
+      // is in the desktop's hands, and it is handed over here so that
+      // the thread shows what has been said so far.
+      //
+      // It is folded in the way it is folded in everywhere else, so
+      // that the recorded reply — which is the record — is not replaced
+      // by the desktop's preview of it.
+      const live = runningTurns.in(conversationId);
+      return { messages: withRunningReply(messages, live) };
     },
 
     async sendMessage(input) {
@@ -103,7 +136,6 @@ export function createAgentChatAdapter(
       // as the active conversation; absent means "create one", and the
       // server names it in the turn's first event.
       const conversationId = input.conversationId;
-      currentTurnId = turnId;
 
       let controller: ReadableStreamDefaultController<ChatChunk>;
       let closed = false;
@@ -285,12 +317,21 @@ export function createAgentChatAdapter(
        * The turn is over.
        *
        * The turn added to the transcript, so the conversation's cached
-       * tree is stale and is read again next time it is opened.
+       * tree is stale and is read again next time it is opened. The
+       * conversation itself is new to the list — a conversation is made
+       * by the first thing said in it — so the list is stale too.
+       *
+       * The list is read again here rather than when the runtime says
+       * the turn is over, because the runtime does not always say so:
+       * it tears its stream down when the user looks away, and a turn
+       * that ends after that is never announced.
        */
       const forgetTurn = (): void => {
-        currentTurnId = undefined;
         const conversation = currentConversationId;
         currentConversationId = undefined;
+        void options.queryClient.invalidateQueries({
+          queryKey: queryKeys.agent.conversations(),
+        });
         if (conversation !== undefined) {
           void options.queryClient.invalidateQueries({
             queryKey: queryKeys.agent.conversation(conversation),
@@ -344,11 +385,22 @@ export function createAgentChatAdapter(
     },
 
     stop() {
+      // Stopping the **reading** of a reply is the runtime's business:
+      // it aborts the stream it is reading, and this is called after
+      // it. The turn itself keeps working — the model is still writing
+      // the answer, and the answer is persisted when the turn ends.
+      //
+      // Leaving the page and choosing another conversation both end up
+      // here, and neither of them should cost the user the reply. So
+      // the turn is not stopped here: `cancelTurn` stops it, and only
+      // the desktop's own stop control calls that.
+    },
+
+    cancelTurn(turnId) {
       // The turn is named by the id of the message that began it — the
       // id the runtime minted and the desktop sent — so that a stop can
       // be routed even before the model has produced anything.
-      if (currentTurnId === undefined) return;
-      void api.cancelAgentTurn(currentTurnId).catch(() => undefined);
+      void api.cancelAgentTurn(turnId).catch(() => undefined);
     },
   };
 }

@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import {
   Box,
   Button,
@@ -24,6 +17,7 @@ import { ChatConversationList, type ChatConversationListProps } from "@aegis/ui/
 import { errorMessage } from "../../../shared/api/error";
 
 import { useDeleteConversation, type ChatConversation } from "../data/conversations";
+import { runningTurns } from "../data/runningTurns";
 
 /** The props the chat runtime hands the conversation list's actions. */
 type ItemActionsProps = ComponentProps<
@@ -32,20 +26,12 @@ type ItemActionsProps = ComponentProps<
   >
 >;
 
-/**
- * The conversation the model is replying in, if any.
- *
- * A conversation cannot be removed while the model is replying in it:
- * the reply would have nowhere to land.
- *
- * It is a context because the control that refuses sits inside a row,
- * and a row is only redrawn when the list is. Passing the id down as
- * a prop would re-create the whole list every time a turn started; a
- * context reaches the control itself, and only the control.
- */
-export const StreamingConversationContext = createContext<
-  string | undefined
->(undefined);
+/** The props the chat runtime hands the conversation list's badge. */
+type UnreadBadgeProps = ComponentProps<
+  NonNullable<
+    NonNullable<ChatConversationListProps["slots"]>["unreadBadge"]
+  >
+>;
 
 export interface AgentConversationsProps {
   /**
@@ -106,8 +92,10 @@ export function AgentConversations({
   const itemActions = useMemo(
     () =>
       function RemoveConversationAction(props: ItemActionsProps) {
-        const streamingConversationId = useContext(StreamingConversationContext);
-        const busy = props.conversation.id === streamingConversationId;
+        // A conversation cannot be removed while a reply is still
+        // arriving in it: the reply would have nowhere to land.
+        const live = runningTurns.in(props.conversation.id);
+        const busy = live !== undefined && live.status === "streaming";
         return (
           <Tooltip title={t("agent.conversations.remove")}>
             <span>
@@ -129,6 +117,34 @@ export function AgentConversations({
         );
       },
     [requestRemoval, t],
+  );
+
+  // The badge on a conversation whose reply is still arriving.
+  //
+  // The runtime's own badge is for a conversation with something
+  // unread in it. This is the same idea — something is happening here
+  // that the user has not seen — and the reply that is arriving is
+  // what the badge is saying.
+  const arrivingBadge = useMemo(
+    () =>
+      function ArrivingBadge(props: UnreadBadgeProps) {
+        const live = runningTurns.in(props.conversation.id);
+        if (live === undefined || live.status !== "streaming") return null;
+        return (
+          <Box
+            role="status"
+            aria-label={t("agent.conversations.arriving")}
+            sx={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              flexShrink: 0,
+              bgcolor: "primary.main",
+            }}
+          />
+        );
+      },
+    [t],
   );
 
   return (
@@ -153,7 +169,7 @@ export function AgentConversations({
         {...listProps}
         // The row carries the conversation's title and nothing else.
         variant="compact"
-        slots={{ ...listProps.slots, itemActions }}
+        slots={{ ...listProps.slots, itemActions, unreadBadge: arrivingBadge }}
       />
       <Dialog
         open={pendingRemoval !== null}

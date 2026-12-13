@@ -10,10 +10,12 @@
 //! no command here returns it to the webview.
 
 use agent_runner::AgentEvent;
+use std::sync::Arc;
 use tauri::ipc::Channel;
 use tracing::Instrument;
 use uuid::Uuid;
 
+use crate::agent::running::{AgentSubscriptionEvent, Subscriber};
 use crate::agent::turn::{self, TurnRequest};
 use crate::http::client::TRACE_ID;
 use crate::http::dto::ApiError;
@@ -116,6 +118,59 @@ where
     .await
 }
 
+/// Subscribe to the turns that are running.
+///
+/// One subscription carries the events of every turn that is running,
+/// and it is handed the turns that are running as they stand when it
+/// arrives — so a subscriber is never behind, and a reply that was
+/// already on its way is picked up rather than missed.
+///
+/// The subscription outlives the view that opened it: a turn that is
+/// running belongs to the desktop, not to the view showing it, so the
+/// user may look away without the reply being lost.
+#[tauri::command]
+pub async fn agent_subscribe_turns(
+    app_state: tauri::State<'_, SharedAppState>,
+    channel: Channel<AgentSubscriptionEvent>,
+) -> Result<(), ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    agent_subscribe_turns_impl(app_state.inner(), &req_ctx, channel).await
+}
+
+/// The subscription itself, without the Tauri runtime.
+///
+/// The subscriber is the channel, and it answers whether the webview is
+/// still there: one that is not is dropped, and the turn carries on
+/// without it.
+pub async fn agent_subscribe_turns_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    channel: Channel<AgentSubscriptionEvent>,
+) -> Result<(), ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "agent_subscribe_turns"
+    );
+    async move {
+        tracing::info!("enter");
+        let sender = channel.clone();
+        let subscriber: Subscriber = Arc::new(move |event| sender.send(event.clone()).is_ok());
+        // The subscriber is handed the turns that are running as they
+        // stand — and then told what happens next, including about the
+        // turns that start after it arrived.
+        app_state.turns().subscribe(subscriber);
+        tracing::info!("success");
+        Ok(())
+    }
+    .instrument(span)
+    .await
+}
+
 /// Stop the turn that is running.
 ///
 /// The turn is named by the id of the message that began it — the id
@@ -178,6 +233,7 @@ mod tests {
             &["conversationId", "turnId", "text", "channel"],
         ),
         ("agent_cancel_turn", &["turnId"]),
+        ("agent_subscribe_turns", &["channel"]),
     ];
 
     /// This test extracts the parameter names from the command signatures

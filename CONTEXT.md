@@ -425,10 +425,37 @@ _Defined in_: `lib/crates/agent/src/domain/conversation.rs`
 
 **Turn**:
 One node in a conversation's tree: the system prompt, one user input, or
-one complete agent reply. A turn holds an ordered list of **Part**s.
+one complete agent reply. A turn holds an ordered list of **Part**s. An
+agent reply that has started and not yet finished is an **In-flight
+turn** — it is not yet a node of the tree.
 _Avoid_: Message — a turn is not one message; a single agent turn can hold
 several
 _Defined in_: `lib/crates/agent/src/domain/turn.rs`
+
+**In-flight turn**:
+An agent reply that has started and has not yet finished. It belongs to
+the desktop rather than to the view showing it: the model keeps working
+while the user looks away, and the reply is in the transcript when it
+ends.
+_Avoid_: Session — a session is what the user signs in to; Live turn —
+the word "live" is not ours
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/running.rs`
+
+**Running turn**:
+The set of in-flight turns the desktop is holding. Each is named by the
+id of the message that began it.
+_Avoid_: Registry of turns — a registry is how the turns are held, not
+what they are
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/running.rs`
+
+**Accumulated reply**:
+What a running turn has produced so far: the text, the reasoning, and
+the tool calls and their results, in the order the model produced them.
+It is a preview of the reply; the reply that is recorded is the model's
+own account of what it said.
+_Avoid_: Snapshot — a snapshot is what the whole of a thing looks like
+at one moment, and this grows
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/running.rs`
 
 **Part**:
 An ordered component of a turn — reasoning, text, a tool call, a tool

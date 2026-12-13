@@ -278,6 +278,7 @@ export const zhCN = {
   'agent.chat.loading': '加载中…',
   'agent.chat.scrollToBottom': '滚动到底部',
 
+  'agent.conversations.arriving': '正在回复中',
   'agent.conversations.new': '新建对话',
   'agent.conversations.list': '对话列表',
   'agent.conversations.empty': '暂无对话',

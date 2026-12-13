@@ -5,7 +5,22 @@ import userEvent from "@testing-library/user-event";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  // The real `Channel` asks the Tauri runtime to register a callback,
+  // so the test stands one in: the chat subscribes to the turns that
+  // are running.
+  Channel: class {
+    onmessage: (response: unknown) => void = () => undefined;
+    constructor(onmessage?: (response: unknown) => void) {
+      if (onmessage) {
+        this.onmessage = onmessage;
+      }
+    }
+    toJSON(): string {
+      return "__CHANNEL__:1";
+    }
+  },
+ invoke: vi.fn() }));
 
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
 import { mockCommands } from "../../helpers/tauri-mock";
