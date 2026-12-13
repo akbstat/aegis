@@ -13,6 +13,11 @@ import { routeTree } from "../../routes/routeTree.gen";
 
 interface RenderInRouterOptions extends Omit<RenderOptions, "wrapper"> {
   initialEntries?: string[];
+  /**
+   * The search schema the route under test uses, so that the test
+   * reads the address the way the route does.
+   */
+  validateSearch?: (raw: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /**
@@ -22,7 +27,11 @@ interface RenderInRouterOptions extends Omit<RenderOptions, "wrapper"> {
  */
 export async function renderInRouter(
   ui: ReactNode,
-  { initialEntries = ["/"], ...renderOptions }: RenderInRouterOptions = {},
+  {
+    initialEntries = ["/"],
+    validateSearch,
+    ...renderOptions
+  }: RenderInRouterOptions = {},
 ) {
   const history = createMemoryHistory({ initialEntries });
 
@@ -36,6 +45,7 @@ export async function renderInRouter(
     getParentRoute: () => rootRoute,
     path: "/",
     component: Page,
+    ...(validateSearch === undefined ? {} : { validateSearch }),
   });
 
   const router = createRouter({

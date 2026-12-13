@@ -1,9 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import type {
   AgentChatInput,
   AgentChatResult,
+  AgentSubscriptionEvent,
   Annotation,
   AnnotationListResponse,
   AppendCommentInput,
@@ -190,6 +191,20 @@ export const api = {
   // before the model has produced anything.
   cancelAgentTurn: (turnId: string): Promise<void> =>
     call<void>("agent_cancel_turn", { turnId }),
+
+  // Subscribe to the turns that are running.
+  //
+  // One subscription carries the events of every turn that is running,
+  // and it is handed the turns that are running as they stand when it
+  // arrives — so a reply that was already on its way is picked up
+  // rather than missed.
+  //
+  // The subscription outlives the view that opened it: a turn that is
+  // running belongs to the desktop, not to the view showing it, so the
+  // user may look away without the reply being lost.
+  subscribeAgentTurns: (
+    channel: Channel<AgentSubscriptionEvent>,
+  ): Promise<void> => call<void>("agent_subscribe_turns", { channel }),
 
   // identity
   getDomainUserInfo: (): Promise<Identity> =>
@@ -756,6 +771,10 @@ export type {
   AgentChatEvent,
   AgentChatInput,
   AgentChatResult,
+  AgentSubscriptionEvent,
+  PartData,
+  RunningTurnView,
+  TurnStatus,
   Annotation,
   AppendCommentInput,
   AssigneeDataArg,

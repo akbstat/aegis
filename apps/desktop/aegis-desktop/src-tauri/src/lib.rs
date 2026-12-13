@@ -37,6 +37,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::agent::credential::deactivate_agent_credential,
             commands::agent::chat::agent_send_message,
             commands::agent::chat::agent_cancel_turn,
+            commands::agent::chat::agent_subscribe_turns,
             commands::agent::conversation::list_agent_conversations,
             commands::agent::conversation::get_agent_conversation,
             commands::agent::conversation::delete_agent_conversation,

@@ -23,7 +23,11 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 import { AgentChat, toChatConversation, toChatMessages } from "../../../features/agent";
-import type { AgentChatEvent, ConversationView } from "../../../shared/api";
+import type {
+  AgentChatEvent,
+  AgentSubscriptionEvent,
+  ConversationView,
+} from "../../../shared/api";
 import { mockInvoke } from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
 
@@ -120,16 +124,48 @@ function conversationTree(id: string, title: string): ConversationView {
 let held: { id: string; title: string }[] = [];
 let removed: string[] = [];
 
+/**
+ * The subscription the desktop holds the running turns on.
+ *
+ * The store opens it once, and it outlives the view that opened it —
+ * so it is opened once for the whole file, and the test keeps hold of
+ * it across the tests that follow.
+ */
+let subscription:
+  | { onmessage: (event: AgentSubscriptionEvent) => void }
+  | undefined;
+
+function theSubscription(): {
+  onmessage: (event: AgentSubscriptionEvent) => void;
+} {
+  if (subscription !== undefined) return subscription;
+  const call = mockInvoke.mock.calls.find(
+    ([command]) => command === "agent_subscribe_turns",
+  );
+  const args = call?.[1] as Record<string, unknown> | undefined;
+  subscription = args?.channel as {
+    onmessage: (event: AgentSubscriptionEvent) => void;
+  };
+  return subscription;
+}
+
 function renderChat() {
-  return (
+  const result = render(
     <AegisThemeProvider>
       <AegisI18nProvider>
         <TestQueryProvider>
           <AgentChat />
         </TestQueryProvider>
       </AegisI18nProvider>
-    </AegisThemeProvider>
+    </AegisThemeProvider>,
   );
+  // The store opens the subscription when the chat mounts; take hold of
+  // it while the record of it is still there.
+  theSubscription();
+  // The store outlives the chat, so a test does not begin with the
+  // last test's reply still arriving.
+  theSubscription().onmessage({ type: "snapshot", turns: [] });
+  return result;
 }
 
 /** The remove control on each row. */
@@ -174,14 +210,14 @@ afterEach(() => {
 
 describe("the conversation list", () => {
   it("shows one row per conversation, named by its title", async () => {
-    render(renderChat());
+    renderChat();
 
     expect(await screen.findByText(TITLE_1)).toBeInTheDocument();
     expect(screen.getByText(TITLE_2)).toBeInTheDocument();
   });
 
   it("cuts a long title off rather than letting it push the rows", async () => {
-    render(renderChat());
+    renderChat();
 
     const title = await screen.findByText(TITLE_1);
     const style = window.getComputedStyle(title);
@@ -191,7 +227,7 @@ describe("the conversation list", () => {
   });
 
   it("offers the control that starts a new conversation", async () => {
-    render(renderChat());
+    renderChat();
 
     expect(
       await screen.findByRole("button", { name: /new conversation/i }),
@@ -200,7 +236,7 @@ describe("the conversation list", () => {
 
   it("empties the thread when a new conversation is started", async () => {
     const user = userEvent.setup();
-    render(renderChat());
+    renderChat();
     // The conversation that was last used is open, with its transcript.
     expect(await screen.findByText("the answer")).toBeInTheDocument();
 
@@ -217,7 +253,7 @@ describe("the conversation list", () => {
 
   it("opens the conversation that is clicked, and shows what was said in it", async () => {
     const user = userEvent.setup();
-    render(renderChat());
+    renderChat();
     await screen.findByText(TITLE_1);
 
     await user.click(screen.getByText(TITLE_2));
@@ -230,7 +266,7 @@ describe("the conversation list", () => {
 
   it("asks before it removes a conversation, and then removes it", async () => {
     const user = userEvent.setup();
-    render(renderChat());
+    renderChat();
     await screen.findByText(TITLE_1);
 
     await user.click(removeControls()[0]);
@@ -264,7 +300,7 @@ describe("the conversation list", () => {
       }
       return Promise.resolve({});
     });
-    render(renderChat());
+    renderChat();
     await screen.findByText(TITLE_1);
 
     await user.click(screen.getByText(TITLE_2));
@@ -276,7 +312,7 @@ describe("the conversation list", () => {
 
   it("opens another conversation when the one being read is removed", async () => {
     const user = userEvent.setup();
-    render(renderChat());
+    renderChat();
     await screen.findByText(TITLE_1);
 
     // The first conversation is the open one.
@@ -293,7 +329,7 @@ describe("the conversation list", () => {
 
   it("does not offer to remove the conversation the model is replying in", async () => {
     const user = userEvent.setup();
-    render(renderChat());
+    renderChat();
     await screen.findByText(TITLE_1);
 
     // A turn starts in the first conversation.
@@ -318,12 +354,131 @@ describe("the conversation list", () => {
       conversationId: CONVERSATION_1,
       turnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
     });
+    // The desktop is what knows the reply is in flight.
+    theSubscription().onmessage({
+      type: "snapshot",
+      turns: [
+        {
+          turnId: args?.turnId as string,
+          replyTurnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+          conversationId: CONVERSATION_1,
+          status: "streaming",
+          parts: [],
+        },
+      ],
+    });
 
     // The reply is in flight, so that conversation cannot be removed.
     await waitFor(() => {
       expect(removeControls()[0]).toBeDisabled();
     });
     expect(removeControls()[1]).toBeEnabled();
+  });
+
+  it("marks the conversation whose reply is still arriving", async () => {
+    renderChat();
+    await screen.findByText(TITLE_1);
+
+    // Nothing is arriving yet.
+    expect(
+      screen.queryByRole("status", { name: /reply is arriving/i }),
+    ).not.toBeInTheDocument();
+
+    // The desktop says a reply is arriving in the first conversation.
+    theSubscription().onmessage({
+      type: "snapshot",
+      turns: [
+        {
+          turnId: "9a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+          replyTurnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+          conversationId: CONVERSATION_1,
+          status: "streaming",
+          parts: [],
+        },
+      ],
+    });
+
+    // The conversation is marked.
+    expect(
+      await screen.findByRole("status", { name: /reply is arriving/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows what the reply that is arriving has said so far", async () => {
+    renderChat();
+    await screen.findByText(TITLE_1);
+
+    theSubscription().onmessage({
+      type: "snapshot",
+      turns: [
+        {
+          turnId: "9a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+          replyTurnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+          conversationId: CONVERSATION_1,
+          status: "streaming",
+          parts: [{ kind: "text", text: "there is one project", data: null }],
+        },
+      ],
+    });
+
+    expect(await screen.findByText("there is one project")).toBeInTheDocument();
+  });
+
+  it("grows the preview as the reply grows", async () => {
+    renderChat();
+    await screen.findByText(TITLE_1);
+
+    const arriving = {
+      turnId: "9a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+      replyTurnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+      conversationId: CONVERSATION_1,
+      status: "streaming" as const,
+      parts: [{ kind: "text" as const, text: "there is one", data: null }],
+    };
+    theSubscription().onmessage({ type: "snapshot", turns: [arriving] });
+    expect(await screen.findByText("there is one")).toBeInTheDocument();
+
+    theSubscription().onmessage({
+      type: "update",
+      ...arriving,
+      parts: [
+        { kind: "text", text: "there is one project, and no missions", data: null },
+      ],
+    });
+
+    expect(
+      await screen.findByText("there is one project, and no missions"),
+    ).toBeInTheDocument();
+  });
+
+  it("stops marking a conversation whose reply has ended", async () => {
+    renderChat();
+    await screen.findByText(TITLE_1);
+
+    const arriving = {
+      turnId: "9a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+      replyTurnId: "8a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11",
+      conversationId: CONVERSATION_1,
+      status: "streaming" as const,
+      parts: [{ kind: "text" as const, text: "there is one project", data: null }],
+    };
+    theSubscription().onmessage({ type: "snapshot", turns: [arriving] });
+    expect(
+      await screen.findByRole("status", { name: /reply is arriving/i }),
+    ).toBeInTheDocument();
+
+    // The reply ends.
+    theSubscription().onmessage({
+      type: "update",
+      ...arriving,
+      status: "completed",
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("status", { name: /reply is arriving/i }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

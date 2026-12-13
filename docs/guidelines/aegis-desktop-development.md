@@ -88,13 +88,13 @@ src-tauri/src/
     healthz.rs
     project.rs
     …
-  agent.rs            ← `pub mod cancellation; pub mod history; pub mod tools; pub mod turn; pub mod view;` barrel
+  agent.rs            ← `pub mod history; pub mod running; pub mod tools; pub mod turn; pub mod view;` barrel
   agent/              ← the desktop's one orchestrating module
     view.rs           ← the agent's view: the cut, and the turns after it
     history.rs        ← the model history, assembled from the wire mirror
     tools.rs          ← the general tool wrapper, and the two tools
     turn.rs           ← the turn: persist, fetch, assemble, run, persist
-    cancellation.rs   ← the registry of the turns that are running
+    running.rs        ← the registry of the turns that are running
   system.rs           ← `pub mod identity; pub mod jwt_claims;`
   system/
     identity.rs       ← Identity struct + `current()` (Windows-gated)
@@ -118,11 +118,16 @@ Rules:
   which summary stands in for which prefix of the branch — and in what
   order to run a turn. See
   [ADR 0005](../adr/0005-the-desktop-rust-layer-is-a-transport-only-proxy.md).
-- `agent/cancellation.rs` holds the registry of the turns that are
-  running. It is the desktop's own state, and it is there because the
-  channel to the webview runs one way: a stop cannot be a closed
-  channel, so it is a command that names the turn it means. See
-  [ADR 0012](../adr/0012-stopping-a-turn-is-a-command.md).
+- `agent/running.rs` holds the registry of the turns that are running:
+  what each has produced, who is watching, and how to stop it. It is
+  the desktop's own state, and it is there for two reasons. A stop
+  cannot be a closed channel — the channel to the webview runs one
+  way — so a stop is a command that names the turn it means; see
+  [ADR 0012](../adr/0012-stopping-a-turn-is-a-command.md). And a turn
+  that is running belongs to the desktop rather than to the view
+  showing it, so that the user may look away without the reply being
+  lost; see
+  [ADR 0013](../adr/0013-a-running-turn-belongs-to-the-desktop.md).
 - `http/<x>.rs` declares request/response DTOs next to the function
   that uses them. Every DTO derives `Serialize, Deserialize` and uses
   `#[serde(rename_all = "camelCase")]` to match the JS interfaces in

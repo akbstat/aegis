@@ -31,6 +31,13 @@
 //! report through, so it rejects the command and the frontend's
 //! existing error handling applies unchanged.
 //!
+//! **A viewer that goes away does not stop the turn.** The events go
+//! out to a sink, and the sink may fail to deliver them — the window
+//! closed, the webview was torn down. That is not the turn's failure:
+//! the model keeps working and the reply is persisted when the turn
+//! ends. So a failed delivery is swallowed, and the reply is waiting in
+//! the transcript for the user who looked away.
+//!
 //! The reply's parts are written with the same types the history reads
 //! them back with, so the write and the read cannot drift apart.
 
@@ -52,8 +59,8 @@ use crate::http::agent::credential::{self, CredentialViewResponse};
 use crate::http::dto::ApiError;
 use crate::state::SharedAppState;
 
-use super::cancellation::{watch_cancel, TurnGuard};
 use super::history::{model_history, ToolCallData, ToolResultData};
+use super::running::{watch_cancel, TurnGuard};
 use super::tools;
 use super::view::{AgentView, BranchSummary};
 
@@ -88,6 +95,10 @@ pub struct TurnOutcome {
 /// A failure **before** that event rejects the command — there is
 /// nothing to report through — and a failure **after** it is a
 /// `failed` event, recorded in the transcript as well.
+///
+/// A sink that fails to deliver an event does not fail the turn: the
+/// viewer has gone away, and the reply is still produced and still
+/// persisted.
 pub async fn run<S>(
     app_state: &SharedAppState,
     request: &TurnRequest,
@@ -161,23 +172,28 @@ where
     // runner, so the completion event carries the same id.
     let turn_id = Uuid::new_v4();
     let turn_id_text = turn_id.to_string();
-    sink(AgentEvent::Started {
-        conversation_id: conversation_id.to_string(),
-        turn_id: turn_id_text.clone(),
-    })
-    .map_err(|message| ApiError::Http {
-        status: 0,
-        code: "agent_channel_failed".into(),
-        message,
-    })?;
+    deliver(
+        app_state,
+        &mut sink,
+        request.turn_id,
+        AgentEvent::Started {
+            conversation_id: conversation_id.to_string(),
+            turn_id: turn_id_text.clone(),
+        },
+    );
 
     // The turn was stopped before the model ran. It ends as cancelled,
     // and nothing is recorded: the model said nothing, and an empty
     // reply would be a turn the model never took.
     if *cancel.borrow() {
-        let _ = sink(AgentEvent::Cancelled {
-            turn_id: turn_id_text.clone(),
-        });
+        deliver(
+            app_state,
+            &mut sink,
+            request.turn_id,
+            AgentEvent::Cancelled {
+                turn_id: turn_id_text.clone(),
+            },
+        );
         return Ok(TurnOutcome {
             conversation_id,
             turn_id,
@@ -192,12 +208,21 @@ where
         tools::list_missions_by_project(shared),
     ];
 
+    // The runner's sink fails when the turn's own sink does, and a
+    // failed delivery stops the run. A viewer that has gone away is
+    // not the turn's failure, so the runner is handed a sink that
+    // never fails.
+    let mut runner_sink = |event: AgentEvent| {
+        deliver(app_state, &mut sink, request.turn_id, event);
+        Ok::<(), String>(())
+    };
+
     let outcome = match agent_runner::run(
         &config,
         &history,
         tools,
         &turn_id_text,
-        &mut sink,
+        &mut runner_sink,
         cancellation,
     )
     .await
@@ -207,7 +232,7 @@ where
             // The turn has already started: the failure is an event, and
             // the transcript records it too.
             let message = error.to_string();
-            let _ = sink(AgentEvent::Failed {
+            let _ = runner_sink(AgentEvent::Failed {
                 message: message.clone(),
             });
             RunOutcome::Failed {
@@ -257,6 +282,29 @@ where
         conversation_id,
         turn_id,
     })
+}
+
+/// Record what the turn produced, and tell the viewer.
+///
+/// The turn is recorded **before** the viewer is told: the desktop
+/// holds what a running turn has said, so that a viewer arriving late
+/// is handed it and the reply is not lost.
+///
+/// A delivery that fails means the viewer has gone away: the window
+/// closed, or the webview was torn down. That is **not** the turn's
+/// failure. The model keeps working, the reply keeps being produced,
+/// and the reply is persisted when the turn ends — so a user who looks
+/// away does not lose the answer.
+///
+/// The failure is therefore swallowed. The turn carries on without a
+/// viewer, and the reply is waiting in the transcript when the user
+/// comes back.
+fn deliver<S>(app_state: &SharedAppState, sink: &mut S, turn_id: Uuid, event: AgentEvent)
+where
+    S: FnMut(AgentEvent) -> Result<(), String>,
+{
+    app_state.turns().record(turn_id, &event);
+    let _ = sink(event);
 }
 
 /// The turn the summary covers through.
@@ -1279,6 +1327,70 @@ mod tests {
         assert_eq!(events[1]["text"], REASONING);
         assert_eq!(events[2]["text"], "two studies, and no missions.");
         assert_eq!(events[3]["turnId"], outcome.turn_id.to_string());
+    }
+
+    /// A viewer that has gone away does not stop the turn.
+    ///
+    /// The sink fails to deliver every event, as it does when the
+    /// window closed or the webview was torn down. The model keeps
+    /// working, the reply is produced, and the reply is persisted — the
+    /// user who looked away does not lose the answer.
+    #[tokio::test]
+    async fn a_viewer_that_has_gone_away_does_not_stop_the_turn() {
+        // The provider: it shows its reasoning and then answers.
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed(reasoning_frames("two studies, and no missions.")))
+            .mount(&provider)
+            .await;
+
+        // The server: the conversation, and the credential that points at
+        // the provider.
+        let server = MockServer::start().await;
+        mount_server(
+            &server,
+            branch_body(),
+            credential_body(&provider.uri(), 32_000),
+            USER_2,
+            QUESTION,
+        )
+        .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = app_state(&server.uri(), &temp);
+
+        let outcome = super::run(
+            &state,
+            &TurnRequest {
+                conversation_id: None,
+                turn_id: uuid(USER_2),
+                text: QUESTION.to_owned(),
+            },
+            // Every delivery fails: the viewer is not there.
+            |_event| Err::<(), String>("the viewer has gone away".to_owned()),
+        )
+        .await
+        .expect("the turn runs to the end");
+
+        // The reply was persisted, whole, even though nobody was there
+        // to watch it arrive.
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let reply = requests
+            .iter()
+            .find(|request| request.url.path().ends_with("/replies"))
+            .expect("the reply was persisted");
+        let body = body_of(reply).expect("the body is json");
+        assert_eq!(body["turnId"], outcome.turn_id.to_string());
+        let parts = body["parts"].as_array().expect("the parts are a list");
+        assert_eq!(parts.len(), 2, "the reply was not recorded: {body}");
+        assert_eq!(parts[0]["kind"], "reasoning");
+        assert_eq!(parts[0]["text"], REASONING);
+        assert_eq!(parts[1]["kind"], "text");
+        assert_eq!(parts[1]["text"], "two studies, and no missions.");
     }
 
     #[tokio::test]

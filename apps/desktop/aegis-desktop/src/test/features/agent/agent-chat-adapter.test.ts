@@ -21,6 +21,8 @@ vi.mock("@tauri-apps/api/core", () => {
 
 import {
   createAgentChatAdapter,
+  runningTurns,
+  type AgentChatAdapter,
   type ChatAdapter,
 } from "../../../features/agent";
 import type { AgentChatEvent } from "../../../shared/api";
@@ -54,7 +56,7 @@ function makeQueryClient(): QueryClient {
   });
 }
 
-function makeAdapter(): ChatAdapter {
+function makeAdapter(): AgentChatAdapter {
   return createAgentChatAdapter({
     queryClient: makeQueryClient(),
     fallbackErrorMessage: () => "the turn failed",
@@ -369,20 +371,25 @@ describe("the agent's chat adapter", () => {
     expect(chunks[1]).toMatchObject({ messageId: REPLY_TURN_ID });
   });
 
-  it("asks the desktop to cancel the turn when the runtime stops", () => {
+  it("asks the desktop to cancel the turn when the desktop stops it", () => {
     const adapter = makeAdapter();
     startTurn(adapter);
 
-    adapter.stop?.();
+    adapter.cancelTurn?.(TURN_ID);
 
     expect(mockInvoke).toHaveBeenCalledWith("agent_cancel_turn", {
       turnId: TURN_ID,
     });
   });
 
-  it("does not ask the desktop to cancel when no turn is running", () => {
+  it("keeps the turn running when the runtime stops reading", () => {
     const adapter = makeAdapter();
+    startTurn(adapter);
 
+    // The runtime's teardown — the chat unmounting, or another
+    // conversation being chosen — ends up here. It stops the reading
+    // of the reply, and nothing else: the model keeps working, and the
+    // reply is persisted when the turn ends.
     adapter.stop?.();
 
     expect(mockInvoke).not.toHaveBeenCalledWith(
@@ -489,5 +496,95 @@ describe("the agent's chat adapter", () => {
 
     const chunks = await readAll(stream);
     expect(chunks.map((chunk) => chunk.type)).toEqual(["start"]);
+  });
+
+  it("reads the conversation list again when the turn ends", async () => {
+    // The turn's command resolves when the turn ends, and that is how
+    // the desktop learns of it: the runtime does not always say so,
+    // because it tears its stream down when the user looks away.
+    let endTheTurn: (() => void) | undefined;
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === "agent_send_message") {
+        return new Promise((resolve) => {
+          endTheTurn = () => resolve({});
+        });
+      }
+      return Promise.resolve({});
+    });
+    const queryClient = makeQueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const adapter = createAgentChatAdapter({
+      queryClient,
+      fallbackErrorMessage: () => "the turn failed",
+    });
+    const { promise, channel } = startTurn(adapter);
+
+    channel.onmessage({
+      type: "started",
+      conversationId: CONVERSATION_ID,
+      turnId: REPLY_TURN_ID,
+    });
+    const stream = await promise;
+    channel.onmessage({ type: "completed", turnId: REPLY_TURN_ID });
+    await readAll(stream);
+    endTheTurn?.();
+    await vi.waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: expect.anything() }),
+      ),
+    );
+
+    // The conversation is new to the list, so the list is read again.
+    const keys = invalidate.mock.calls.map((call) => call[0]?.queryKey);
+    expect(keys).toContainEqual(["agent", "conversations"]);
+  });
+
+  it("keeps the recorded reply when the desktop holds a preview of it", async () => {
+    mockCommands({
+      get_agent_conversation: () => conversationBody(),
+    });
+    // The desktop is holding a reply for the conversation: it is the
+    // preview of one that is still arriving.
+    runningTurns.subscribe(() => undefined);
+    const subscription = mockInvoke.mock.calls.find(
+      ([command]) => command === "agent_subscribe_turns",
+    )?.[1]?.channel as { onmessage: (event: unknown) => void };
+    subscription?.onmessage({
+      type: "snapshot",
+      turns: [
+        {
+          turnId: TURN_ID,
+          replyTurnId: AGENT_TURN_ID,
+          conversationId: CONVERSATION_ID,
+          status: "streaming",
+          parts: [{ kind: "text", text: "the answer", data: null }],
+        },
+      ],
+    });
+    const adapter = makeAdapter();
+
+    const result = await adapter.listMessages?.({
+      conversationId: CONVERSATION_ID,
+    });
+
+    // The recorded reply is the record: the desktop's preview does not
+    // stand in front of it, and the reply is not shown twice.
+    expect(result?.messages.map((message) => message.id)).toEqual([
+      USER_TURN_ID,
+      AGENT_TURN_ID,
+    ]);
+    expect(result?.messages[1].parts).toEqual([
+      { type: "text", text: "the answer", state: "done" },
+      {
+        type: "dynamic-tool",
+        toolInvocation: {
+          toolCallId: "call-1",
+          toolName: "list_projects",
+          state: "output-available",
+          input: "{}",
+          output: "[]",
+        },
+      },
+    ]);
   });
 });

@@ -17,11 +17,11 @@
 //!   the agent ships with.
 //! - [`turn`] — the turn itself: persisting the user's turn, running
 //!   the model, and persisting the reply.
-//! - [`cancellation`] — the registry of the turns that are running, and
-//!   how to stop one.
+//! - [`running`] — the registry of the turns that are running: what
+//!   they have said, who is watching, and how to stop one.
 
-pub mod cancellation;
 pub mod history;
+pub mod running;
 pub mod tools;
 pub mod turn;
 pub mod view;
