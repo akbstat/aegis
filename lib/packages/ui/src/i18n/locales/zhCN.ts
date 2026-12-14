@@ -17,6 +17,7 @@ export const zhCN = {
   'settings.theme.light': '浅色',
   'settings.theme.anya': 'Anya',
   'settings.theme.chihiro': 'Chihiro',
+  'settings.theme.compass': 'Compass',
   'settings.theme.ntd': 'NTD',
   'settings.theme.sibly': 'Sibly',
   'settings.theme.totoro': 'Totoro',
