@@ -37,3 +37,13 @@ Reversing the decision means migrating every row to carry descriptions and
 schemas — and it would still not make a tool runnable, because the body stays in
 the desktop either way. What it would buy is a registry that describes tools it
 cannot run, which is a worse thing to have.
+
+**Amended by [ADR 0017](0017-a-registered-tool-is-of-record-about-a-tools-description.md): a
+registered tool is of record about a tool's description.** This record said a
+tool's description has an owner — the desktop — and warned that a server-side
+list of tool names would be a second catalogue, one that could disagree with
+the first. The application now holds a register of the tools the client apps
+offer, and the client app that owns a tool is the producer of the description it
+registers there, so the register is that description's home rather than a copy
+of one. What this record still says is that a custom agent may name a tool
+that is not registered, and that the write is not refused for it.

@@ -13,7 +13,7 @@ use std::time::Duration;
 use agent::{
     ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
     CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
-    CustomAgentUsecase,
+    CustomAgentUsecase, RegisteredToolRepo, RegisteredToolServiceImpl, RegisteredToolUsecase,
 };
 use apis::auth::AuthService;
 use apis::crf::CrfService;
@@ -93,7 +93,7 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
     let sdtm_project = build_sdtm_project_service(pool.clone(), project.clone());
     let structures = build_structure_service(pool.clone(), project.clone());
     let crf = build_crf_service(pool.clone(), project.clone());
-    let (agent_conversations, agent_credentials, agent_custom_agents) = build_agent_services(pool);
+    let agent_services = build_agent_services(pool);
 
     // Build the client-log ingestor. Reuses the same `log_dir` as the
     // server's tracing logs; per-source separation comes from the
@@ -119,9 +119,10 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
         crf,
         sdtm_project,
         structures,
-        agent_conversations,
-        agent_credentials,
-        agent_custom_agents,
+        agent_conversations: agent_services.conversations,
+        agent_credentials: agent_services.credentials,
+        agent_custom_agents: agent_services.custom_agents,
+        agent_registered_tools: agent_services.registered_tools,
         log_ingestor,
     };
     let app = transport::http::router(state);
@@ -280,33 +281,40 @@ fn build_structure_service(
     Arc::new(StructureServiceImpl::new(usecase))
 }
 
-/// Wire the agent crate's adapters into the three `apis::agent` trait
+/// The agent namespace's services, as the `apis::agent` trait objects
+/// the application state holds.
+struct AgentServices {
+    conversations: Arc<dyn apis::agent::ConversationService>,
+    credentials: Arc<dyn apis::agent::CredentialService>,
+    custom_agents: Arc<dyn apis::agent::CustomAgentService>,
+    registered_tools: Arc<dyn apis::agent::RegisteredToolService>,
+}
+
+/// Wire the agent crate's adapters into the `apis::agent` trait
 /// objects.
 ///
-/// The conversation tree, the credentials and the custom agents share
-/// the same pool as the rest of the server. The three repositories are
-/// separate because the conversation tree owns its turns, parts and
-/// summaries while the credentials and the custom agents stand alone.
-fn build_agent_services(
-    pool: PgPool,
-) -> (
-    Arc<dyn apis::agent::ConversationService>,
-    Arc<dyn apis::agent::CredentialService>,
-    Arc<dyn apis::agent::CustomAgentService>,
-) {
+/// The conversation tree, the credentials, the custom agents and the
+/// registered tools share the same pool as the rest of the server. The
+/// four repositories are separate because the conversation tree owns its
+/// turns, parts and summaries while the credentials, the custom agents
+/// and the registered tools stand alone.
+fn build_agent_services(pool: PgPool) -> AgentServices {
     let conversations = ConversationRepo::new(pool.clone());
     let credentials = CredentialRepo::new(pool.clone());
-    let custom_agents = CustomAgentRepo::new(pool);
+    let custom_agents = CustomAgentRepo::new(pool.clone());
+    let registered_tools = RegisteredToolRepo::new(pool);
 
     let conversation_usecase = ConversationUsecase::new(conversations, credentials.clone());
     let credential_usecase = CredentialUsecase::new(credentials);
     let custom_agent_usecase = CustomAgentUsecase::new(custom_agents);
+    let registered_tool_usecase = RegisteredToolUsecase::new(registered_tools);
 
-    (
-        Arc::new(ConversationServiceImpl::new(conversation_usecase)),
-        Arc::new(CredentialServiceImpl::new(credential_usecase)),
-        Arc::new(CustomAgentServiceImpl::new(custom_agent_usecase)),
-    )
+    AgentServices {
+        conversations: Arc::new(ConversationServiceImpl::new(conversation_usecase)),
+        credentials: Arc::new(CredentialServiceImpl::new(credential_usecase)),
+        custom_agents: Arc::new(CustomAgentServiceImpl::new(custom_agent_usecase)),
+        registered_tools: Arc::new(RegisteredToolServiceImpl::new(registered_tool_usecase)),
+    }
 }
 
 /// Wire the crf crate's adapters into the apis `CrfService` trait

@@ -748,6 +748,164 @@ pub async fn delete_custom_agent(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// ---- registered tools ------------------------------------------------------
+
+/// `POST /api/agent/registered-tools` — register a tool.
+///
+/// Admin or root only. The role is decided by the crate, not by this
+/// handler: the handler passes the actor through and the usecase
+/// refuses.
+#[utoipa::path(
+    post, path = "/registered-tools", tag = "agent",
+    operation_id = "agent_create_registered_tool",
+    request_body = dto::CreateRegisteredToolRequest,
+    responses(
+        (status = 201, description = "Registered tool created", body = dto::RegisteredToolViewResponse),
+        (status = 400, description = "Validation failed", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 409, description = "Registered tool code already exists", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn create_registered_tool(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Json(req): Json<dto::CreateRegisteredToolRequest>,
+) -> Result<(StatusCode, Json<dto::RegisteredToolViewResponse>), ApiError> {
+    let view = state
+        .agent_registered_tools
+        .create_registered_tool(
+            &to_actor(&claims),
+            apis::agent::CreateRegisteredToolRequest {
+                code: req.code,
+                description: req.description,
+                client: req.client,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(view.into())))
+}
+
+/// `GET /api/agent/registered-tools` — every registered tool.
+///
+/// Any authenticated caller may read the register: a catalogue of the
+/// application's tools nobody can read is one nobody can use.
+#[utoipa::path(
+    get, path = "/registered-tools", tag = "agent",
+    operation_id = "agent_list_registered_tools",
+    responses(
+        (status = 200, description = "Registered tools list", body = dto::RegisteredToolListResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn list_registered_tools(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+) -> Result<Json<dto::RegisteredToolListResponse>, ApiError> {
+    let list = state
+        .agent_registered_tools
+        .list_registered_tools(&to_actor(&claims))
+        .await?;
+    Ok(Json(list.into()))
+}
+
+/// `GET /api/agent/registered-tools/{code}` — one registered tool.
+#[utoipa::path(
+    get, path = "/registered-tools/{code}", tag = "agent",
+    operation_id = "agent_get_registered_tool",
+    params(("code" = String, Path, description = "Registered tool code")),
+    responses(
+        (status = 200, description = "Registered tool found", body = dto::RegisteredToolViewResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Registered tool not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_registered_tool(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+) -> Result<Json<dto::RegisteredToolViewResponse>, ApiError> {
+    let view = state
+        .agent_registered_tools
+        .get_registered_tool(&to_actor(&claims), &code)
+        .await?;
+    Ok(Json(view.into()))
+}
+
+/// `PATCH /api/agent/registered-tools/{code}` — edit a registered tool.
+///
+/// Admin or root only, as the create is: the role is decided by the
+/// crate.
+#[utoipa::path(
+    patch, path = "/registered-tools/{code}", tag = "agent",
+    operation_id = "agent_update_registered_tool",
+    params(("code" = String, Path, description = "Registered tool code")),
+    request_body = dto::UpdateRegisteredToolRequest,
+    responses(
+        (status = 200, description = "Registered tool updated", body = dto::RegisteredToolViewResponse),
+        (status = 400, description = "Validation failed", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Registered tool not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn update_registered_tool(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+    Json(req): Json<dto::UpdateRegisteredToolRequest>,
+) -> Result<Json<dto::RegisteredToolViewResponse>, ApiError> {
+    let view = state
+        .agent_registered_tools
+        .update_registered_tool(
+            &to_actor(&claims),
+            &code,
+            apis::agent::UpdateRegisteredToolRequest {
+                description: req.description,
+                client: req.client,
+            },
+        )
+        .await?;
+    Ok(Json(view.into()))
+}
+
+/// `DELETE /api/agent/registered-tools/{code}` — remove a registered tool.
+///
+/// Admin or root only, as the create is: the role is decided by the
+/// crate.
+#[utoipa::path(
+    delete, path = "/registered-tools/{code}", tag = "agent",
+    operation_id = "agent_delete_registered_tool",
+    params(("code" = String, Path, description = "Registered tool code")),
+    responses(
+        (status = 204, description = "Registered tool removed"),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Registered tool not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn delete_registered_tool(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .agent_registered_tools
+        .delete_registered_tool(&to_actor(&claims), &code)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     //! Handler tests for the agent namespace.
@@ -1160,12 +1318,92 @@ mod tests {
         }
     }
 
+    /// A `RegisteredToolService` for the tool register's routes.
+    #[derive(Clone, Default)]
+    pub struct MockRegisteredToolService {
+        last_actor: Arc<Mutex<Option<apis::agent::Actor>>>,
+    }
+
+    fn a_registered_tool() -> apis::agent::RegisteredToolView {
+        apis::agent::RegisteredToolView {
+            code: "list_projects".into(),
+            description: "List the projects in the workspace.".into(),
+            client: "aegis-desktop".into(),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }
+    }
+
+    #[async_trait]
+    impl apis::agent::RegisteredToolService for MockRegisteredToolService {
+        async fn list_registered_tools(
+            &self,
+            actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::RegisteredToolList, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            // Any authenticated caller may read the register.
+            Ok(apis::agent::RegisteredToolList {
+                registered_tools: vec![a_registered_tool()],
+            })
+        }
+
+        async fn get_registered_tool(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            if code != "list_projects" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(a_registered_tool())
+        }
+
+        async fn create_registered_tool(
+            &self,
+            actor: &apis::agent::Actor,
+            _req: apis::agent::CreateRegisteredToolRequest,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            Ok(a_registered_tool())
+        }
+
+        async fn update_registered_tool(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+            _req: apis::agent::UpdateRegisteredToolRequest,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            if code != "list_projects" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(a_registered_tool())
+        }
+
+        async fn delete_registered_tool(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            if code != "list_projects" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(())
+        }
+    }
+
     // ---- state + router ------------------------------------------------
 
     fn test_state(
         conversations: MockConversationService,
         credentials: MockCredentialService,
         custom_agents: MockCustomAgentService,
+        registered_tools: MockRegisteredToolService,
         role: apis::user::Role,
     ) -> AppState {
         AppState {
@@ -1188,6 +1426,8 @@ mod tests {
             agent_credentials: Arc::new(credentials) as Arc<dyn apis::agent::CredentialService>,
             agent_custom_agents: Arc::new(custom_agents)
                 as Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: Arc::new(registered_tools)
+                as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -1288,6 +1528,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1306,6 +1547,7 @@ mod tests {
             conversations.clone(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1323,6 +1565,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1343,6 +1586,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1357,6 +1601,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1374,6 +1619,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1392,6 +1638,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1411,6 +1658,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1434,6 +1682,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1451,6 +1700,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1465,6 +1715,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1482,6 +1733,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1508,6 +1760,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             custom_agents.clone(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1538,6 +1791,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1558,6 +1812,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1578,6 +1833,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1595,6 +1851,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1612,6 +1869,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1630,6 +1888,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1676,6 +1935,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1698,6 +1958,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::General,
         ));
 
@@ -1725,6 +1986,7 @@ mod tests {
             MockConversationService::default(),
             MockCredentialService::default(),
             MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1742,6 +2004,318 @@ mod tests {
                 .unwrap(),
         ] {
             assert_eq!(response.status(), AxStatus::NOT_FOUND);
+        }
+    }
+
+    // ---- the registered tools --------------------------------------------
+
+    #[tokio::test]
+    async fn registering_a_tool_returns_201() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(post(
+                "/api/agent/registered-tools",
+                serde_json::json!({
+                    "code": "list_projects",
+                    "description": "List the projects in the workspace.",
+                    "client": "aegis-desktop",
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::CREATED);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "list_projects");
+        assert_eq!(json["description"], "List the projects in the workspace.");
+        assert_eq!(json["client"], "aegis-desktop");
+    }
+
+    #[tokio::test]
+    async fn a_general_user_is_refused_the_registered_tool_create() {
+        let registered_tools = MockRegisteredToolService::default();
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            registered_tools.clone(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(post(
+                "/api/agent/registered-tools",
+                serde_json::json!({
+                    "code": "list_projects",
+                    "description": "List the projects in the workspace.",
+                    "client": "aegis-desktop",
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::FORBIDDEN);
+        assert_eq!(error_code(response).await, "forbidden");
+        // The refusal came from the service, not the transport: the
+        // service saw the caller's role and refused it.
+        let actor = registered_tools.last_actor.lock().unwrap().clone().unwrap();
+        assert_eq!(actor.role, apis::user::Role::General);
+    }
+
+    #[tokio::test]
+    async fn registering_a_tool_requires_a_token() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(post_without_token(
+                "/api/agent/registered-tools",
+                serde_json::json!({
+                    "code": "list_projects",
+                    "description": "List the projects in the workspace.",
+                    "client": "aegis-desktop",
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn any_authenticated_caller_can_list_the_registered_tools() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/registered-tools"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["registeredTools"][0]["code"], "list_projects");
+        assert_eq!(json["registeredTools"][0]["client"], "aegis-desktop");
+    }
+
+    #[tokio::test]
+    async fn any_authenticated_caller_can_read_a_registered_tool() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/registered-tools/list_projects"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "list_projects");
+        assert_eq!(json["description"], "List the projects in the workspace.");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_registered_tool_code_is_not_found() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/registered-tools/nope"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_registered_tool_reads_require_a_token() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        for response in [
+            app.clone()
+                .oneshot(get_without_token("/api/agent/registered-tools"))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(get_without_token(
+                    "/api/agent/registered-tools/list_projects",
+                ))
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
+        }
+    }
+
+    #[tokio::test]
+    async fn editing_a_registered_tool_returns_200() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(patch(
+                "/api/agent/registered-tools/list_projects",
+                serde_json::json!({
+                    "description": "List the projects in the workspace.",
+                    "client": "aegis-desktop",
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_is_refused_the_registered_tool_writes() {
+        let registered_tools = MockRegisteredToolService::default();
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            registered_tools.clone(),
+            apis::user::Role::General,
+        ));
+
+        for response in [
+            app.clone()
+                .oneshot(patch(
+                    "/api/agent/registered-tools/list_projects",
+                    serde_json::json!({"description": "Something else."}),
+                ))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(delete("/api/agent/registered-tools/list_projects"))
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::FORBIDDEN);
+            assert_eq!(error_code(response).await, "forbidden");
+        }
+        // The refusal came from the service, not the transport.
+        let actor = registered_tools.last_actor.lock().unwrap().clone().unwrap();
+        assert_eq!(actor.role, apis::user::Role::General);
+    }
+
+    #[tokio::test]
+    async fn removing_a_registered_tool_returns_204() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(delete("/api/agent/registered-tools/list_projects"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_registered_tool_code_is_not_found_on_every_write_too() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        for response in [
+            app.clone()
+                .oneshot(patch(
+                    "/api/agent/registered-tools/nope",
+                    serde_json::json!({"description": "Something else."}),
+                ))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(delete("/api/agent/registered-tools/nope"))
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::NOT_FOUND);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_registered_tool_writes_require_a_token() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            MockRegisteredToolService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        for response in [
+            app.clone()
+                .oneshot(patch_without_token(
+                    "/api/agent/registered-tools/list_projects",
+                    serde_json::json!({"description": "Something else."}),
+                ))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(delete_without_token(
+                    "/api/agent/registered-tools/list_projects",
+                ))
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
         }
     }
 }

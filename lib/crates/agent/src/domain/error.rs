@@ -60,6 +60,21 @@ pub enum DomainError {
     #[error("custom agent code already exists: {0}")]
     DuplicateCode(String),
 
+    #[error("registered tool code must not be empty")]
+    EmptyRegisteredToolCode,
+
+    #[error("registered tool description must not be empty")]
+    EmptyRegisteredToolDescription,
+
+    #[error("registered tool client must not be empty")]
+    EmptyRegisteredToolClient,
+
+    #[error("registered tool not found")]
+    RegisteredToolNotFound,
+
+    #[error("registered tool code already exists: {0}")]
+    DuplicateRegisteredToolCode(String),
+
     #[error("the turn does not belong to the conversation")]
     TurnNotInConversation,
 

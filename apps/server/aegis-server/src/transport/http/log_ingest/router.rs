@@ -52,6 +52,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor,
         }
     }

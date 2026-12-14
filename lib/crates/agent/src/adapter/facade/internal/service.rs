@@ -7,22 +7,28 @@
 use apis::agent::{
     Actor, AgentApiError, ConversationList, ConversationService, ConversationSummaryView,
     ConversationView, CreateConversationRequest, CreateCredentialRequest, CreateCustomAgentRequest,
-    CreateSummaryRequest, CredentialList, CredentialService, CredentialView, CustomAgentList,
-    CustomAgentService, CustomAgentView, ForkRequest, PartData, PartKind, PartView,
-    RecordReplyRequest, SendMessageRequest, SetSystemPromptRequest, SummaryView,
+    CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList, CredentialService,
+    CredentialView, CustomAgentList, CustomAgentService, CustomAgentView, ForkRequest, PartData,
+    PartKind, PartView, RecordReplyRequest, RegisteredToolList, RegisteredToolService,
+    RegisteredToolView, SendMessageRequest, SetSystemPromptRequest, SummaryView,
     SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest, UpdateCustomAgentRequest,
+    UpdateRegisteredToolRequest,
 };
 use async_trait::async_trait;
 
 use crate::domain::{
     ConversationRepository, CredentialRepository, CustomAgentRepository, DomainError,
+    RegisteredToolRepository,
 };
 use crate::usecase::commands::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateSummary, Fork, RecordReply,
-    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
+    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
+    Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
+    UpdateCustomAgent, UpdateRegisteredTool,
 };
 use crate::usecase::error::UsecaseError;
-use crate::usecase::{ConversationUsecase, CredentialUsecase, CustomAgentUsecase};
+use crate::usecase::{
+    ConversationUsecase, CredentialUsecase, CustomAgentUsecase, RegisteredToolUsecase,
+};
 
 /// Adapter that implements [`ConversationService`] over a
 /// [`ConversationUsecase`].
@@ -76,6 +82,23 @@ where
     }
 }
 
+/// Adapter that implements [`RegisteredToolService`] over a
+/// [`RegisteredToolUsecase`].
+pub struct RegisteredToolServiceImpl<R> {
+    usecase: RegisteredToolUsecase<R>,
+}
+
+impl<R> RegisteredToolServiceImpl<R>
+where
+    R: RegisteredToolRepository,
+{
+    /// Build a new `RegisteredToolServiceImpl` wrapping the supplied
+    /// usecase.
+    pub fn new(usecase: RegisteredToolUsecase<R>) -> Self {
+        Self { usecase }
+    }
+}
+
 /// Translate a [`UsecaseError`] into the API's [`AgentApiError`].
 impl From<UsecaseError> for AgentApiError {
     fn from(err: UsecaseError) -> Self {
@@ -87,10 +110,14 @@ impl From<UsecaseError> for AgentApiError {
                 | DomainError::TurnNotFound
                 | DomainError::CredentialNotFound
                 | DomainError::CustomAgentNotFound
+                | DomainError::RegisteredToolNotFound
                 | DomainError::NotFound => AgentApiError::NotFound,
                 DomainError::NoActiveCredential => AgentApiError::NoActiveCredential,
                 DomainError::DuplicateName(name) => AgentApiError::DuplicateName(name),
                 DomainError::DuplicateCode(code) => AgentApiError::DuplicateCode(code),
+                DomainError::DuplicateRegisteredToolCode(code) => {
+                    AgentApiError::DuplicateRegisteredToolCode(code)
+                }
                 other => AgentApiError::Repository(other.to_string()),
             },
         }
@@ -220,6 +247,18 @@ fn custom_agent_view_from(view: crate::usecase::CustomAgentView) -> CustomAgentV
         description: view.description,
         preamble: view.preamble,
         tools: view.tools,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+    }
+}
+
+/// Project the usecase's registered tool onto the API's registered tool
+/// view.
+fn registered_tool_view_from(view: crate::usecase::RegisteredToolView) -> RegisteredToolView {
+    RegisteredToolView {
+        code: view.code,
+        description: view.description,
+        client: view.client,
         created_at: view.created_at,
         updated_at: view.updated_at,
     }
@@ -556,6 +595,75 @@ where
     }
 
     async fn delete_custom_agent(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError> {
+        self.usecase.delete(actor, code).await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl<R> RegisteredToolService for RegisteredToolServiceImpl<R>
+where
+    R: RegisteredToolRepository,
+{
+    async fn list_registered_tools(
+        &self,
+        actor: &Actor,
+    ) -> Result<RegisteredToolList, AgentApiError> {
+        let views = self.usecase.list(actor).await?;
+        Ok(RegisteredToolList {
+            registered_tools: views.into_iter().map(registered_tool_view_from).collect(),
+        })
+    }
+
+    async fn get_registered_tool(
+        &self,
+        actor: &Actor,
+        code: &str,
+    ) -> Result<RegisteredToolView, AgentApiError> {
+        let view = self.usecase.get(actor, code).await?;
+        Ok(registered_tool_view_from(view))
+    }
+
+    async fn create_registered_tool(
+        &self,
+        actor: &Actor,
+        req: CreateRegisteredToolRequest,
+    ) -> Result<RegisteredToolView, AgentApiError> {
+        let view = self
+            .usecase
+            .create(
+                actor,
+                CreateRegisteredTool {
+                    code: req.code,
+                    description: req.description,
+                    client: req.client,
+                },
+            )
+            .await?;
+        Ok(registered_tool_view_from(view))
+    }
+
+    async fn update_registered_tool(
+        &self,
+        actor: &Actor,
+        code: &str,
+        req: UpdateRegisteredToolRequest,
+    ) -> Result<RegisteredToolView, AgentApiError> {
+        let view = self
+            .usecase
+            .update(
+                actor,
+                UpdateRegisteredTool {
+                    code: code.to_string(),
+                    description: req.description,
+                    client: req.client,
+                },
+            )
+            .await?;
+        Ok(registered_tool_view_from(view))
+    }
+
+    async fn delete_registered_tool(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError> {
         self.usecase.delete(actor, code).await?;
         Ok(())
     }

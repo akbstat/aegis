@@ -1678,6 +1678,9 @@ mod tests {
                 as Arc<dyn apis::agent::CredentialService>,
             agent_custom_agents: Arc::new(NullAgentCustomAgentService)
                 as Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

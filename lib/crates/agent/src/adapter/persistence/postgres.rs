@@ -13,6 +13,7 @@ pub(crate) mod row;
 mod conversation_repo;
 mod credential_repo;
 mod custom_agent_repo;
+mod registered_tool_repo;
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ mod tests;
 pub use conversation_repo::ConversationRepo;
 pub use credential_repo::CredentialRepo;
 pub use custom_agent_repo::CustomAgentRepo;
+pub use registered_tool_repo::RegisteredToolRepo;
 
 /// PostgreSQL SQLSTATE for unique-violation.
 const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";

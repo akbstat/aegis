@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::{CustomAgent, Part, PartKind, Summary, Turn, TurnRole};
+use crate::domain::{CustomAgent, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole};
 
 /// One ordered component of a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +150,29 @@ impl From<CustomAgent> for CustomAgentView {
             tools: custom_agent.tools,
             created_at: custom_agent.created_at,
             updated_at: custom_agent.updated_at,
+        }
+    }
+}
+
+/// A record of a tool one client app registered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredToolView {
+    pub code: String,
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<RegisteredTool> for RegisteredToolView {
+    fn from(registered_tool: RegisteredTool) -> Self {
+        Self {
+            code: registered_tool.code,
+            description: registered_tool.description,
+            client: registered_tool.client,
+            created_at: registered_tool.created_at,
+            updated_at: registered_tool.updated_at,
         }
     }
 }

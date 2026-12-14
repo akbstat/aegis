@@ -15,10 +15,13 @@ use uuid::Uuid;
 use crate::domain::{
     Conversation, ConversationRepository, Credential, CredentialRepository, CredentialUpdate,
     CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError, NewAgentTurn,
-    NewConversation, NewCredential, NewCustomAgent, NewForkedTurn, NewSummary, NewUserTurn, Part,
-    PartKind, Summary, Turn, TurnRole, branch_text,
+    NewConversation, NewCredential, NewCustomAgent, NewForkedTurn, NewRegisteredTool, NewSummary,
+    NewUserTurn, Part, PartKind, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate,
+    Summary, Turn, TurnRole, branch_text,
 };
-use crate::usecase::{ConversationUsecase, CredentialUsecase, CustomAgentUsecase};
+use crate::usecase::{
+    ConversationUsecase, CredentialUsecase, CustomAgentUsecase, RegisteredToolUsecase,
+};
 
 // ---- fixtures -------------------------------------------------------------
 
@@ -56,6 +59,7 @@ pub(crate) struct Store {
     pub(crate) summaries: Vec<Summary>,
     pub(crate) credentials: Vec<Credential>,
     pub(crate) custom_agents: Vec<CustomAgent>,
+    pub(crate) registered_tools: Vec<RegisteredTool>,
 }
 
 /// The in-memory conversation store.
@@ -598,6 +602,73 @@ impl CustomAgentRepository for FakeCustomAgents {
     }
 }
 
+/// The in-memory registered tool store.
+#[derive(Clone, Default)]
+pub(crate) struct FakeRegisteredTools {
+    pub(crate) store: Arc<Mutex<Store>>,
+}
+
+#[async_trait]
+impl RegisteredToolRepository for FakeRegisteredTools {
+    async fn create(&self, input: NewRegisteredTool) -> Result<RegisteredTool, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        if store.registered_tools.iter().any(|t| t.code == input.code) {
+            return Err(DomainError::DuplicateRegisteredToolCode(input.code));
+        }
+        let registered_tool = RegisteredTool::for_repository(
+            input.code,
+            input.description,
+            input.client,
+            input.created_at,
+            input.created_at,
+        );
+        store.registered_tools.push(registered_tool.clone());
+        Ok(registered_tool)
+    }
+
+    async fn find(&self, code: &str) -> Result<RegisteredTool, DomainError> {
+        let store = self.store.lock().unwrap();
+        store
+            .registered_tools
+            .iter()
+            .find(|t| t.code == code)
+            .cloned()
+            .ok_or(DomainError::RegisteredToolNotFound)
+    }
+
+    async fn list(&self) -> Result<Vec<RegisteredTool>, DomainError> {
+        let store = self.store.lock().unwrap();
+        Ok(store.registered_tools.clone())
+    }
+
+    async fn update(&self, input: RegisteredToolUpdate) -> Result<RegisteredTool, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let registered_tool = store
+            .registered_tools
+            .iter_mut()
+            .find(|t| t.code == input.code)
+            .ok_or(DomainError::RegisteredToolNotFound)?;
+        if let Some(description) = input.description {
+            registered_tool.description = description;
+        }
+        if let Some(client) = input.client {
+            registered_tool.client = client;
+        }
+        registered_tool.updated_at = Utc::now();
+        Ok(registered_tool.clone())
+    }
+
+    async fn delete(&self, code: &str) -> Result<(), DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let before = store.registered_tools.len();
+        store.registered_tools.retain(|t| t.code != code);
+        if store.registered_tools.len() == before {
+            return Err(DomainError::RegisteredToolNotFound);
+        }
+        Ok(())
+    }
+}
+
 /// A usecase pair over the in-memory fakes.
 pub(crate) struct Harness {
     pub(crate) conversations: FakeConversations,
@@ -605,6 +676,7 @@ pub(crate) struct Harness {
     pub(crate) conversation_usecase: ConversationUsecase<FakeConversations, FakeCredentials>,
     pub(crate) credential_usecase: CredentialUsecase<FakeCredentials>,
     pub(crate) custom_agent_usecase: CustomAgentUsecase<FakeCustomAgents>,
+    pub(crate) registered_tool_usecase: RegisteredToolUsecase<FakeRegisteredTools>,
 }
 
 impl Harness {
@@ -616,7 +688,10 @@ impl Harness {
         let credentials = FakeCredentials {
             store: store.clone(),
         };
-        let custom_agents = FakeCustomAgents { store };
+        let custom_agents = FakeCustomAgents {
+            store: store.clone(),
+        };
+        let registered_tools = FakeRegisteredTools { store };
         Self {
             conversation_usecase: ConversationUsecase::new(
                 conversations.clone(),
@@ -624,6 +699,7 @@ impl Harness {
             ),
             credential_usecase: CredentialUsecase::new(credentials.clone()),
             custom_agent_usecase: CustomAgentUsecase::new(custom_agents),
+            registered_tool_usecase: RegisteredToolUsecase::new(registered_tools),
             conversations,
             credentials,
         }

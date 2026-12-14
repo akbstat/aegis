@@ -541,9 +541,30 @@ _Defined in_: `lib/crates/agent/src/domain/summary.rs`
 **Tool**:
 A named capability the agent may invoke during a turn — a read of the
 workspace, or a change to it. The model's call and the tool's result are
-**Part**s of the turn.
+**Part**s of the turn. Its name and the description the model reads are held
+by a **Registered tool**; its body is held only by the client app that runs
+it. The client app keeps its own copy of the description until it reads the
+register.
 _Avoid_: Command, Function, Action
 _Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/`
+
+**Registered tool**:
+A record of a tool one **client app** registered: the code that names it,
+the description the model reads, and the client app that owns it. It is a
+record of a capability, not the capability — the tool's body lives in the
+client app. The registered tools are shared by the whole application: they
+belong to no user, and writing one requires the admin or root role.
+_Avoid_: Tool, Tool definition, Tool spec
+_Defined in_: `lib/crates/agent/src/domain/registered_tool.rs`
+
+**Client app**:
+An application that offers tools to the agent. It registers the tools it
+offers, and a **registered tool** names the client app that owns it. The
+field that names one is `client`, but the concept is a client app: *client*
+on its own is ambiguous here, because the desktop is also a client of this
+server.
+_Avoid_: Provider, Tool provider — an LLM service is also called a provider
+_Defined in_: `lib/crates/agent/src/domain/registered_tool.rs`
 
 **Agent's view**:
 The history actually sent to the model. It may be shorter than the

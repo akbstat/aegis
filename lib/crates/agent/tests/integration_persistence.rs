@@ -25,7 +25,8 @@ use agent::domain::{NewConversation, NewUserTurn};
 use agent::{
     ConversationRepo, ConversationRepository, CredentialRepo, CredentialRepository,
     CustomAgentRepo, CustomAgentRepository, CustomAgentUpdate, DomainError, NewCredential,
-    NewCustomAgent, PartKind, TurnRole,
+    NewCustomAgent, NewRegisteredTool, PartKind, RegisteredToolRepo, RegisteredToolRepository,
+    RegisteredToolUpdate, TurnRole,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -94,6 +95,10 @@ where
         .execute(&pool)
         .await
         .expect("drop agent_custom_agents");
+    sqlx::query("DROP TABLE IF EXISTS agent_registered_tools CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop agent_registered_tools");
     sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations CASCADE")
         .execute(&pool)
         .await
@@ -679,6 +684,173 @@ async fn the_custom_agents_are_listed_in_code_order() {
         let custom_agents = repo.list().await.expect("list the custom agents");
 
         let codes: Vec<&str> = custom_agents.iter().map(|c| c.code.as_str()).collect();
+        let mut sorted = codes.clone();
+        sorted.sort();
+        assert_eq!(codes, sorted);
+    })
+    .await;
+}
+
+// ---- the tool register ----------------------------------------------------
+
+#[tokio::test]
+#[ignore]
+async fn a_registered_tool_round_trips_with_its_description_and_client() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+        let code = format!("list_projects-{}", unique_suffix());
+
+        repo.create(NewRegisteredTool {
+            code: code.clone(),
+            description: "List the projects in the workspace.".into(),
+            client: "aegis-desktop".into(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the registered tool");
+
+        let registered_tool = repo.find(&code).await.expect("read it back");
+
+        assert_eq!(registered_tool.code, code);
+        assert_eq!(
+            registered_tool.description,
+            "List the projects in the workspace."
+        );
+        assert_eq!(registered_tool.client, "aegis-desktop");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_registered_tool_code_is_unique() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+        let code = format!("list_projects-{}", unique_suffix());
+
+        repo.create(NewRegisteredTool {
+            code: code.clone(),
+            description: "List the projects in the workspace.".into(),
+            client: "aegis-desktop".into(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the registered tool");
+
+        let err = repo
+            .create(NewRegisteredTool {
+                code: code.clone(),
+                description: "List the projects in the workspace.".into(),
+                client: "aegis-desktop".into(),
+                created_at: now(),
+            })
+            .await
+            .expect_err("the second one is refused");
+
+        assert!(matches!(err, DomainError::DuplicateRegisteredToolCode(taken) if taken == code));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_registered_tool_update_persists_and_is_visible_on_a_refetch() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+        let code = format!("list_projects-{}", unique_suffix());
+
+        repo.create(NewRegisteredTool {
+            code: code.clone(),
+            description: "List the projects in the workspace.".into(),
+            client: "aegis-desktop".into(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the registered tool");
+
+        repo.update(RegisteredToolUpdate {
+            code: code.clone(),
+            description: Some("List every project in the workspace.".into()),
+            client: Some("aegis-desktop".into()),
+        })
+        .await
+        .expect("update the registered tool");
+
+        let registered_tool = repo.find(&code).await.expect("read it back");
+        assert_eq!(
+            registered_tool.description,
+            "List every project in the workspace."
+        );
+        assert_eq!(registered_tool.client, "aegis-desktop");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn deleting_a_registered_tool_removes_it_and_a_second_delete_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+        let code = format!("list_projects-{}", unique_suffix());
+
+        repo.create(NewRegisteredTool {
+            code: code.clone(),
+            description: "List the projects in the workspace.".into(),
+            client: "aegis-desktop".into(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the registered tool");
+
+        repo.delete(&code)
+            .await
+            .expect("remove the registered tool");
+
+        let err = repo
+            .delete(&code)
+            .await
+            .expect_err("there is no such registered tool");
+        assert!(matches!(err, DomainError::RegisteredToolNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn an_unknown_registered_tool_code_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+
+        let err = repo
+            .find(&format!("nope-{}", unique_suffix()))
+            .await
+            .expect_err("there is no such registered tool");
+        assert!(matches!(err, DomainError::RegisteredToolNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_registered_tools_are_listed_in_code_order() {
+    with_pool(|pool| async move {
+        let repo = RegisteredToolRepo::new(pool.clone());
+        let suffix = unique_suffix();
+
+        for code in ["list_projects", "list_missions_by_project", "read_crf_form"] {
+            repo.create(NewRegisteredTool {
+                code: format!("{code}-{suffix}"),
+                description: "A tool the client app offers.".into(),
+                client: "aegis-desktop".into(),
+                created_at: now(),
+            })
+            .await
+            .expect("create the registered tool");
+        }
+
+        let registered_tools = repo.list().await.expect("list the registered tools");
+
+        let codes: Vec<&str> = registered_tools.iter().map(|t| t.code.as_str()).collect();
         let mut sorted = codes.clone();
         sorted.sort();
         assert_eq!(codes, sorted);

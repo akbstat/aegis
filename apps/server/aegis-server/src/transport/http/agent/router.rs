@@ -42,4 +42,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::create_custom_agent))
         .routes(routes!(handlers::update_custom_agent))
         .routes(routes!(handlers::delete_custom_agent))
+        // ---- RegisteredTool ----
+        .routes(routes!(handlers::list_registered_tools))
+        .routes(routes!(handlers::get_registered_tool))
+        .routes(routes!(handlers::create_registered_tool))
+        .routes(routes!(handlers::update_registered_tool))
+        .routes(routes!(handlers::delete_registered_tool))
 }

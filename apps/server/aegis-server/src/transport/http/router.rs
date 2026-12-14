@@ -395,6 +395,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -429,6 +432,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -462,6 +468,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -864,6 +873,108 @@ mod tests {
                 &["200", "404"][..],
             ),
             ("get", "/api/agent/custom-agents", &["200"][..]),
+        ] {
+            let keys: Vec<&str> = doc["paths"][path][method]["responses"]
+                .as_object()
+                .expect("responses object")
+                .keys()
+                .map(|s| s.as_str())
+                .collect();
+            for status in expected {
+                assert!(
+                    keys.contains(status),
+                    "{method} {path} must advertise a {status} (got {keys:?})",
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn openapi_json_advertises_the_registered_tool_namespace() {
+        let app = router(test_state());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api-docs/openapi.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        // The wire fields are camelCase, and the desktop mirrors them
+        // by hand — so the document is where they are pinned.
+        let schemas = &doc["components"]["schemas"];
+        for (schema, fields) in [
+            (
+                "RegisteredToolViewResponse",
+                &["code", "description", "client", "createdAt", "updatedAt"][..],
+            ),
+            ("RegisteredToolListResponse", &["registeredTools"][..]),
+            (
+                "CreateRegisteredToolRequest",
+                &["code", "description", "client"][..],
+            ),
+            (
+                "UpdateRegisteredToolRequest",
+                &["description", "client"][..],
+            ),
+        ] {
+            let properties = &schemas[schema]["properties"];
+            for field in fields {
+                assert!(
+                    properties.get(*field).is_some(),
+                    "{schema} must carry `{field}`: {properties}",
+                );
+            }
+        }
+
+        for (method, path) in [
+            ("get", "/api/agent/registered-tools"),
+            ("post", "/api/agent/registered-tools"),
+            ("get", "/api/agent/registered-tools/{code}"),
+            ("patch", "/api/agent/registered-tools/{code}"),
+            ("delete", "/api/agent/registered-tools/{code}"),
+        ] {
+            let op = &doc["paths"][path][method];
+            assert!(op.is_object(), "missing {method} {path} in openapi");
+            assert_eq!(
+                op["security"][0]["BearerAuth"],
+                serde_json::json!([]),
+                "{method} {path} must require BearerAuth",
+            );
+        }
+
+        // The writes refuse a general-role caller; the create refuses
+        // a code that is taken; the reads name a code that is not
+        // there.
+        for (method, path, expected) in [
+            (
+                "post",
+                "/api/agent/registered-tools",
+                &["201", "400", "403", "409"][..],
+            ),
+            (
+                "patch",
+                "/api/agent/registered-tools/{code}",
+                &["200", "400", "403", "404"][..],
+            ),
+            (
+                "delete",
+                "/api/agent/registered-tools/{code}",
+                &["204", "403", "404"][..],
+            ),
+            (
+                "get",
+                "/api/agent/registered-tools/{code}",
+                &["200", "404"][..],
+            ),
+            ("get", "/api/agent/registered-tools", &["200"][..]),
         ] {
             let keys: Vec<&str> = doc["paths"][path][method]["responses"]
                 .as_object()
@@ -1761,6 +1872,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -2295,6 +2409,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

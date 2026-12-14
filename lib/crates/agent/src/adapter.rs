@@ -3,5 +3,10 @@
 pub mod facade;
 pub mod persistence;
 
-pub use facade::{ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl};
-pub use persistence::postgres::{ConversationRepo, CredentialRepo, CustomAgentRepo};
+pub use facade::{
+    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
+    RegisteredToolServiceImpl,
+};
+pub use persistence::postgres::{
+    ConversationRepo, CredentialRepo, CustomAgentRepo, RegisteredToolRepo,
+};

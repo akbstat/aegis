@@ -253,6 +253,8 @@ fn build_app(pool: PgPool) -> Router {
             as Arc<dyn apis::agent::CredentialService>,
         agent_custom_agents: Arc::new(NullAgentCustomAgentService)
             as Arc<dyn apis::agent::CustomAgentService>,
+        agent_registered_tools: Arc::new(NullAgentRegisteredToolService)
+            as Arc<dyn apis::agent::RegisteredToolService>,
         log_ingestor: build_unused_log_ingestor(),
     };
 
@@ -379,6 +381,50 @@ impl apis::agent::CustomAgentService for NullAgentCustomAgentService {
         unimplemented!()
     }
     async fn delete_custom_agent(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+    ) -> Result<(), apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+}
+
+/// Stub [`apis::agent::RegisteredToolService`] for the live-DB auth
+/// test. Every method `unimplemented!()`s — this test never exercises
+/// the tool register.
+struct NullAgentRegisteredToolService;
+
+#[async_trait::async_trait]
+impl apis::agent::RegisteredToolService for NullAgentRegisteredToolService {
+    async fn list_registered_tools(
+        &self,
+        _actor: &apis::agent::Actor,
+    ) -> Result<apis::agent::RegisteredToolList, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_registered_tool(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+    ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn create_registered_tool(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateRegisteredToolRequest,
+    ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn update_registered_tool(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+        _req: apis::agent::UpdateRegisteredToolRequest,
+    ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn delete_registered_tool(
         &self,
         _actor: &apis::agent::Actor,
         _code: &str,

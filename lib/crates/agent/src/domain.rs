@@ -9,6 +9,7 @@ mod conversation;
 mod credential;
 mod custom_agent;
 mod error;
+mod registered_tool;
 mod repository;
 mod summary;
 mod tree;
@@ -21,10 +22,12 @@ pub use conversation::Conversation;
 pub use credential::Credential;
 pub use custom_agent::CustomAgent;
 pub use error::DomainError;
+pub use registered_tool::RegisteredTool;
 pub use repository::{
     ConversationRepository, CredentialRepository, CredentialUpdate, CustomAgentRepository,
     CustomAgentUpdate, NewAgentTurn, NewConversation, NewCredential, NewCustomAgent, NewForkedTurn,
-    NewPart, NewSummary, NewUserTurn,
+    NewPart, NewRegisteredTool, NewSummary, NewUserTurn, RegisteredToolRepository,
+    RegisteredToolUpdate,
 };
 pub use summary::Summary;
 pub use tree::{
