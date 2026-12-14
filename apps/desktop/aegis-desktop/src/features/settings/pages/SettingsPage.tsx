@@ -54,6 +54,7 @@ export function SettingsPage() {
     "dark",
     "anya",
     "chihiro",
+    "compass",
     "ntd",
     "sibly",
     "totoro",

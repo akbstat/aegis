@@ -12,6 +12,7 @@ function isThemeMode(value: string | null): value is ThemeMode {
     value === 'dark' ||
     value === 'anya' ||
     value === 'chihiro' ||
+    value === 'compass' ||
     value === 'ntd' ||
     value === 'sibly' ||
     value === 'totoro' ||

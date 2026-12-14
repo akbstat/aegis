@@ -4,6 +4,7 @@ import { darkTheme } from './themes/dark';
 import {
   anyaTheme,
   chihiroTheme,
+  compassTheme,
   ntdTheme,
   siblyTheme,
   totoroTheme,
@@ -16,6 +17,7 @@ const themes: Record<ThemeMode, Theme> = {
   dark: darkTheme,
   anya: anyaTheme,
   chihiro: chihiroTheme,
+  compass: compassTheme,
   ntd: ntdTheme,
   sibly: siblyTheme,
   totoro: totoroTheme,

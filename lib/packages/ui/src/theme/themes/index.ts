@@ -2,6 +2,7 @@ export { lightTheme } from './light';
 export { darkTheme } from './dark';
 export { anyaTheme } from './anyaTheme';
 export { chihiroTheme } from './chihiroTheme';
+export { compassTheme } from './compassTheme';
 export { ntdTheme } from './ntdTheme';
 export { siblyTheme } from './siblyTheme';
 export { totoroTheme } from './totoroTheme';

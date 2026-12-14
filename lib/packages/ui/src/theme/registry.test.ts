@@ -4,6 +4,7 @@ import { lightTheme } from './themes/light';
 import { darkTheme } from './themes/dark';
 import { anyaTheme } from './themes/anyaTheme';
 import { chihiroTheme } from './themes/chihiroTheme';
+import { compassTheme } from './themes/compassTheme';
 import { ntdTheme } from './themes/ntdTheme';
 import { siblyTheme } from './themes/siblyTheme';
 import { totoroTheme } from './themes/totoroTheme';
@@ -26,6 +27,11 @@ describe('theme registry', () => {
   it('chihiro returns the chihiro theme (light palette)', () => {
     expect(getTheme('chihiro')).toBe(chihiroTheme);
     expect(getTheme('chihiro').palette.mode).toBe('light');
+  });
+
+  it('compass returns the compass theme (dark palette)', () => {
+    expect(getTheme('compass')).toBe(compassTheme);
+    expect(getTheme('compass').palette.mode).toBe('dark');
   });
 
   it('ntd returns the ntd theme (dark palette)', () => {
