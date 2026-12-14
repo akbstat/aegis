@@ -36,4 +36,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::delete_credential))
         .routes(routes!(handlers::activate_credential))
         .routes(routes!(handlers::deactivate_credential))
+        // ---- CustomAgent ----
+        .routes(routes!(handlers::list_custom_agents))
+        .routes(routes!(handlers::get_custom_agent))
+        .routes(routes!(handlers::create_custom_agent))
+        .routes(routes!(handlers::update_custom_agent))
+        .routes(routes!(handlers::delete_custom_agent))
 }

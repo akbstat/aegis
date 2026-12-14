@@ -45,6 +45,21 @@ pub enum DomainError {
     #[error("credential name already exists: {0}")]
     DuplicateName(String),
 
+    #[error("custom agent code must not be empty")]
+    EmptyCode,
+
+    #[error("custom agent description must not be empty")]
+    EmptyDescription,
+
+    #[error("custom agent preamble must not be empty")]
+    EmptyPreamble,
+
+    #[error("custom agent not found")]
+    CustomAgentNotFound,
+
+    #[error("custom agent code already exists: {0}")]
+    DuplicateCode(String),
+
     #[error("the turn does not belong to the conversation")]
     TurnNotInConversation,
 

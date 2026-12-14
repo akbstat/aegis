@@ -1,16 +1,21 @@
 //! Outbound port for the agent context.
 //!
-//! The agent context stores two things: the conversation tree the
-//! desktop app renders, and the LLM credentials the application calls
-//! a model with. Both are exposed here as two independent port
-//! traits — [`ConversationService`] and [`CredentialService`].
+//! The agent context stores three things: the conversation tree the
+//! desktop app renders, the LLM credentials the application calls a
+//! model with, and the custom agents the application initialises an
+//! agent from. They are exposed here as three independent port
+//! traits — [`ConversationService`], [`CredentialService`] and
+//! [`CustomAgentService`].
 //!
-//! They are separate traits because the two have different
-//! permission surfaces and different lifecycles. A conversation
-//! belongs to one user and is scoped to them on every read and
-//! write. A credential belongs to the application: shared by
-//! everyone, writable only by an admin or a root, and read by a
-//! general user only through the one active credential.
+//! They are separate traits because they have different permission
+//! surfaces and different lifecycles. A conversation belongs to one
+//! user and is scoped to them on every read and write. A credential
+//! belongs to the application: shared by everyone, writable only by
+//! an admin or a root, and read by a general user only through the
+//! one active credential. A custom agent also belongs to the
+//! application, and writing one requires the admin or root role —
+//! but every authenticated caller may read one, because a
+//! configuration nobody can read is a configuration nobody can use.
 //!
 //! All supporting types (`Actor`, `AgentApiError`, the request /
 //! view DTOs) are defined alongside the traits so a single
@@ -40,8 +45,8 @@ pub struct Actor {
     pub role: Role,
 }
 
-/// Error surface returned by every [`ConversationService`] and
-/// [`CredentialService`] method.
+/// Error surface returned by every [`ConversationService`],
+/// [`CredentialService`] and [`CustomAgentService`] method.
 ///
 /// Adapters map backend-specific errors (e.g. `agent::UsecaseError`)
 /// into this type at the implementation boundary.
@@ -51,7 +56,7 @@ pub struct Actor {
 /// else is *not found* — the server does not confirm that it exists.
 /// A credential write by a caller without the admin or root role is
 /// *forbidden* — the credential is shared, so its existence is not a
-/// secret.
+/// secret. The same holds for a custom agent write.
 #[derive(Debug, Clone, Error)]
 pub enum AgentApiError {
     #[error("validation failed: {0}")]
@@ -68,6 +73,9 @@ pub enum AgentApiError {
 
     #[error("credential name already exists: {0}")]
     DuplicateName(String),
+
+    #[error("custom agent code already exists: {0}")]
+    DuplicateCode(String),
 
     #[error("repository error: {0}")]
     Repository(String),
@@ -204,6 +212,34 @@ pub struct CredentialList {
     pub credentials: Vec<CredentialView>,
 }
 
+/// A named, reusable configuration of the agent.
+///
+/// A custom agent carries a preamble — the instructions an agent is
+/// started from — and the names of the tools it may call. It has no
+/// identifier but its `code`: the code names it, and nothing else
+/// does.
+///
+/// The tool names are names and nothing more. A tool's description
+/// and argument schema already have an owner — the desktop, where
+/// the tool's body lives — and the registry carries no copy of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomAgentView {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call. An empty
+    /// list is a custom agent that names no tools, not a missing one.
+    pub tools: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// List of the application's custom agents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomAgentList {
+    pub custom_agents: Vec<CustomAgentView>,
+}
+
 /// Input for [`ConversationService::create_conversation`].
 ///
 /// A missing or blank prompt resolves to the default; there is no
@@ -304,6 +340,35 @@ pub struct UpdateCredentialRequest {
     pub api_key: Option<String>,
     pub model_id: Option<String>,
     pub context_window: Option<Option<i32>>,
+}
+
+/// Input for [`CustomAgentService::create_custom_agent`].
+///
+/// All four fields are required. `code` names the custom agent and
+/// cannot be changed afterwards; `tools` may be empty, which is a
+/// custom agent that names no tools.
+#[derive(Debug, Clone)]
+pub struct CreateCustomAgentRequest {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    pub tools: Vec<String>,
+}
+
+/// Input for [`CustomAgentService::update_custom_agent`].
+///
+/// Every field is optional, so only the fields that actually changed
+/// need to be supplied. `tools` is a collection, so `None` means
+/// "leave the tools alone" and `Some(vec![])` means "this custom
+/// agent names no tools".
+///
+/// The code is absent: it is the custom agent's identity, and it does
+/// not change.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateCustomAgentRequest {
+    pub description: Option<String>,
+    pub preamble: Option<String>,
+    pub tools: Option<Vec<String>>,
 }
 
 /// Outbound port for the conversation tree.
@@ -458,4 +523,45 @@ pub trait CredentialService: Send + Sync {
         actor: &Actor,
         credential_id: Uuid,
     ) -> Result<CredentialView, AgentApiError>;
+}
+
+/// Outbound port for the application's custom agents.
+///
+/// Custom agents are shared by the whole application: they belong to
+/// no user. Every authenticated caller may read one — a
+/// configuration nobody can read is a configuration nobody can use —
+/// but writing one requires the admin or root role.
+///
+/// A custom agent is named by its code, and the code is its only
+/// identity. It cannot be changed, and it is what every operation
+/// here addresses it by.
+#[async_trait]
+pub trait CustomAgentService: Send + Sync {
+    /// Every custom agent the application holds, ordered by code.
+    async fn list_custom_agents(&self, actor: &Actor) -> Result<CustomAgentList, AgentApiError>;
+
+    /// One custom agent by its code.
+    async fn get_custom_agent(
+        &self,
+        actor: &Actor,
+        code: &str,
+    ) -> Result<CustomAgentView, AgentApiError>;
+
+    /// Add a custom agent. Its code must not already be taken.
+    async fn create_custom_agent(
+        &self,
+        actor: &Actor,
+        req: CreateCustomAgentRequest,
+    ) -> Result<CustomAgentView, AgentApiError>;
+
+    /// Edit a custom agent's description, preamble or tools.
+    async fn update_custom_agent(
+        &self,
+        actor: &Actor,
+        code: &str,
+        req: UpdateCustomAgentRequest,
+    ) -> Result<CustomAgentView, AgentApiError>;
+
+    /// Remove a custom agent.
+    async fn delete_custom_agent(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError>;
 }

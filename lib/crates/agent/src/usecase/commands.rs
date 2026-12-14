@@ -94,3 +94,33 @@ pub struct UpdateCredential {
     /// `Some(None)` clears the window; `None` leaves it alone.
     pub context_window: Option<Option<i32>>,
 }
+
+/// Add a custom agent.
+///
+/// The code names the custom agent and cannot be changed afterwards.
+/// The tools may be empty: a custom agent that names no tools is a
+/// prompt with no capabilities.
+#[derive(Debug, Clone)]
+pub struct CreateCustomAgent {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call.
+    pub tools: Vec<String>,
+}
+
+/// Edit a custom agent.
+///
+/// Every field is optional, so only the fields that actually changed
+/// need to be supplied. `tools` is a collection, so `None` leaves the
+/// tools alone and `Some(vec![])` names no tools.
+///
+/// The code is the custom agent's identity and does not change; it is
+/// here only to say which custom agent is being changed.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateCustomAgent {
+    pub code: String,
+    pub description: Option<String>,
+    pub preamble: Option<String>,
+    pub tools: Option<Vec<String>>,
+}

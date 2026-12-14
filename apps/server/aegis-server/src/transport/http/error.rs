@@ -442,7 +442,7 @@ fn agent_status(e: &apis::agent::AgentApiError) -> StatusCode {
         AgentApiError::Validation(_) => StatusCode::BAD_REQUEST,
         AgentApiError::NotFound | AgentApiError::NoActiveCredential => StatusCode::NOT_FOUND,
         AgentApiError::Forbidden => StatusCode::FORBIDDEN,
-        AgentApiError::DuplicateName(_) => StatusCode::CONFLICT,
+        AgentApiError::DuplicateName(_) | AgentApiError::DuplicateCode(_) => StatusCode::CONFLICT,
         AgentApiError::Repository(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -457,6 +457,7 @@ fn agent_code(e: &apis::agent::AgentApiError) -> &'static str {
         AgentApiError::NoActiveCredential => "no_active_credential",
         AgentApiError::Forbidden => "forbidden",
         AgentApiError::DuplicateName(_) => "duplicate_name",
+        AgentApiError::DuplicateCode(_) => "duplicate_code",
         AgentApiError::Repository(_) => "repository_error",
     }
 }
@@ -643,6 +644,43 @@ mod tests {
             render_user(apis::user::UserApiError::Repository("db down".into())).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body.code, "repository_error");
+    }
+
+    // ---- AgentApiError mapping -----
+
+    async fn render_agent(err: apis::agent::AgentApiError) -> (StatusCode, ErrorBody) {
+        let api = ApiError::from(err);
+        let response = api.into_response();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let parsed: ErrorBody = serde_json::from_slice(&body).unwrap();
+        (status, parsed)
+    }
+
+    #[tokio::test]
+    async fn agent_forbidden_maps_to_403() {
+        let (status, body) = render_agent(apis::agent::AgentApiError::Forbidden).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body.code, "forbidden");
+    }
+
+    #[tokio::test]
+    async fn agent_not_found_maps_to_404() {
+        let (status, body) = render_agent(apis::agent::AgentApiError::NotFound).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body.code, "not_found");
+    }
+
+    #[tokio::test]
+    async fn agent_duplicate_code_maps_to_409() {
+        let (status, body) = render_agent(apis::agent::AgentApiError::DuplicateCode(
+            "sdtm-reviewer".into(),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body.code, "duplicate_code");
     }
 
     // ---- ProjectApiError mapping -----

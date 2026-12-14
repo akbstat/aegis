@@ -6,20 +6,23 @@
 
 use apis::agent::{
     Actor, AgentApiError, ConversationList, ConversationService, ConversationSummaryView,
-    ConversationView, CreateConversationRequest, CreateCredentialRequest, CreateSummaryRequest,
-    CredentialList, CredentialService, CredentialView, ForkRequest, PartData, PartKind, PartView,
+    ConversationView, CreateConversationRequest, CreateCredentialRequest, CreateCustomAgentRequest,
+    CreateSummaryRequest, CredentialList, CredentialService, CredentialView, CustomAgentList,
+    CustomAgentService, CustomAgentView, ForkRequest, PartData, PartKind, PartView,
     RecordReplyRequest, SendMessageRequest, SetSystemPromptRequest, SummaryView,
-    SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest,
+    SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest, UpdateCustomAgentRequest,
 };
 use async_trait::async_trait;
 
-use crate::domain::{ConversationRepository, CredentialRepository, DomainError};
+use crate::domain::{
+    ConversationRepository, CredentialRepository, CustomAgentRepository, DomainError,
+};
 use crate::usecase::commands::{
-    CreateConversation, CreateCredential, CreateSummary, Fork, RecordReply, ReplyPart, SendMessage,
-    SetSystemPrompt, SwitchBranch, UpdateCredential,
+    CreateConversation, CreateCredential, CreateCustomAgent, CreateSummary, Fork, RecordReply,
+    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
 };
 use crate::usecase::error::UsecaseError;
-use crate::usecase::{ConversationUsecase, CredentialUsecase};
+use crate::usecase::{ConversationUsecase, CredentialUsecase, CustomAgentUsecase};
 
 /// Adapter that implements [`ConversationService`] over a
 /// [`ConversationUsecase`].
@@ -56,6 +59,23 @@ where
     }
 }
 
+/// Adapter that implements [`CustomAgentService`] over a
+/// [`CustomAgentUsecase`].
+pub struct CustomAgentServiceImpl<R> {
+    usecase: CustomAgentUsecase<R>,
+}
+
+impl<R> CustomAgentServiceImpl<R>
+where
+    R: CustomAgentRepository,
+{
+    /// Build a new `CustomAgentServiceImpl` wrapping the supplied
+    /// usecase.
+    pub fn new(usecase: CustomAgentUsecase<R>) -> Self {
+        Self { usecase }
+    }
+}
+
 /// Translate a [`UsecaseError`] into the API's [`AgentApiError`].
 impl From<UsecaseError> for AgentApiError {
     fn from(err: UsecaseError) -> Self {
@@ -66,9 +86,11 @@ impl From<UsecaseError> for AgentApiError {
                 DomainError::ConversationNotFound
                 | DomainError::TurnNotFound
                 | DomainError::CredentialNotFound
+                | DomainError::CustomAgentNotFound
                 | DomainError::NotFound => AgentApiError::NotFound,
                 DomainError::NoActiveCredential => AgentApiError::NoActiveCredential,
                 DomainError::DuplicateName(name) => AgentApiError::DuplicateName(name),
+                DomainError::DuplicateCode(code) => AgentApiError::DuplicateCode(code),
                 other => AgentApiError::Repository(other.to_string()),
             },
         }
@@ -186,6 +208,18 @@ fn credential_view_from(view: crate::usecase::CredentialView) -> CredentialView 
         model_id: view.model_id,
         context_window: view.context_window,
         is_active: view.is_active,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+    }
+}
+
+/// Project the usecase's custom agent onto the API's custom agent view.
+fn custom_agent_view_from(view: crate::usecase::CustomAgentView) -> CustomAgentView {
+    CustomAgentView {
+        code: view.code,
+        description: view.description,
+        preamble: view.preamble,
+        tools: view.tools,
         created_at: view.created_at,
         updated_at: view.updated_at,
     }
@@ -456,5 +490,73 @@ where
     ) -> Result<CredentialView, AgentApiError> {
         let view = self.usecase.deactivate(actor, credential_id).await?;
         Ok(credential_view_from(view))
+    }
+}
+
+#[async_trait]
+impl<R> CustomAgentService for CustomAgentServiceImpl<R>
+where
+    R: CustomAgentRepository,
+{
+    async fn list_custom_agents(&self, actor: &Actor) -> Result<CustomAgentList, AgentApiError> {
+        let views = self.usecase.list(actor).await?;
+        Ok(CustomAgentList {
+            custom_agents: views.into_iter().map(custom_agent_view_from).collect(),
+        })
+    }
+
+    async fn get_custom_agent(
+        &self,
+        actor: &Actor,
+        code: &str,
+    ) -> Result<CustomAgentView, AgentApiError> {
+        let view = self.usecase.get(actor, code).await?;
+        Ok(custom_agent_view_from(view))
+    }
+
+    async fn create_custom_agent(
+        &self,
+        actor: &Actor,
+        req: CreateCustomAgentRequest,
+    ) -> Result<CustomAgentView, AgentApiError> {
+        let view = self
+            .usecase
+            .create(
+                actor,
+                CreateCustomAgent {
+                    code: req.code,
+                    description: req.description,
+                    preamble: req.preamble,
+                    tools: req.tools,
+                },
+            )
+            .await?;
+        Ok(custom_agent_view_from(view))
+    }
+
+    async fn update_custom_agent(
+        &self,
+        actor: &Actor,
+        code: &str,
+        req: UpdateCustomAgentRequest,
+    ) -> Result<CustomAgentView, AgentApiError> {
+        let view = self
+            .usecase
+            .update(
+                actor,
+                UpdateCustomAgent {
+                    code: code.to_string(),
+                    description: req.description,
+                    preamble: req.preamble,
+                    tools: req.tools,
+                },
+            )
+            .await?;
+        Ok(custom_agent_view_from(view))
+    }
+
+    async fn delete_custom_agent(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError> {
+        self.usecase.delete(actor, code).await?;
+        Ok(())
     }
 }

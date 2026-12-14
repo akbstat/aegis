@@ -749,3 +749,67 @@ fn agent_services_are_send_sync() {
     assert_send_sync::<Box<dyn ConversationService>>();
     assert_send_sync::<Box<dyn CredentialService>>();
 }
+
+// ---- custom agent ------------------------------------------------------
+
+use apis::agent::{
+    CreateCustomAgentRequest, CustomAgentList, CustomAgentService, CustomAgentView,
+    UpdateCustomAgentRequest,
+};
+
+/// Every custom agent type in `apis::agent` is nameable from the test.
+#[test]
+fn custom_agent_public_types_are_nameable() {
+    fn assert_view(_: CustomAgentView) {}
+    fn assert_list(_: CustomAgentList) {}
+    fn assert_err(_: AgentApiError) {}
+
+    assert_view(CustomAgentView {
+        code: "sdtm-reviewer".into(),
+        description: "Reviews a CRF form against the SDTM variables.".into(),
+        preamble: "You review CRF forms against SDTM variables.".into(),
+        tools: vec!["list_projects".into()],
+        created_at: chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+        updated_at: chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc),
+    });
+    assert_list(CustomAgentList {
+        custom_agents: Vec::new(),
+    });
+    assert_err(AgentApiError::DuplicateCode("sdtm-reviewer".into()));
+}
+
+/// Every custom agent request DTO in `apis::agent` is nameable from the
+/// test.
+#[test]
+fn custom_agent_request_types_are_nameable() {
+    let _ = CreateCustomAgentRequest {
+        code: "sdtm-reviewer".into(),
+        description: "Reviews a CRF form against the SDTM variables.".into(),
+        preamble: "You review CRF forms against SDTM variables.".into(),
+        tools: vec!["list_projects".into()],
+    };
+    let _ = UpdateCustomAgentRequest {
+        description: Some("Reviews a CRF form against the SDTM variables.".into()),
+        preamble: Some("You review CRF forms against SDTM variables.".into()),
+        tools: Some(vec!["list_projects".into()]),
+    };
+    let _ = UpdateCustomAgentRequest::default();
+}
+
+/// The custom agent port does not break its trait's object safety: it
+/// can still be held behind a `Box<dyn …>`.
+#[test]
+fn custom_agent_service_is_object_safe() {
+    let _custom_agents: Option<Box<dyn CustomAgentService>> = None;
+}
+
+/// The custom agent port does not break its `Send + Sync` bound.
+#[test]
+fn custom_agent_service_is_send_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Box<dyn CustomAgentService>>();
+}

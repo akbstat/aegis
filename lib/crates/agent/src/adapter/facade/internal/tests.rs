@@ -7,11 +7,14 @@
 
 use apis::agent::{
     Actor, AgentApiError, ConversationService, CreateConversationRequest, CreateCredentialRequest,
-    CredentialService, PartData, PartKind, SendMessageRequest,
+    CreateCustomAgentRequest, CredentialService, CustomAgentService, PartData, PartKind,
+    SendMessageRequest, UpdateCustomAgentRequest,
 };
 use uuid::Uuid;
 
-use crate::adapter::facade::internal::{ConversationServiceImpl, CredentialServiceImpl};
+use crate::adapter::facade::internal::{
+    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
+};
 use crate::domain::DomainError;
 use crate::usecase::error::UsecaseError;
 
@@ -279,6 +282,103 @@ async fn an_unknown_credential_is_not_found_over_the_port() {
         .unwrap_err();
 
     assert!(matches!(err, AgentApiError::NotFound));
+}
+
+// ---- the custom agent port ------------------------------------------------
+
+#[tokio::test]
+async fn the_custom_agent_port_refuses_a_general_user() {
+    let harness = Harness::new();
+    let service = CustomAgentServiceImpl::new(harness.custom_agent_usecase);
+
+    let err = service
+        .create_custom_agent(
+            &general(),
+            CreateCustomAgentRequest {
+                code: "sdtm-reviewer".into(),
+                description: "Reviews a CRF form against the SDTM variables.".into(),
+                preamble: "You review CRF forms against SDTM variables.".into(),
+                tools: vec!["list_projects".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_custom_agent_port_carries_the_custom_agent_across() {
+    let harness = Harness::new();
+    let service = CustomAgentServiceImpl::new(harness.custom_agent_usecase);
+
+    let created = service
+        .create_custom_agent(
+            &admin(),
+            CreateCustomAgentRequest {
+                code: "sdtm-reviewer".into(),
+                description: "Reviews a CRF form against the SDTM variables.".into(),
+                preamble: "You review CRF forms against SDTM variables.".into(),
+                tools: vec!["list_projects".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.code, "sdtm-reviewer");
+    assert_eq!(created.tools, vec!["list_projects".to_string()]);
+
+    // The read is open to every authenticated caller.
+    let read = service
+        .get_custom_agent(&general(), "sdtm-reviewer")
+        .await
+        .unwrap();
+    assert_eq!(
+        read.preamble,
+        "You review CRF forms against SDTM variables."
+    );
+
+    // The update carries the tool list when the caller supplies one.
+    let updated = service
+        .update_custom_agent(
+            &root(),
+            "sdtm-reviewer",
+            UpdateCustomAgentRequest {
+                description: None,
+                preamble: None,
+                tools: Some(Vec::new()),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(updated.tools.is_empty());
+    assert_eq!(
+        updated.description,
+        "Reviews a CRF form against the SDTM variables."
+    );
+}
+
+#[tokio::test]
+async fn the_custom_agent_port_maps_a_taken_code_to_its_own_failure() {
+    let harness = Harness::new();
+    let service = CustomAgentServiceImpl::new(harness.custom_agent_usecase);
+
+    let request = CreateCustomAgentRequest {
+        code: "sdtm-reviewer".into(),
+        description: "Reviews a CRF form against the SDTM variables.".into(),
+        preamble: "You review CRF forms against SDTM variables.".into(),
+        tools: Vec::new(),
+    };
+    service
+        .create_custom_agent(&admin(), request.clone())
+        .await
+        .unwrap();
+
+    let err = service
+        .create_custom_agent(&admin(), request)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::DuplicateCode(code) if code == "sdtm-reviewer"));
 }
 
 // ---- the actor ------------------------------------------------------------

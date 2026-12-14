@@ -1632,8 +1632,9 @@ mod tests {
 
     use crate::state::test_support::{
         MockAuth, MockCrfService, NullAgentConversationService, NullAgentCredentialService,
-        NullDomainModelService, NullMissionService, NullProjectService, NullSdtmProjectService,
-        NullStructureService, NullTerminologyService, NullUserService,
+        NullAgentCustomAgentService, NullDomainModelService, NullMissionService,
+        NullProjectService, NullSdtmProjectService, NullStructureService, NullTerminologyService,
+        NullUserService,
     };
 
     /// A CRF form as the port hands it back.
@@ -1675,6 +1676,8 @@ mod tests {
                 as Arc<dyn apis::agent::ConversationService>,
             agent_credentials: Arc::new(NullAgentCredentialService)
                 as Arc<dyn apis::agent::CredentialService>,
+            agent_custom_agents: Arc::new(NullAgentCustomAgentService)
+                as Arc<dyn apis::agent::CustomAgentService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

@@ -410,6 +410,28 @@ _Defined in_: `lib/crates/scaffolding/src/context.rs`
 The agent is the LLM the application talks to. It runs in the desktop app;
 the server holds its state and the rules about who may read and write what.
 
+**Custom agent**:
+A named, reusable configuration of the agent: a description of what it is
+for, a **Custom agent preamble**, and the names of the **Tool**s it may call.
+It is recorded so that a caller can initialise an agent from it. It is shared by
+the whole application — it belongs to no user — and writing one requires the
+admin or root role.
+_Avoid_: Agent, Agent profile, Agent template, Agent preset, Preset
+_Defined in_: `lib/crates/agent/src/domain/custom_agent.rs`
+
+**Custom agent code**:
+The code that names a custom agent. It is the custom agent's only identity:
+nothing else names it.
+_Avoid_: Code, Id, Identifier, Name
+_Defined in_: `lib/crates/agent/src/domain/custom_agent.rs`
+
+**Custom agent preamble**:
+The instructions a **Custom agent** carries — the prompt an agent is started
+from. Applied to a conversation, it is that conversation's instructions, and so
+part of its **Preamble**.
+_Avoid_: System prompt, System message, Instructions
+_Defined in_: `lib/crates/agent/src/domain/custom_agent.rs`
+
 **Conversation**:
 A named, owned tree of turns. One entry in a sidebar. It is named by the
 first thing said in it.
@@ -503,9 +525,10 @@ the provider*, which is not the same thing as the turn
 _Defined in_: `lib/crates/agent/src/domain/repository.rs`
 
 **Preamble**:
-The prompt as sent to the provider: the conversation's instructions, and —
-when a **Summary** stands in for a prefix of the branch — the summary riding
-with them. It is one system message, or two when a summary rides with it.
+The prompt as sent to the provider: the conversation's instructions, which a
+**Custom agent preamble** may supply, and — when a **Summary** stands in for a
+prefix of the branch — the summary riding with them. It is one system message,
+or two when a summary rides with it.
 _Avoid_: System message, System prompt
 _Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/`
 

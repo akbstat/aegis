@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use agent::{
     Conversation, ConversationRepository, ConversationServiceImpl, ConversationUsecase, Credential,
-    CredentialRepository, CredentialServiceImpl, CredentialUsecase, DomainError, Part, PartKind,
+    CredentialRepository, CredentialServiceImpl, CredentialUsecase, CustomAgent,
+    CustomAgentRepository, CustomAgentServiceImpl, CustomAgentUsecase, DomainError, Part, PartKind,
     Summary, Turn, TurnRole,
 };
-use apis::agent::{ConversationService, CredentialService};
+use apis::agent::{ConversationService, CredentialService, CustomAgentService};
 
 use uuid::Uuid;
 
@@ -49,6 +50,22 @@ fn _credential_service_new(
     CredentialServiceImpl::new(usecase)
 }
 
+fn _custom_agent_repo_new(pool: sqlx::PgPool) -> agent::CustomAgentRepo {
+    agent::CustomAgentRepo::new(pool)
+}
+
+fn _custom_agent_usecase_new(
+    custom_agents: agent::CustomAgentRepo,
+) -> CustomAgentUsecase<agent::CustomAgentRepo> {
+    CustomAgentUsecase::new(custom_agents)
+}
+
+fn _custom_agent_service_new(
+    usecase: CustomAgentUsecase<agent::CustomAgentRepo>,
+) -> CustomAgentServiceImpl<agent::CustomAgentRepo> {
+    CustomAgentServiceImpl::new(usecase)
+}
+
 // Send + Sync safety for the trait-object path
 fn _assert_send_sync<T: Send + Sync>() {}
 
@@ -56,6 +73,7 @@ fn _assert_send_sync<T: Send + Sync>() {}
 fn the_services_are_send_and_sync() {
     _assert_send_sync::<Box<dyn ConversationService>>();
     _assert_send_sync::<Box<dyn CredentialService>>();
+    _assert_send_sync::<Box<dyn CustomAgentService>>();
 }
 
 #[test]
@@ -72,6 +90,7 @@ fn the_aggregates_compile() {
     let _: Option<Part> = None;
     let _: Option<Summary> = None;
     let _: Option<Credential> = None;
+    let _: Option<CustomAgent> = None;
 }
 
 // the domain enums keep their variants
@@ -92,6 +111,7 @@ fn the_domain_enums_compile() {
 fn the_ports_are_object_safe() {
     fn _takes_conversation_repo(_repo: Box<dyn ConversationRepository>) {}
     fn _takes_credential_repo(_repo: Box<dyn CredentialRepository>) {}
+    fn _takes_custom_agent_repo(_repo: Box<dyn CustomAgentRepository>) {}
 }
 
 // the actor the port takes

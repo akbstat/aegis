@@ -1,9 +1,10 @@
 # agent
 
-Stores the conversation between a user and a model, and the LLM credentials the
-application calls a model with.
+Stores the conversation between a user and a model, the LLM credentials the
+application calls a model with, and the custom agents the application
+initialises an agent from.
 
-The crate is a business lib crate: domain → usecase → adapter, behind two
+The crate is a business lib crate: domain → usecase → adapter, behind three
 `apis::agent` ports.
 
 ## Layout
@@ -13,6 +14,7 @@ src/
 ├── domain/                       pure types, invariants and ports. No I/O.
 │   ├── conversation.rs           the conversation — the root of the turn tree
 │   ├── credential.rs             one LLM service the application can call
+│   ├── custom_agent.rs           a named, reusable configuration of the agent
 │   ├── error.rs                  DomainError
 │   ├── repository.rs             the outbound ports, and their input DTOs
 │   ├── summary.rs                the agent's account of the turns below a point
@@ -22,6 +24,7 @@ src/
 │   ├── commands.rs               what the usecases are asked to do
 │   ├── conversation_usecase.rs   the conversation rules
 │   ├── credential_usecase.rs     the credential rules, incl. the permission policy
+│   ├── custom_agent_usecase.rs   the custom agent rules, incl. the permission policy
 │   ├── error.rs                  UsecaseError
 │   ├── views.rs                  what the usecases hand back
 │   └── test_support.rs           the in-memory fakes (test-only)
@@ -50,6 +53,14 @@ A **summary** is the agent's account of the turns below a point on a branch,
 given to it in place of those turns. It is keyed by the turn it covers through,
 so it is valid for every branch that passes through that turn and for no other.
 
+A **custom agent** is a named, reusable configuration of the agent: a preamble
+— the instructions an agent is started from — and the names of the tools it may
+call. It is shared by the whole application, like the credentials: every
+authenticated caller may read one, and writing one requires the admin or root
+role. Its code is its only identity, and it is what every operation addresses
+it by. The tool names are names and nothing more — a tool's description and
+argument schema belong to the desktop, where the tool's body lives.
+
 The agent itself runs in the desktop app. This crate stores; it never calls a
 model.
 
@@ -66,21 +77,27 @@ another crate's migrations: the sqlx CLI checks the whole `_sqlx_migrations`
 table against the resolved set, and the rows belonging to a sibling crate are
 not in this directory.
 
-The migration file has been rewritten in place twice: once when the crate's
-tables took the `agent_` prefix, and once when the turns lost their
+The first migration file has been rewritten in place twice: once when the
+crate's tables took the `agent_` prefix, and once when the turns lost their
 per-turn model column. sqlx checksums every applied migration and refuses
 to run a file whose checksum has changed, so a database that applied an
-earlier version of this file fails with a version mismatch. Recreate such
-a database, or drop the agent's tables and the migration row by hand:
+earlier version of that file fails with a version mismatch. Recreate such
+a database, or drop the agent's tables and the migration rows by hand:
 
 ```bash
 psql "$AEGIS_DATABASE_URL" -c \
   'DROP TABLE IF EXISTS agent_summaries, agent_parts, agent_turns, agent_conversations, agent_credentials,
+                           agent_custom_agents,
                            summaries, parts, turns, conversations, credentials CASCADE;
    DROP FUNCTION IF EXISTS agent_credentials_set_updated_at(), agent_conversations_set_updated_at(),
+                          agent_custom_agents_set_updated_at(),
                           credentials_set_updated_at(), conversations_set_updated_at();
-   DELETE FROM _sqlx_migrations WHERE version = 20261201052142;'
+   DELETE FROM _sqlx_migrations WHERE version IN (20261201052142, 20261214063941);'
 ```
+
+Every migration row goes, not only the rewritten one: a surviving row tells
+sqlx that a migration was applied, so the table it would have created is
+never created again.
 
 `DROP TABLE ... CASCADE` takes the triggers with the tables, but the trigger
 functions are standalone objects and survive it — hence the explicit
@@ -92,15 +109,19 @@ server's `AEGIS_DATABASE_URL`.
 
 ```rust
 use agent::{ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
-            CredentialServiceImpl, CredentialUsecase};
+            CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
+            CustomAgentUsecase};
 
 let conversations = ConversationRepo::new(pool.clone());
-let credentials = CredentialRepo::new(pool);
+let credentials = CredentialRepo::new(pool.clone());
+let custom_agents = CustomAgentRepo::new(pool);
 let conversation_service = ConversationServiceImpl::new(ConversationUsecase::new(
     conversations,
     credentials.clone(),
 ));
 let credential_service = CredentialServiceImpl::new(CredentialUsecase::new(credentials));
+let custom_agent_service =
+    CustomAgentServiceImpl::new(CustomAgentUsecase::new(custom_agents));
 ```
 
 ## Adding a migration

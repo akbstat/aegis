@@ -23,8 +23,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use agent::domain::{NewConversation, NewUserTurn};
 use agent::{
-    ConversationRepo, ConversationRepository, CredentialRepo, CredentialRepository, DomainError,
-    NewCredential, PartKind, TurnRole,
+    ConversationRepo, ConversationRepository, CredentialRepo, CredentialRepository,
+    CustomAgentRepo, CustomAgentRepository, CustomAgentUpdate, DomainError, NewCredential,
+    NewCustomAgent, PartKind, TurnRole,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -89,6 +90,10 @@ where
         .execute(&pool)
         .await
         .expect("drop agent_credentials");
+    sqlx::query("DROP TABLE IF EXISTS agent_custom_agents CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop agent_custom_agents");
     sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations CASCADE")
         .execute(&pool)
         .await
@@ -479,6 +484,204 @@ async fn a_credential_name_is_unique() {
             .await
             .expect_err("the second credential must be refused");
         assert!(matches!(err, DomainError::DuplicateName(_)));
+    })
+    .await;
+}
+
+// ---- the custom agent registry -------------------------------------------
+
+#[tokio::test]
+#[ignore]
+async fn a_custom_agent_round_trips_with_its_tools() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let code = format!("sdtm-reviewer-{}", unique_suffix());
+
+        repo.create(NewCustomAgent {
+            code: code.clone(),
+            description: "Reviews a CRF form against the SDTM variables.".into(),
+            preamble: "You review CRF forms against SDTM variables.".into(),
+            tools: vec!["list_projects".into(), "list_missions_by_project".into()],
+            created_at: now(),
+        })
+        .await
+        .expect("create the custom agent");
+
+        let custom_agent = repo.find(&code).await.expect("read it back");
+
+        assert_eq!(custom_agent.code, code);
+        assert_eq!(
+            custom_agent.description,
+            "Reviews a CRF form against the SDTM variables."
+        );
+        assert_eq!(
+            custom_agent.preamble,
+            "You review CRF forms against SDTM variables."
+        );
+        assert_eq!(
+            custom_agent.tools,
+            vec![
+                "list_projects".to_string(),
+                "list_missions_by_project".to_string()
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_custom_agent_may_name_no_tools() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let code = format!("plain-{}", unique_suffix());
+
+        repo.create(NewCustomAgent {
+            code: code.clone(),
+            description: "A prompt with no capabilities.".into(),
+            preamble: "You answer questions.".into(),
+            tools: Vec::new(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the custom agent");
+
+        let custom_agent = repo.find(&code).await.expect("read it back");
+
+        assert!(custom_agent.tools.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_custom_agent_update_persists_and_is_visible_on_a_refetch() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let code = format!("sdtm-reviewer-{}", unique_suffix());
+
+        repo.create(NewCustomAgent {
+            code: code.clone(),
+            description: "Reviews a CRF form.".into(),
+            preamble: "You review CRF forms.".into(),
+            tools: vec!["list_projects".into()],
+            created_at: now(),
+        })
+        .await
+        .expect("create the custom agent");
+
+        repo.update(CustomAgentUpdate {
+            code: code.clone(),
+            description: Some("Reviews a CRF form against SDTM.".into()),
+            preamble: None,
+            tools: Some(Vec::new()),
+        })
+        .await
+        .expect("update the custom agent");
+
+        let custom_agent = repo.find(&code).await.expect("read it back");
+
+        assert_eq!(custom_agent.description, "Reviews a CRF form against SDTM.");
+        // The preamble was not supplied, so it was left alone.
+        assert_eq!(custom_agent.preamble, "You review CRF forms.");
+        // The tool list was supplied empty, so it was cleared.
+        assert!(custom_agent.tools.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn deleting_a_custom_agent_removes_it_and_a_second_delete_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let code = format!("sdtm-reviewer-{}", unique_suffix());
+
+        repo.create(NewCustomAgent {
+            code: code.clone(),
+            description: "Reviews a CRF form.".into(),
+            preamble: "You review CRF forms.".into(),
+            tools: Vec::new(),
+            created_at: now(),
+        })
+        .await
+        .expect("create the custom agent");
+
+        repo.delete(&code).await.expect("delete the custom agent");
+
+        let err = repo
+            .delete(&code)
+            .await
+            .expect_err("deleting it again is not found");
+        assert!(matches!(err, DomainError::CustomAgentNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_duplicate_custom_agent_code_is_refused() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let code = format!("sdtm-reviewer-{}", unique_suffix());
+
+        let input = NewCustomAgent {
+            code: code.clone(),
+            description: "Reviews a CRF form.".into(),
+            preamble: "You review CRF forms.".into(),
+            tools: Vec::new(),
+            created_at: now(),
+        };
+        repo.create(input.clone()).await.expect("create it");
+
+        let err = repo.create(input).await.expect_err("the code is taken");
+        // The failure carries the code that clashed, not a constraint
+        // name.
+        assert!(matches!(err, DomainError::DuplicateCode(clashed) if clashed == code));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn an_unknown_custom_agent_code_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+
+        let err = repo
+            .find(&format!("nope-{}", unique_suffix()))
+            .await
+            .expect_err("there is no such custom agent");
+        assert!(matches!(err, DomainError::CustomAgentNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_custom_agents_are_listed_in_code_order() {
+    with_pool(|pool| async move {
+        let repo = CustomAgentRepo::new(pool.clone());
+        let suffix = unique_suffix();
+
+        for code in ["sdtm-reviewer", "crf-reviewer", "mission-planner"] {
+            repo.create(NewCustomAgent {
+                code: format!("{code}-{suffix}"),
+                description: "A custom agent.".into(),
+                preamble: "You do the work.".into(),
+                tools: Vec::new(),
+                created_at: now(),
+            })
+            .await
+            .expect("create the custom agent");
+        }
+
+        let custom_agents = repo.list().await.expect("list the custom agents");
+
+        let codes: Vec<&str> = custom_agents.iter().map(|c| c.code.as_str()).collect();
+        let mut sorted = codes.clone();
+        sorted.sort();
+        assert_eq!(codes, sorted);
     })
     .await;
 }

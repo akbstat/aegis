@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Conversation, Credential, DomainError, PartKind, Summary, Turn};
+use super::{Conversation, Credential, CustomAgent, DomainError, PartKind, Summary, Turn};
 
 /// A conversation to create, together with its system turn.
 #[derive(Debug, Clone)]
@@ -106,6 +106,37 @@ pub struct CredentialUpdate {
     pub api_key: Option<String>,
     pub model_id: Option<String>,
     pub context_window: Option<Option<i32>>,
+}
+
+/// A custom agent to create.
+///
+/// The code is the custom agent's only identity, so it is part of the
+/// write and not minted here.
+#[derive(Debug, Clone)]
+pub struct NewCustomAgent {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call. An empty
+    /// list is a custom agent that names no tools.
+    pub tools: Vec<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// The fields of a custom agent that may change.
+///
+/// Every field is optional so only the fields that actually changed
+/// need to be supplied. `tools` is a collection, so `None` leaves the
+/// tools alone and `Some(vec![])` names no tools.
+///
+/// The code is the custom agent's identity and does not change; it is
+/// here only to say which custom agent is being changed.
+#[derive(Debug, Clone, Default)]
+pub struct CustomAgentUpdate {
+    pub code: String,
+    pub description: Option<String>,
+    pub preamble: Option<String>,
+    pub tools: Option<Vec<String>>,
 }
 
 /// Outbound port for the conversation tree.
@@ -224,4 +255,30 @@ pub trait CredentialRepository: Send + Sync {
 
     /// Stop using a credential.
     async fn deactivate(&self, credential_id: Uuid) -> Result<Credential, DomainError>;
+}
+
+/// Outbound port for the application's custom agents.
+///
+/// The custom agents are shared by the whole application: they belong
+/// to no user, and every operation here is unscoped by one.
+///
+/// A custom agent is named by its code, and the code is its only
+/// identity — so it, and not an id, is what these operations address
+/// it by.
+#[async_trait]
+pub trait CustomAgentRepository: Send + Sync {
+    /// Add a custom agent. Its code must not already be taken.
+    async fn create(&self, input: NewCustomAgent) -> Result<CustomAgent, DomainError>;
+
+    /// One custom agent by its code.
+    async fn find(&self, code: &str) -> Result<CustomAgent, DomainError>;
+
+    /// Every custom agent the application holds, ordered by code.
+    async fn list(&self) -> Result<Vec<CustomAgent>, DomainError>;
+
+    /// Edit a custom agent.
+    async fn update(&self, input: CustomAgentUpdate) -> Result<CustomAgent, DomainError>;
+
+    /// Remove a custom agent.
+    async fn delete(&self, code: &str) -> Result<(), DomainError>;
 }

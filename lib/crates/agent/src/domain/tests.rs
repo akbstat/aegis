@@ -9,7 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    Conversation, Credential, DomainError, Part, PartKind, Summary, Turn, TurnRole, tree,
+    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, Summary, Turn, TurnRole,
+    tree,
 };
 
 fn now() -> DateTime<Utc> {
@@ -157,6 +158,65 @@ fn a_conversation_rejects_a_blank_owner_or_title() {
 
     let err = Conversation::new(id(1), "u1".into(), " ".into(), None, now(), now()).unwrap_err();
     assert!(matches!(err, DomainError::EmptyName));
+}
+
+// ---- custom agent ----
+
+#[test]
+fn a_custom_agent_rejects_a_blank_code_description_or_preamble() {
+    let err = CustomAgent::new(
+        " ".into(),
+        "Description".into(),
+        "Preamble".into(),
+        Vec::new(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyCode));
+
+    let err = CustomAgent::new(
+        "code".into(),
+        " ".into(),
+        "Preamble".into(),
+        Vec::new(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyDescription));
+
+    let err = CustomAgent::new(
+        "code".into(),
+        "Description".into(),
+        " ".into(),
+        Vec::new(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyPreamble));
+}
+
+#[test]
+fn a_custom_agent_may_name_no_tools() {
+    let custom_agent = CustomAgent::new(
+        "code".into(),
+        "Description".into(),
+        "Preamble".into(),
+        Vec::new(),
+        now(),
+        now(),
+    )
+    .unwrap();
+    assert!(custom_agent.tools.is_empty());
+}
+
+#[test]
+fn the_persistence_side_constructor_accepts_a_blank_field() {
+    let custom_agent =
+        CustomAgent::for_repository(" ".into(), " ".into(), " ".into(), Vec::new(), now(), now());
+    assert_eq!(custom_agent.code, " ");
 }
 
 // ---- credential ----

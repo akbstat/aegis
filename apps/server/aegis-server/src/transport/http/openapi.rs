@@ -218,6 +218,8 @@ use crate::transport::http::error::ErrorBody;
         dto::ConversationListResponse,
         dto::CredentialViewResponse,
         dto::CredentialListResponse,
+        dto::CustomAgentViewResponse,
+        dto::CustomAgentListResponse,
         dto::CreateConversationRequest,
         dto::SendMessageRequest,
         dto::PartDataRequest,
@@ -228,6 +230,8 @@ use crate::transport::http::error::ErrorBody;
         dto::CreateSummaryRequest,
         dto::CreateCredentialRequest,
         dto::UpdateCredentialRequest,
+        dto::CreateCustomAgentRequest,
+        dto::UpdateCustomAgentRequest,
         ErrorBody,
     )),
     tags(
