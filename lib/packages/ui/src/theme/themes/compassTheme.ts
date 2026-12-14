@@ -126,6 +126,24 @@ export const compassTheme = createTheme({
         },
       ],
     },
+    MuiTableCell: {
+      styleOverrides: {
+        root: {
+          borderBottom: `1px solid rgba(53, 230, 255, 0.22)`,
+          fontSize: '0.78rem',
+          letterSpacing: '0.04em',
+        },
+        head: {
+          fontWeight: 700,
+          fontSize: '0.7rem',
+          letterSpacing: '0.16em',
+          textTransform: 'uppercase',
+          color: '#8CF6FF',
+          backgroundColor: 'rgba(53, 230, 255, 0.06)',
+          textShadow: '0 0 8px rgba(53, 230, 255, 0.65)',
+        },
+      },
+    },
     MuiLinearProgress: {
       styleOverrides: {
         root: {
