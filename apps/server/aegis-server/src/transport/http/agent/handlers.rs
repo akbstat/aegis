@@ -587,6 +587,167 @@ pub async fn deactivate_credential(
     Ok(Json(view.into()))
 }
 
+// ---- custom agents --------------------------------------------------------
+
+/// `GET /api/agent/custom-agents` — every custom agent the
+/// application holds.
+///
+/// Any authenticated caller may read one: a configuration nobody can
+/// read is a configuration nobody can use.
+#[utoipa::path(
+    get, path = "/custom-agents", tag = "agent",
+    operation_id = "agent_list_custom_agents",
+    responses(
+        (status = 200, description = "Custom agents list", body = dto::CustomAgentListResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn list_custom_agents(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+) -> Result<Json<dto::CustomAgentListResponse>, ApiError> {
+    let list = state
+        .agent_custom_agents
+        .list_custom_agents(&to_actor(&claims))
+        .await?;
+    Ok(Json(list.into()))
+}
+
+/// `GET /api/agent/custom-agents/{code}` — one custom agent.
+#[utoipa::path(
+    get, path = "/custom-agents/{code}", tag = "agent",
+    operation_id = "agent_get_custom_agent",
+    params(("code" = String, Path, description = "Custom agent code")),
+    responses(
+        (status = 200, description = "Custom agent found", body = dto::CustomAgentViewResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Custom agent not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_custom_agent(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+) -> Result<Json<dto::CustomAgentViewResponse>, ApiError> {
+    let view = state
+        .agent_custom_agents
+        .get_custom_agent(&to_actor(&claims), &code)
+        .await?;
+    Ok(Json(view.into()))
+}
+
+/// `POST /api/agent/custom-agents` — add a custom agent.
+///
+/// Admin or root only. The role is decided by the crate, not by this
+/// handler: the handler passes the actor through and the usecase
+/// refuses.
+#[utoipa::path(
+    post, path = "/custom-agents", tag = "agent",
+    operation_id = "agent_create_custom_agent",
+    request_body = dto::CreateCustomAgentRequest,
+    responses(
+        (status = 201, description = "Custom agent created", body = dto::CustomAgentViewResponse),
+        (status = 400, description = "Validation failed", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 409, description = "Custom agent code already exists", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn create_custom_agent(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Json(req): Json<dto::CreateCustomAgentRequest>,
+) -> Result<(StatusCode, Json<dto::CustomAgentViewResponse>), ApiError> {
+    let view = state
+        .agent_custom_agents
+        .create_custom_agent(
+            &to_actor(&claims),
+            apis::agent::CreateCustomAgentRequest {
+                code: req.code,
+                description: req.description,
+                preamble: req.preamble,
+                tools: req.tools,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(view.into())))
+}
+
+/// `PATCH /api/agent/custom-agents/{code}` — edit a custom agent.
+///
+/// Admin or root only, as the create is: the role is decided by the
+/// crate.
+#[utoipa::path(
+    patch, path = "/custom-agents/{code}", tag = "agent",
+    operation_id = "agent_update_custom_agent",
+    params(("code" = String, Path, description = "Custom agent code")),
+    request_body = dto::UpdateCustomAgentRequest,
+    responses(
+        (status = 200, description = "Custom agent updated", body = dto::CustomAgentViewResponse),
+        (status = 400, description = "Validation failed", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Custom agent not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn update_custom_agent(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+    Json(req): Json<dto::UpdateCustomAgentRequest>,
+) -> Result<Json<dto::CustomAgentViewResponse>, ApiError> {
+    let view = state
+        .agent_custom_agents
+        .update_custom_agent(
+            &to_actor(&claims),
+            &code,
+            apis::agent::UpdateCustomAgentRequest {
+                description: req.description,
+                preamble: req.preamble,
+                tools: req.tools,
+            },
+        )
+        .await?;
+    Ok(Json(view.into()))
+}
+
+/// `DELETE /api/agent/custom-agents/{code}` — remove a custom agent.
+///
+/// Admin or root only, as the create is: the role is decided by the
+/// crate.
+#[utoipa::path(
+    delete, path = "/custom-agents/{code}", tag = "agent",
+    operation_id = "agent_delete_custom_agent",
+    params(("code" = String, Path, description = "Custom agent code")),
+    responses(
+        (status = 204, description = "Custom agent removed"),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "Admin or root required", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Custom agent not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn delete_custom_agent(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(code): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .agent_custom_agents
+        .delete_custom_agent(&to_actor(&claims), &code)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     //! Handler tests for the agent namespace.
@@ -919,11 +1080,92 @@ mod tests {
         }
     }
 
+    /// The in-memory custom agent service.
+    #[derive(Clone, Default)]
+    pub struct MockCustomAgentService {
+        last_actor: Arc<Mutex<Option<apis::agent::Actor>>>,
+    }
+
+    fn a_custom_agent() -> apis::agent::CustomAgentView {
+        apis::agent::CustomAgentView {
+            code: "sdtm-reviewer".into(),
+            description: "Reviews a CRF form against the SDTM variables.".into(),
+            preamble: "You review CRF forms against SDTM variables.".into(),
+            tools: vec!["list_projects".into()],
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }
+    }
+
+    #[async_trait]
+    impl apis::agent::CustomAgentService for MockCustomAgentService {
+        async fn list_custom_agents(
+            &self,
+            actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::CustomAgentList, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            // Any authenticated caller may read a custom agent.
+            Ok(apis::agent::CustomAgentList {
+                custom_agents: vec![a_custom_agent()],
+            })
+        }
+
+        async fn get_custom_agent(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            if code != "sdtm-reviewer" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(a_custom_agent())
+        }
+
+        async fn create_custom_agent(
+            &self,
+            actor: &apis::agent::Actor,
+            _req: apis::agent::CreateCustomAgentRequest,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            Ok(a_custom_agent())
+        }
+
+        async fn update_custom_agent(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+            _req: apis::agent::UpdateCustomAgentRequest,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            if code != "sdtm-reviewer" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(a_custom_agent())
+        }
+
+        async fn delete_custom_agent(
+            &self,
+            actor: &apis::agent::Actor,
+            code: &str,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.clone());
+            require_admin_or_root(actor)?;
+            if code != "sdtm-reviewer" {
+                return Err(apis::agent::AgentApiError::NotFound);
+            }
+            Ok(())
+        }
+    }
+
     // ---- state + router ------------------------------------------------
 
     fn test_state(
         conversations: MockConversationService,
         credentials: MockCredentialService,
+        custom_agents: MockCustomAgentService,
         role: apis::user::Role,
     ) -> AppState {
         AppState {
@@ -944,6 +1186,8 @@ mod tests {
             agent_conversations: Arc::new(conversations)
                 as Arc<dyn apis::agent::ConversationService>,
             agent_credentials: Arc::new(credentials) as Arc<dyn apis::agent::CredentialService>,
+            agent_custom_agents: Arc::new(custom_agents)
+                as Arc<dyn apis::agent::CustomAgentService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -982,6 +1226,60 @@ mod tests {
             .unwrap()
     }
 
+    fn patch(uri: &str, body: serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method("PATCH")
+            .uri(uri)
+            .header("Authorization", "Bearer token")
+            .header("Content-Type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    fn delete(uri: &str) -> Request<Body> {
+        Request::builder()
+            .method("DELETE")
+            .uri(uri)
+            .header("Authorization", "Bearer token")
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    fn post_without_token(uri: &str, body: serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("Content-Type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    fn patch_without_token(uri: &str, body: serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method("PATCH")
+            .uri(uri)
+            .header("Content-Type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    fn delete_without_token(uri: &str) -> Request<Body> {
+        Request::builder()
+            .method("DELETE")
+            .uri(uri)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    /// The `code` of an error response.
+    async fn error_code(response: axum::response::Response) -> String {
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        json["code"].as_str().unwrap_or_default().to_string()
+    }
+
     // ---- tests ---------------------------------------------------------
 
     #[tokio::test]
@@ -989,6 +1287,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1006,6 +1305,7 @@ mod tests {
         let app = app(test_state(
             conversations.clone(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1022,6 +1322,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1041,6 +1342,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1054,6 +1356,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1070,6 +1373,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::Admin,
         ));
 
@@ -1087,6 +1391,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1105,6 +1410,7 @@ mod tests {
         let app = app(test_state(
             MockConversationService::default(),
             MockCredentialService::default(),
+            MockCustomAgentService::default(),
             apis::user::Role::General,
         ));
 
@@ -1120,5 +1426,322 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), AxStatus::CREATED);
+    }
+
+    #[tokio::test]
+    async fn the_custom_agent_routes_require_a_token() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(get_without_token("/api/agent/custom-agents"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_may_list_the_custom_agents() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app.oneshot(get("/api/agent/custom-agents")).await.unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_may_read_a_custom_agent() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/custom-agents/sdtm-reviewer"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+    }
+
+    #[tokio::test]
+    async fn an_admin_may_create_a_custom_agent() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(post(
+                "/api/agent/custom-agents",
+                serde_json::json!({
+                    "code": "sdtm-reviewer",
+                    "description": "Reviews a CRF form against the SDTM variables.",
+                    "preamble": "You review CRF forms against SDTM variables.",
+                    "tools": ["list_projects"],
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::CREATED);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_is_refused_the_custom_agent_create() {
+        let custom_agents = MockCustomAgentService::default();
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            custom_agents.clone(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(post(
+                "/api/agent/custom-agents",
+                serde_json::json!({
+                    "code": "sdtm-reviewer",
+                    "description": "Reviews a CRF form against the SDTM variables.",
+                    "preamble": "You review CRF forms against SDTM variables.",
+                    "tools": [],
+                }),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::FORBIDDEN);
+        assert_eq!(error_code(response).await, "forbidden");
+        // The refusal came from the service, not the transport: the
+        // service saw the caller's role and refused it.
+        let actor = custom_agents.last_actor.lock().unwrap().clone().unwrap();
+        assert_eq!(actor.role, apis::user::Role::General);
+    }
+
+    #[tokio::test]
+    async fn an_admin_may_update_a_custom_agent() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(patch(
+                "/api/agent/custom-agents/sdtm-reviewer",
+                serde_json::json!({"description": "Something else."}),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_is_refused_the_custom_agent_update() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(patch(
+                "/api/agent/custom-agents/sdtm-reviewer",
+                serde_json::json!({"description": "Something else."}),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn an_admin_may_remove_a_custom_agent() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let response = app
+            .oneshot(delete("/api/agent/custom-agents/sdtm-reviewer"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn a_general_user_is_refused_the_custom_agent_delete() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(delete("/api/agent/custom-agents/sdtm-reviewer"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_custom_agent_code_is_not_found() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/custom-agents/nope"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::NOT_FOUND);
+        assert_eq!(error_code(response).await, "not_found");
+    }
+
+    #[tokio::test]
+    async fn the_custom_agent_routes_require_a_token_on_every_route() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        let body = serde_json::json!({
+            "code": "sdtm-reviewer",
+            "description": "Reviews a CRF form against the SDTM variables.",
+            "preamble": "You review CRF forms against SDTM variables.",
+            "tools": [],
+        });
+
+        for response in [
+            app.clone()
+                .oneshot(get_without_token("/api/agent/custom-agents"))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(get_without_token("/api/agent/custom-agents/sdtm-reviewer"))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(post_without_token("/api/agent/custom-agents", body.clone()))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(patch_without_token(
+                    "/api/agent/custom-agents/sdtm-reviewer",
+                    body.clone(),
+                ))
+                .await
+                .unwrap(),
+            app.oneshot(delete_without_token(
+                "/api/agent/custom-agents/sdtm-reviewer",
+            ))
+            .await
+            .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_custom_agent_list_carries_the_custom_agents() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app.oneshot(get("/api/agent/custom-agents")).await.unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let custom_agents = &json["customAgents"];
+        assert_eq!(custom_agents.as_array().unwrap().len(), 1);
+        assert_eq!(custom_agents[0]["code"], "sdtm-reviewer");
+        assert_eq!(custom_agents[0]["tools"][0], "list_projects");
+    }
+
+    #[tokio::test]
+    async fn the_custom_agent_read_carries_the_custom_agent() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::General,
+        ));
+
+        let response = app
+            .oneshot(get("/api/agent/custom-agents/sdtm-reviewer"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "sdtm-reviewer");
+        assert_eq!(
+            json["preamble"],
+            "You review CRF forms against SDTM variables."
+        );
+        assert_eq!(json["tools"][0], "list_projects");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_custom_agent_code_is_not_found_on_every_write_too() {
+        let app = app(test_state(
+            MockConversationService::default(),
+            MockCredentialService::default(),
+            MockCustomAgentService::default(),
+            apis::user::Role::Admin,
+        ));
+
+        for response in [
+            app.clone()
+                .oneshot(patch(
+                    "/api/agent/custom-agents/nope",
+                    serde_json::json!({"description": "Something else."}),
+                ))
+                .await
+                .unwrap(),
+            app.clone()
+                .oneshot(delete("/api/agent/custom-agents/nope"))
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(response.status(), AxStatus::NOT_FOUND);
+        }
     }
 }

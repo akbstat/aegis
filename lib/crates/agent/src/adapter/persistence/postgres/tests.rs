@@ -12,24 +12,39 @@ use uuid::Uuid;
 use chrono::{DateTime, TimeZone, Utc};
 
 use crate::domain::{
-    Conversation, Credential, DomainError, Part, PartKind, Summary, Turn, TurnRole,
+    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, Summary, Turn, TurnRole,
 };
 
-use super::row::{ConversationRow, CredentialRow, PartRow, SummaryRow, TurnRow};
+use super::row::{ConversationRow, CredentialRow, CustomAgentRow, PartRow, SummaryRow, TurnRow};
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
 }
 
-/// The migration file, read from the crate root.
+/// The crate's migrations, read from the crate root and joined.
+///
+/// The crate owns more than one migration file, and the sqlx CLI names
+/// them — so the whole directory is read, rather than one file by
+/// name.
 fn migration_sql() -> String {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/");
     let dir = fs::read_dir(path).expect("the migrations directory should exist");
-    let file = dir
+    let mut files: Vec<_> = dir
         .filter_map(Result::ok)
-        .find(|entry| entry.path().extension().is_some_and(|ext| ext == "sql"))
-        .expect("the crate should own exactly one migration file");
-    fs::read_to_string(file.path()).expect("the migration file should be readable")
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "sql"))
+        .collect();
+    files.sort_by_key(|entry| entry.file_name());
+    assert!(
+        !files.is_empty(),
+        "the crate should own at least one migration file"
+    );
+    files
+        .iter()
+        .map(|entry| {
+            fs::read_to_string(entry.path()).expect("the migration file should be readable")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // ---- schema ---------------------------------------------------------------
@@ -46,7 +61,7 @@ fn table_block(sql: &str, table: &str) -> String {
 }
 
 #[test]
-fn the_schema_declares_the_five_agent_tables() {
+fn the_schema_declares_the_six_agent_tables() {
     let sql = migration_sql();
     for table in [
         "agent_credentials",
@@ -54,6 +69,7 @@ fn the_schema_declares_the_five_agent_tables() {
         "agent_turns",
         "agent_parts",
         "agent_summaries",
+        "agent_custom_agents",
     ] {
         assert!(
             sql.contains(&format!("CREATE TABLE {table} (")),
@@ -159,6 +175,43 @@ fn the_schema_refreshes_updated_at_with_a_trigger() {
     assert!(sql.contains("CREATE TRIGGER agent_credentials_set_updated_at"));
     assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_conversations_set_updated_at()"));
     assert!(sql.contains("CREATE TRIGGER agent_conversations_set_updated_at"));
+}
+
+#[test]
+fn the_schema_keys_a_custom_agent_by_its_code() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_custom_agents");
+    assert!(
+        block.contains("code        TEXT PRIMARY KEY"),
+        "the code is the custom agent's only identity: {block}"
+    );
+    assert!(
+        block.contains("description TEXT NOT NULL"),
+        "a custom agent says what it is: {block}"
+    );
+    assert!(
+        block.contains("preamble    TEXT NOT NULL"),
+        "a custom agent says how it should behave: {block}"
+    );
+    assert!(
+        block.contains("tools       TEXT[] NOT NULL DEFAULT '{}'"),
+        "the tool names are a list, and an empty one is meaningful: {block}"
+    );
+    assert!(
+        block.contains("created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
+        "a custom agent is stamped when it is written: {block}"
+    );
+    assert!(
+        block.contains("updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
+        "a custom agent is stamped when it changes: {block}"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_a_custom_agents_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+    assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_custom_agents_set_updated_at()"));
+    assert!(sql.contains("CREATE TRIGGER agent_custom_agents_set_updated_at"));
 }
 
 // ---- row conversions ------------------------------------------------------
@@ -296,4 +349,29 @@ fn the_domain_error_carries_the_not_found_and_forbidden_cases_apart() {
         DomainError::CannotForkFirstMessage.to_string().as_str(),
         "the first message of a conversation cannot be forked"
     ));
+}
+
+#[test]
+fn a_custom_agent_row_becomes_a_custom_agent() {
+    let row = CustomAgentRow {
+        code: "sdtm-reviewer".into(),
+        description: "Reviews a CRF form against the SDTM variables.".into(),
+        preamble: "You review CRF forms against SDTM variables.".into(),
+        tools: vec!["list_projects".into()],
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let custom_agent = CustomAgent::try_from(row).unwrap();
+
+    assert_eq!(custom_agent.code, "sdtm-reviewer");
+    assert_eq!(
+        custom_agent.description,
+        "Reviews a CRF form against the SDTM variables."
+    );
+    assert_eq!(
+        custom_agent.preamble,
+        "You review CRF forms against SDTM variables."
+    );
+    assert_eq!(custom_agent.tools, vec!["list_projects".to_string()]);
 }

@@ -14,10 +14,11 @@ use uuid::Uuid;
 
 use crate::domain::{
     Conversation, ConversationRepository, Credential, CredentialRepository, CredentialUpdate,
-    DomainError, NewAgentTurn, NewConversation, NewCredential, NewForkedTurn, NewSummary,
-    NewUserTurn, Part, PartKind, Summary, Turn, TurnRole, branch_text,
+    CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError, NewAgentTurn,
+    NewConversation, NewCredential, NewCustomAgent, NewForkedTurn, NewSummary, NewUserTurn, Part,
+    PartKind, Summary, Turn, TurnRole, branch_text,
 };
-use crate::usecase::{ConversationUsecase, CredentialUsecase};
+use crate::usecase::{ConversationUsecase, CredentialUsecase, CustomAgentUsecase};
 
 // ---- fixtures -------------------------------------------------------------
 
@@ -54,6 +55,7 @@ pub(crate) struct Store {
     pub(crate) turns: Vec<Turn>,
     pub(crate) summaries: Vec<Summary>,
     pub(crate) credentials: Vec<Credential>,
+    pub(crate) custom_agents: Vec<CustomAgent>,
 }
 
 /// The in-memory conversation store.
@@ -525,12 +527,84 @@ impl CredentialRepository for FakeCredentials {
     }
 }
 
+/// The in-memory custom agent store.
+#[derive(Clone, Default)]
+pub(crate) struct FakeCustomAgents {
+    pub(crate) store: Arc<Mutex<Store>>,
+}
+
+#[async_trait]
+impl CustomAgentRepository for FakeCustomAgents {
+    async fn create(&self, input: NewCustomAgent) -> Result<CustomAgent, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        if store.custom_agents.iter().any(|c| c.code == input.code) {
+            return Err(DomainError::DuplicateCode(input.code));
+        }
+        let custom_agent = CustomAgent::for_repository(
+            input.code,
+            input.description,
+            input.preamble,
+            input.tools,
+            input.created_at,
+            input.created_at,
+        );
+        store.custom_agents.push(custom_agent.clone());
+        Ok(custom_agent)
+    }
+
+    async fn find(&self, code: &str) -> Result<CustomAgent, DomainError> {
+        let store = self.store.lock().unwrap();
+        store
+            .custom_agents
+            .iter()
+            .find(|c| c.code == code)
+            .cloned()
+            .ok_or(DomainError::CustomAgentNotFound)
+    }
+
+    async fn list(&self) -> Result<Vec<CustomAgent>, DomainError> {
+        let store = self.store.lock().unwrap();
+        Ok(store.custom_agents.clone())
+    }
+
+    async fn update(&self, input: CustomAgentUpdate) -> Result<CustomAgent, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let custom_agent = store
+            .custom_agents
+            .iter_mut()
+            .find(|c| c.code == input.code)
+            .ok_or(DomainError::CustomAgentNotFound)?;
+        if let Some(description) = input.description {
+            custom_agent.description = description;
+        }
+        if let Some(preamble) = input.preamble {
+            custom_agent.preamble = preamble;
+        }
+        if let Some(tools) = input.tools {
+            custom_agent.tools = tools;
+        }
+        custom_agent.updated_at = Utc::now();
+        Ok(custom_agent.clone())
+    }
+
+    async fn delete(&self, code: &str) -> Result<(), DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let before = store.custom_agents.len();
+        store.custom_agents.retain(|c| c.code != code);
+        if store.custom_agents.len() == before {
+            return Err(DomainError::CustomAgentNotFound);
+        }
+        Ok(())
+    }
+}
+
 /// A usecase pair over the in-memory fakes.
 pub(crate) struct Harness {
     pub(crate) conversations: FakeConversations,
     pub(crate) credentials: FakeCredentials,
     pub(crate) conversation_usecase: ConversationUsecase<FakeConversations, FakeCredentials>,
     pub(crate) credential_usecase: CredentialUsecase<FakeCredentials>,
+    pub(crate) custom_agent_usecase: CustomAgentUsecase<FakeCustomAgents>,
 }
 
 impl Harness {
@@ -539,13 +613,17 @@ impl Harness {
         let conversations = FakeConversations {
             store: store.clone(),
         };
-        let credentials = FakeCredentials { store };
+        let credentials = FakeCredentials {
+            store: store.clone(),
+        };
+        let custom_agents = FakeCustomAgents { store };
         Self {
             conversation_usecase: ConversationUsecase::new(
                 conversations.clone(),
                 credentials.clone(),
             ),
             credential_usecase: CredentialUsecase::new(credentials.clone()),
+            custom_agent_usecase: CustomAgentUsecase::new(custom_agents),
             conversations,
             credentials,
         }

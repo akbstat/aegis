@@ -2,4 +2,4 @@
 
 mod internal;
 
-pub use internal::{ConversationServiceImpl, CredentialServiceImpl};
+pub use internal::{ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl};

@@ -882,6 +882,8 @@ mod tests {
                 as Arc<dyn apis::agent::ConversationService>,
             agent_credentials: Arc::new(crate::state::test_support::NullAgentCredentialService)
                 as Arc<dyn apis::agent::CredentialService>,
+            agent_custom_agents: Arc::new(crate::state::test_support::NullAgentCustomAgentService)
+                as Arc<dyn apis::agent::CustomAgentService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

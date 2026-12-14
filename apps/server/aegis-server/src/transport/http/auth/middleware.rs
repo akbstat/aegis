@@ -304,6 +304,10 @@ mod tests {
             agent_credentials: std::sync::Arc::new(
                 crate::state::test_support::NullAgentCredentialService,
             ) as Arc<dyn apis::agent::CredentialService>,
+            agent_custom_agents: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCustomAgentService,
+            )
+                as std::sync::Arc<dyn apis::agent::CustomAgentService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

@@ -23,6 +23,9 @@ pub struct AppState {
     /// The application's LLM credentials. Shared by everyone; writing
     /// one requires the admin or root role.
     pub agent_credentials: Arc<dyn apis::agent::CredentialService>,
+    /// The application's custom agents. Shared by everyone; writing one
+    /// requires the admin or root role.
+    pub agent_custom_agents: Arc<dyn apis::agent::CustomAgentService>,
     pub log_ingestor: Arc<logging_utils::LogIngestor>,
 }
 
@@ -1672,6 +1675,51 @@ pub(crate) mod test_support {
             _actor: &apis::agent::Actor,
             _credential_id: uuid::Uuid,
         ) -> Result<apis::agent::CredentialView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+    }
+
+    /// A `CustomAgentService` for tests that need an `AppState` but
+    /// never touch the custom agent endpoints. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentCustomAgentService;
+
+    #[async_trait]
+    impl apis::agent::CustomAgentService for NullAgentCustomAgentService {
+        async fn list_custom_agents(
+            &self,
+            _actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::CustomAgentList, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_custom_agent(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_custom_agent(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateCustomAgentRequest,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn update_custom_agent(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+            _req: apis::agent::UpdateCustomAgentRequest,
+        ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_custom_agent(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+        ) -> Result<(), apis::agent::AgentApiError> {
             unimplemented!()
         }
     }

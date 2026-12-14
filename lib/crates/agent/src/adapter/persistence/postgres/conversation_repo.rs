@@ -16,9 +16,6 @@ use crate::domain::{
 
 use super::row::{BranchTextRow, ConversationRow, PartRow, SummaryRow, TurnRow};
 
-/// PostgreSQL SQLSTATE for unique-violation.
-const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
-
 /// The constraint that keeps one summary per cut point.
 const SUMMARIES_CUT_CONSTRAINT: &str = "agent_summaries_conversation_cut_unique";
 
@@ -507,21 +504,15 @@ async fn set_leaf(
 }
 
 /// Map any `sqlx::Error` from a repository query into a `DomainError`.
+///
+/// A uniqueness violation on the summaries' cut constraint is a
+/// duplicate summary; any other is a duplicate name.
 fn map_db_error(err: sqlx::Error) -> DomainError {
-    match err {
-        sqlx::Error::RowNotFound => DomainError::NotFound,
-        sqlx::Error::Database(db_err) => {
-            if db_err.code().as_deref() == Some(SQLSTATE_UNIQUE_VIOLATION) {
-                let constraint = db_err.constraint().unwrap_or("constraint");
-                if constraint == SUMMARIES_CUT_CONSTRAINT {
-                    DomainError::DuplicateSummary
-                } else {
-                    DomainError::DuplicateName(format!("(constraint {constraint})"))
-                }
-            } else {
-                DomainError::Repository(db_err.message().to_string())
-            }
+    super::map_db_error(err, |constraint| {
+        if constraint == Some(SUMMARIES_CUT_CONSTRAINT) {
+            DomainError::DuplicateSummary
+        } else {
+            super::duplicate_name(constraint)
         }
-        other => DomainError::Repository(other.to_string()),
-    }
+    })
 }

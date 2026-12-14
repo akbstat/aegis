@@ -251,6 +251,8 @@ fn build_app(pool: PgPool) -> Router {
             as Arc<dyn apis::agent::ConversationService>,
         agent_credentials: Arc::new(NullAgentCredentialService)
             as Arc<dyn apis::agent::CredentialService>,
+        agent_custom_agents: Arc::new(NullAgentCustomAgentService)
+            as Arc<dyn apis::agent::CustomAgentService>,
         log_ingestor: build_unused_log_ingestor(),
     };
 
@@ -337,6 +339,50 @@ impl apis::agent::ConversationService for NullAgentConversationService {
         _conversation_id: uuid::Uuid,
         _req: apis::agent::CreateSummaryRequest,
     ) -> Result<apis::agent::SummaryView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+}
+
+/// Stub [`apis::agent::CustomAgentService`] for the live-DB auth
+/// test. Every method `unimplemented!()`s — this test never exercises
+/// the agent endpoints.
+struct NullAgentCustomAgentService;
+
+#[async_trait::async_trait]
+impl apis::agent::CustomAgentService for NullAgentCustomAgentService {
+    async fn list_custom_agents(
+        &self,
+        _actor: &apis::agent::Actor,
+    ) -> Result<apis::agent::CustomAgentList, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_custom_agent(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+    ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn create_custom_agent(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateCustomAgentRequest,
+    ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn update_custom_agent(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+        _req: apis::agent::UpdateCustomAgentRequest,
+    ) -> Result<apis::agent::CustomAgentView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn delete_custom_agent(
+        &self,
+        _actor: &apis::agent::Actor,
+        _code: &str,
+    ) -> Result<(), apis::agent::AgentApiError> {
         unimplemented!()
     }
 }

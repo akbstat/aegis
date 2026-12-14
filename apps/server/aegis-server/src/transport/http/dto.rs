@@ -3702,6 +3702,52 @@ pub struct CreateCredentialRequest {
     pub context_window: Option<i32>,
 }
 
+/// A named, reusable configuration of the agent. Mirrors
+/// `apis::agent::CustomAgentView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAgentViewResponse {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call. An empty
+    /// list is a custom agent that names no tools.
+    pub tools: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// List of the application's custom agents.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAgentListResponse {
+    pub custom_agents: Vec<CustomAgentViewResponse>,
+}
+
+/// Add a custom agent.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCustomAgentRequest {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call. An empty
+    /// list is a custom agent that names no tools.
+    pub tools: Vec<String>,
+}
+
+/// Edit a custom agent. Every field is optional, so only the fields
+/// that actually changed need to be supplied.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCustomAgentRequest {
+    pub description: Option<String>,
+    pub preamble: Option<String>,
+    /// A missing value leaves the tools alone; an empty list names no
+    /// tools.
+    pub tools: Option<Vec<String>>,
+}
+
 /// Edit a credential. Every field is optional, so only the fields
 /// that actually changed need to be supplied.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -3719,6 +3765,19 @@ pub struct UpdateCredentialRequest {
 }
 
 // -- agent conversions ----------------------------------------------------
+
+impl From<apis::agent::CustomAgentView> for CustomAgentViewResponse {
+    fn from(view: apis::agent::CustomAgentView) -> Self {
+        Self {
+            code: view.code,
+            description: view.description,
+            preamble: view.preamble,
+            tools: view.tools,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
 
 impl From<apis::agent::TurnRole> for TurnRole {
     fn from(role: apis::agent::TurnRole) -> Self {
@@ -3846,6 +3905,14 @@ impl From<apis::agent::CredentialList> for CredentialListResponse {
     fn from(list: apis::agent::CredentialList) -> Self {
         Self {
             credentials: list.credentials.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<apis::agent::CustomAgentList> for CustomAgentListResponse {
+    fn from(list: apis::agent::CustomAgentList) -> Self {
+        Self {
+            custom_agents: list.custom_agents.into_iter().map(Into::into).collect(),
         }
     }
 }

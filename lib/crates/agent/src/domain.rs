@@ -7,6 +7,7 @@
 
 mod conversation;
 mod credential;
+mod custom_agent;
 mod error;
 mod repository;
 mod summary;
@@ -18,10 +19,12 @@ mod tests;
 
 pub use conversation::Conversation;
 pub use credential::Credential;
+pub use custom_agent::CustomAgent;
 pub use error::DomainError;
 pub use repository::{
-    ConversationRepository, CredentialRepository, CredentialUpdate, NewAgentTurn, NewConversation,
-    NewCredential, NewForkedTurn, NewPart, NewSummary, NewUserTurn,
+    ConversationRepository, CredentialRepository, CredentialUpdate, CustomAgentRepository,
+    CustomAgentUpdate, NewAgentTurn, NewConversation, NewCredential, NewCustomAgent, NewForkedTurn,
+    NewPart, NewSummary, NewUserTurn,
 };
 pub use summary::Summary;
 pub use tree::{

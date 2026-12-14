@@ -11,8 +11,9 @@ use uuid::Uuid;
 
 use crate::domain::{DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateConversation, CreateCredential, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork, RecordReply,
-    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UsecaseError,
+    CreateConversation, CreateCredential, CreateCustomAgent, CreateSummary, DEFAULT_SYSTEM_PROMPT,
+    Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
+    UpdateCustomAgent, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -1303,4 +1304,398 @@ async fn a_credential_update_leaves_the_untouched_fields_alone() {
     assert_eq!(view.base_url, "http://localhost:11434");
     assert_eq!(view.model_id, "gpt-oss:20b");
     assert_eq!(view.context_window, Some(4096));
+}
+
+// ---- custom agents ---------------------------------------------------------
+
+/// A custom agent to create, with a code and the three fields that
+/// cannot be blank.
+fn custom_agent(code: &str) -> CreateCustomAgent {
+    CreateCustomAgent {
+        code: code.to_string(),
+        description: "Reviews a CRF form against the SDTM variables.".into(),
+        preamble: "You review CRF forms against SDTM variables.".into(),
+        tools: vec!["list_projects".into()],
+    }
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_write_a_custom_agent() {
+    let harness = Harness::new();
+
+    let err = harness
+        .custom_agent_usecase
+        .create(&general(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_edit_a_custom_agent() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let err = harness
+        .custom_agent_usecase
+        .update(
+            &general(),
+            UpdateCustomAgent {
+                code: "sdtm-reviewer".into(),
+                description: Some("Something else.".into()),
+                preamble: None,
+                tools: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_remove_a_custom_agent() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let err = harness
+        .custom_agent_usecase
+        .delete(&general(), "sdtm-reviewer")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_general_user_can_read_a_custom_agent() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .custom_agent_usecase
+        .get(&general(), "sdtm-reviewer")
+        .await
+        .unwrap();
+
+    assert_eq!(view.code, "sdtm-reviewer");
+    assert_eq!(view.tools, vec!["list_projects".to_string()]);
+}
+
+#[tokio::test]
+async fn a_general_user_can_list_the_custom_agents() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let views = harness.custom_agent_usecase.list(&general()).await.unwrap();
+
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].code, "sdtm-reviewer");
+}
+
+#[tokio::test]
+async fn an_admin_can_write_a_custom_agent() {
+    let harness = Harness::new();
+
+    let view = harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    assert_eq!(view.code, "sdtm-reviewer");
+    assert_eq!(
+        view.description,
+        "Reviews a CRF form against the SDTM variables."
+    );
+    assert_eq!(
+        view.preamble,
+        "You review CRF forms against SDTM variables."
+    );
+    assert_eq!(view.tools, vec!["list_projects".to_string()]);
+}
+
+#[tokio::test]
+async fn a_custom_agent_rejects_a_blank_code_description_or_preamble() {
+    let harness = Harness::new();
+
+    let mut cmd = custom_agent("sdtm-reviewer");
+    cmd.code = "  ".into();
+    let err = harness
+        .custom_agent_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyCode)
+    ));
+
+    let mut cmd = custom_agent("sdtm-reviewer");
+    cmd.description = " ".into();
+    let err = harness
+        .custom_agent_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyDescription)
+    ));
+
+    let mut cmd = custom_agent("sdtm-reviewer");
+    cmd.preamble = " ".into();
+    let err = harness
+        .custom_agent_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyPreamble)
+    ));
+}
+
+#[tokio::test]
+async fn a_custom_agent_may_name_no_tools() {
+    let harness = Harness::new();
+
+    let mut cmd = custom_agent("sdtm-reviewer");
+    cmd.tools = Vec::new();
+    let view = harness
+        .custom_agent_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap();
+
+    assert!(view.tools.is_empty());
+}
+
+#[tokio::test]
+async fn an_update_that_omits_the_tools_leaves_them_alone() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .custom_agent_usecase
+        .update(
+            &admin(),
+            UpdateCustomAgent {
+                code: "sdtm-reviewer".into(),
+                description: Some("Something else.".into()),
+                preamble: None,
+                tools: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.description, "Something else.");
+    assert_eq!(view.tools, vec!["list_projects".to_string()]);
+}
+
+#[tokio::test]
+async fn an_update_with_an_empty_tool_list_clears_the_tools() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .custom_agent_usecase
+        .update(
+            &admin(),
+            UpdateCustomAgent {
+                code: "sdtm-reviewer".into(),
+                description: None,
+                preamble: None,
+                tools: Some(Vec::new()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(view.tools.is_empty());
+}
+
+#[tokio::test]
+async fn the_custom_agents_are_listed_in_code_order() {
+    let harness = Harness::new();
+    for code in ["sdtm-reviewer", "crf-reviewer", "mission-planner"] {
+        harness
+            .custom_agent_usecase
+            .create(&admin(), custom_agent(code))
+            .await
+            .unwrap();
+    }
+
+    let views = harness.custom_agent_usecase.list(&general()).await.unwrap();
+
+    let codes: Vec<&str> = views.iter().map(|v| v.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        vec!["crf-reviewer", "mission-planner", "sdtm-reviewer"]
+    );
+}
+
+#[tokio::test]
+async fn a_duplicate_code_is_refused() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let err = harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::DuplicateCode(code)) if code == "sdtm-reviewer"
+    ));
+}
+
+#[tokio::test]
+async fn an_update_with_no_fields_supplied_leaves_the_custom_agent_as_it_was() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .custom_agent_usecase
+        .update(
+            &admin(),
+            UpdateCustomAgent {
+                code: "sdtm-reviewer".into(),
+                description: None,
+                preamble: None,
+                tools: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        view.description,
+        "Reviews a CRF form against the SDTM variables."
+    );
+    assert_eq!(
+        view.preamble,
+        "You review CRF forms against SDTM variables."
+    );
+    assert_eq!(view.tools, vec!["list_projects".to_string()]);
+}
+
+#[tokio::test]
+async fn a_root_may_write_a_custom_agent() {
+    let harness = Harness::new();
+
+    let view = harness
+        .custom_agent_usecase
+        .create(&root(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+    assert_eq!(view.code, "sdtm-reviewer");
+
+    harness
+        .custom_agent_usecase
+        .update(
+            &root(),
+            UpdateCustomAgent {
+                code: "sdtm-reviewer".into(),
+                description: Some("Something else.".into()),
+                preamble: None,
+                tools: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .custom_agent_usecase
+        .delete(&root(), "sdtm-reviewer")
+        .await
+        .unwrap();
+
+    let err = harness
+        .custom_agent_usecase
+        .get(&general(), "sdtm-reviewer")
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::CustomAgentNotFound)
+    ));
+}
+
+#[tokio::test]
+async fn an_admin_may_remove_a_custom_agent() {
+    let harness = Harness::new();
+    harness
+        .custom_agent_usecase
+        .create(&admin(), custom_agent("sdtm-reviewer"))
+        .await
+        .unwrap();
+
+    harness
+        .custom_agent_usecase
+        .delete(&admin(), "sdtm-reviewer")
+        .await
+        .unwrap();
+
+    let err = harness
+        .custom_agent_usecase
+        .get(&general(), "sdtm-reviewer")
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::CustomAgentNotFound)
+    ));
+}
+
+#[tokio::test]
+async fn an_unknown_code_is_not_found() {
+    let harness = Harness::new();
+
+    let err = harness
+        .custom_agent_usecase
+        .get(&general(), "nope")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::CustomAgentNotFound)
+    ));
 }

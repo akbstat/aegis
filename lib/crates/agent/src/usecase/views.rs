@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::{Part, PartKind, Summary, Turn, TurnRole};
+use crate::domain::{CustomAgent, Part, PartKind, Summary, Turn, TurnRole};
 
 /// One ordered component of a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,4 +126,30 @@ pub struct CredentialView {
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// A named, reusable configuration of the agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomAgentView {
+    pub code: String,
+    pub description: String,
+    pub preamble: String,
+    /// The names of the tools this custom agent may call. An empty
+    /// list is a custom agent that names no tools.
+    pub tools: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<CustomAgent> for CustomAgentView {
+    fn from(custom_agent: CustomAgent) -> Self {
+        Self {
+            code: custom_agent.code,
+            description: custom_agent.description,
+            preamble: custom_agent.preamble,
+            tools: custom_agent.tools,
+            created_at: custom_agent.created_at,
+            updated_at: custom_agent.updated_at,
+        }
+    }
 }
