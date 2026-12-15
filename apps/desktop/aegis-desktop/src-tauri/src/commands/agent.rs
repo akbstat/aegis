@@ -2,3 +2,6 @@
 pub mod chat;
 pub mod conversation;
 pub mod credential;
+pub mod custom_agent;
+pub mod local_tool;
+pub mod registered_tool;

@@ -199,7 +199,7 @@ export const en = {
 
   'nav.management': 'Management',
   'nav.management.users': 'Users',
-  'nav.management.agentCredentials': 'Agent credentials',
+  'nav.agent': 'Agent',
   'common.retry': 'Retry',
   'user.empty': 'No users yet',
   'user.noMatches': 'No matching users',
@@ -253,6 +253,73 @@ export const en = {
   'agent.credential.activateFailed': 'Failed to activate the credential: {message}',
   'agent.credential.deactivateFailed':
     'Failed to deactivate the credential: {message}',
+
+  'agent.configuration.title': 'Agent Configurations',
+  'agent.configuration.credentials.title': 'Agent credentials',
+  'agent.configuration.credentials.description':
+    'The LLM services the application calls a model with.',
+  'agent.configuration.customAgents.title': 'Custom agents',
+  'agent.configuration.customAgents.description':
+    'The named configurations the agent can be started from.',
+  'agent.configuration.tools.title': 'Agent tools',
+  'agent.configuration.tools.description':
+    'The tools the application says it has.',
+
+  'agent.customAgent.title': 'Custom agents',
+  'agent.customAgent.empty': 'No custom agents yet',
+  'agent.customAgent.loadFailed': 'Failed to load the custom agents: {message}',
+  'agent.customAgent.saveFailed': 'Failed to save the custom agent: {message}',
+  'agent.customAgent.col.code': 'Code',
+  'agent.customAgent.col.description': 'Description',
+  'agent.customAgent.action.create': 'Create custom agent',
+  'agent.customAgent.action.edit': 'Edit custom agent',
+  'agent.customAgent.action.delete': 'Delete custom agent',
+  'agent.customAgent.delete.title': 'Delete custom agent',
+  'agent.customAgent.delete.confirm':
+    'Delete "{code}"? This cannot be undone.',
+  'agent.customAgent.delete.failed': 'Failed to delete the custom agent: {message}',
+  'agent.customAgent.create.title': 'Create Custom Agent',
+  'agent.customAgent.edit.title': 'Modify Custom Agent',
+  'agent.customAgent.tab.general': 'General',
+  'agent.customAgent.tab.preamble': 'Preamble',
+  'agent.customAgent.field.code': 'Code',
+  'agent.customAgent.field.codeImmutable':
+    'The code names the custom agent and cannot be changed.',
+  'agent.customAgent.field.description': 'Description',
+  'agent.customAgent.field.preamble': 'Preamble',
+  'agent.customAgent.tools.title': 'Tools this agent may call',
+  'agent.customAgent.tools.hint':
+    'The selection records what the agent is permitted to call.',
+  'agent.customAgent.tools.col.code': 'Tool code',
+  'agent.customAgent.tools.col.description': 'Description',
+  'agent.customAgent.tools.notRegistered': 'not registered',
+  'agent.customAgent.tools.select': 'Allow {code}',
+  'agent.tool.implemented': 'implemented',
+
+  'agent.registeredTool.title': 'Agent tools',
+  'agent.registeredTool.empty':
+    'The register is empty. It is filled in by hand.',
+  'agent.registeredTool.loadFailed':
+    'Failed to load the registered tools: {message}',
+  'agent.registeredTool.saveFailed': 'Failed to save the tool: {message}',
+  'agent.registeredTool.col.code': 'Code',
+  'agent.registeredTool.col.description': 'Description',
+  'agent.registeredTool.action.create': 'Create tool',
+  'agent.registeredTool.action.edit': 'Edit tool',
+  'agent.registeredTool.action.delete': 'Delete tool',
+  'agent.registeredTool.delete.title': 'Delete tool',
+  'agent.registeredTool.delete.confirm': 'Delete "{code}"? This cannot be undone.',
+  'agent.registeredTool.delete.failed': 'Failed to delete the tool: {message}',
+  'agent.registeredTool.create.title': 'New tool',
+  'agent.registeredTool.edit.title': 'Edit tool',
+  'agent.registeredTool.field.code': 'Code',
+  'agent.registeredTool.field.codeImmutable':
+    'The code names the tool and cannot be changed.',
+  'agent.registeredTool.field.codeHint':
+    'The codes this build implements are offered as suggestions.',
+  'agent.registeredTool.field.description': 'Description',
+  'agent.registeredTool.descriptionNote':
+    'This is the description the register holds. The description the model reads lives in the code of the desktop until the desktop reads the register.',
 
   'agent.chat.title': 'Agent chat',
   'agent.chat.composer.placeholder': 'Type a message',

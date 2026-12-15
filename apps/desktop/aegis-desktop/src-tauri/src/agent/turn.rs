@@ -203,10 +203,12 @@ where
     // The tools own a share of the state: their handlers live for the
     // length of the turn, so they cannot borrow it.
     let shared = Arc::new(app_state.clone());
-    let tools = vec![
+    let mut tools = vec![
         tools::list_projects(Arc::clone(&shared)),
-        tools::list_missions_by_project(shared),
+        tools::list_missions_by_project(Arc::clone(&shared)),
     ];
+    // The CRF's tools follow the two the desktop has always offered.
+    tools.extend(tools::crf::all(Arc::clone(&shared)));
 
     // The runner's sink fails when the turn's own sink does, and a
     // failed delivery stops the run. A viewer that has gone away is
@@ -1273,12 +1275,26 @@ mod tests {
         let tools = body["tools"].as_array().expect("the tools are a list");
         assert_eq!(
             tools.len(),
-            2,
+            16,
             "the tools did not reach the provider: {body}"
         );
         assert_eq!(tools[0]["name"], "list_projects");
         assert_eq!(tools[1]["name"], "list_missions_by_project");
         assert_eq!(tools[1]["input_schema"]["required"], json!(["projectCode"]));
+        // The CRF's tools are among them, and they are named after the
+        // commands they wrap.
+        let names: Vec<&str> = tools
+            .iter()
+            .map(|tool| tool["name"].as_str().expect("a name"))
+            .collect();
+        assert!(
+            names.contains(&"get_crf_form_details"),
+            "the CRF's tools did not reach the provider: {body}"
+        );
+        assert!(
+            names.contains(&"set_crf_form_not_submitted"),
+            "the CRF's tools did not reach the provider: {body}"
+        );
         // ...and the cap on the model's own reply: the room the window
         // arithmetic keeps free for it.
         assert_eq!(

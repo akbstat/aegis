@@ -8,10 +8,10 @@ import {
   Bookmark as BookmarkIcon,
   Description as DescriptionIcon,
   Home as HomeIcon,
-  Key as KeyIcon,
   LibraryBooks as LibraryBooksIcon,
   People as PeopleIcon,
   Settings as SettingsIcon,
+  SmartToy as SmartToyIcon,
   Workspaces as WorkspacesIcon,
 } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
@@ -24,7 +24,7 @@ const ProjectsMenuIcon = () => <WorkspacesIcon />;
 const SettingsMenuIcon = () => <SettingsIcon />;
 const ManagementMenuIcon = () => <AdminPanelSettingsIcon />;
 const UsersMenuIcon = () => <PeopleIcon />;
-const AgentCredentialsMenuIcon = () => <KeyIcon />;
+const AgentMenuIcon = () => <SmartToyIcon />;
 const KnowledgeBaseMenuIcon = () => <LibraryBooksIcon />;
 const MetadataMenuIcon = () => <DescriptionIcon />;
 const TemplatesMenuIcon = () => <AccountTreeIcon />;
@@ -45,6 +45,9 @@ export function AppLayout() {
   const role = currentUser.data?.role;
   const canManage = role === "root" || role === "admin";
 
+  // The management section holds the users and the agent's records. The
+  // agent's own entry opens the hub, and the hub is the way in to the
+  // three lists under it.
   const managementEntry: MenuItem = {
     link: "#management",
     title: t("nav.management"),
@@ -56,9 +59,9 @@ export function AppLayout() {
         icon: UsersMenuIcon,
       },
       {
-        link: "/management/agent/credentials",
-        title: t("nav.management.agentCredentials"),
-        icon: AgentCredentialsMenuIcon,
+        link: "/agent",
+        title: t("nav.agent"),
+        icon: AgentMenuIcon,
       },
     ],
   };
@@ -96,7 +99,7 @@ export function AppLayout() {
   const menu: MenuItem[] = canManage
     ? [
         ...baseMenu.slice(0, 3), // Home, Projects, Knowledge Base
-        managementEntry, // Management (submenu: Users)
+        managementEntry, // Management (submenu: Users, Agent)
         ...baseMenu.slice(3), // Settings
       ]
     : baseMenu;

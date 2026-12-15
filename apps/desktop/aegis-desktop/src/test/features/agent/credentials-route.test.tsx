@@ -81,19 +81,19 @@ function renderRoot(initialEntries: string[]) {
   });
 }
 
-describe("/management/agent/credentials", () => {
+describe("/agent/credentials", () => {
   it("renders the credentials page for an admin user", async () => {
     mockCommands({
       is_logged_in: () => true,
       current_user: () => adminUser,
       list_agent_credentials: () => [],
     });
-    const { router } = await renderRoot(["/management/agent/credentials"]);
+    const { router } = await renderRoot(["/agent/credentials"]);
 
     expect(
       await screen.findByRole("heading", { name: /agent credentials/i }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/management/agent/credentials");
+    expect(router.state.location.pathname).toBe("/agent/credentials");
   });
 
   it("redirects to / when a general user navigates directly", async () => {
@@ -101,19 +101,40 @@ describe("/management/agent/credentials", () => {
       is_logged_in: () => true,
       current_user: () => generalUser,
     });
-    const { router } = await renderRoot(["/management/agent/credentials"]);
+    const { router } = await renderRoot(["/agent/credentials"]);
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
-  it("lists Agent credentials in the Management submenu for an admin", async () => {
+  it("goes back to the hub with the back control", async () => {
     mockCommands({
       is_logged_in: () => true,
       current_user: () => adminUser,
+      list_agent_credentials: () => [],
     });
-    await renderRoot(["/"]);
+    const { router } = await renderRoot(["/agent/credentials"]);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^back$/i }));
+
+    expect(router.state.location.pathname).toBe("/agent");
+  });
+
+  it("is reached through the agent's entry in the management section", async () => {
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => adminUser,
+      list_agent_credentials: () => [],
+      list_agent_custom_agents: () => [],
+      list_agent_registered_tools: () => [],
+    });
+    const { router } = await renderRoot(["/"]);
 
     await userEvent.click(await screen.findByText("Management"));
-    expect(await screen.findByText("Agent credentials")).toBeInTheDocument();
+    await userEvent.click(await screen.findByText("Agent"));
+
+    // The entry opens the hub, and the hub is the way in to the three
+    // lists under it.
+    expect(router.state.location.pathname).toBe("/agent");
+    expect(await screen.findByText(/agent credentials/i)).toBeInTheDocument();
   });
 });

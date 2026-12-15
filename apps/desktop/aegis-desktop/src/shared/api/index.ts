@@ -21,6 +21,8 @@ import type {
   CreateCodeItemInput,
   CreateCodeListInput,
   CreateCredentialInput,
+  CreateCustomAgentInput,
+  CreateRegisteredToolInput,
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
@@ -34,6 +36,7 @@ import type {
   CreateTerminologyVersionInput,
   CreateUserInput,
   CredentialView,
+  CustomAgentView,
   CrfEdcType,
   CrfForm,
   CrfFormDetail,
@@ -51,9 +54,11 @@ import type {
   InitReport,
   IssueListQuery,
   IssueState,
+  LocalAgentTool,
   IssueViewResponse,
   MissionKind,
   MissionViewResponse,
+  RegisteredToolView,
   PagedCodeItemListResponse,
   PagedCodeListListResponse,
   ProjectBranchView,
@@ -80,6 +85,8 @@ import type {
   UpdateAnnotationInput,
   UpdateCodeItemInput,
   UpdateCredentialBody,
+  UpdateCustomAgentBody,
+  UpdateRegisteredToolBody,
   UpdateCodeListInput,
   UpdateCrfFormInput,
   UpdateCrfItemInput,
@@ -151,6 +158,63 @@ export const api = {
     credentialId: string,
   ): Promise<CredentialView> =>
     call<CredentialView>("deactivate_agent_credential", { credentialId }),
+
+  // agent custom agents
+  //
+  // A custom agent is keyed by its code, so the code is the argument
+  // every read and every write is addressed by. The change carries no
+  // code: the code is the custom agent's only identity and it does not
+  // change.
+  listAgentCustomAgents: (): Promise<CustomAgentView[]> =>
+    call<CustomAgentView[]>("list_agent_custom_agents"),
+  getAgentCustomAgent: (code: string): Promise<CustomAgentView> =>
+    call<CustomAgentView>("get_agent_custom_agent", { code }),
+  createAgentCustomAgent: (
+    body: CreateCustomAgentInput,
+  ): Promise<CustomAgentView> =>
+    call<CustomAgentView>("create_agent_custom_agent", { body: { ...body } }),
+  updateAgentCustomAgent: (
+    code: string,
+    body: UpdateCustomAgentBody,
+  ): Promise<CustomAgentView> =>
+    call<CustomAgentView>("update_agent_custom_agent", {
+      code,
+      body: { ...body },
+    }),
+  deleteAgentCustomAgent: (code: string): Promise<void> =>
+    call<void>("delete_agent_custom_agent", { code }),
+
+  // agent registered tools
+  //
+  // The register is keyed by the tool's code, the same way. The change
+  // carries no code either, and it carries no client app unless the
+  // caller asks for one — so that a tool another client app registered
+  // is not silently re-owned.
+  listAgentRegisteredTools: (): Promise<RegisteredToolView[]> =>
+    call<RegisteredToolView[]>("list_agent_registered_tools"),
+  getAgentRegisteredTool: (code: string): Promise<RegisteredToolView> =>
+    call<RegisteredToolView>("get_agent_registered_tool", { code }),
+  createAgentRegisteredTool: (
+    body: CreateRegisteredToolInput,
+  ): Promise<RegisteredToolView> =>
+    call<RegisteredToolView>("create_agent_registered_tool", {
+      body: { ...body },
+    }),
+  updateAgentRegisteredTool: (
+    code: string,
+    body: UpdateRegisteredToolBody,
+  ): Promise<RegisteredToolView> =>
+    call<RegisteredToolView>("update_agent_registered_tool", {
+      code,
+      body: { ...body },
+    }),
+  deleteAgentRegisteredTool: (code: string): Promise<void> =>
+    call<void>("delete_agent_registered_tool", { code }),
+
+  // The tools this build of the desktop implements. The command is
+  // local: it reads the desktop's own catalogue and sends nothing.
+  listLocalAgentTools: (): Promise<LocalAgentTool[]> =>
+    call<LocalAgentTool[]>("list_local_agent_tools"),
 
   // agent chat
   //
@@ -805,6 +869,13 @@ export type {
   CreateTerminologyVersionInput,
   CreateUserInput,
   CredentialView,
+  CreateCustomAgentInput,
+  CreateRegisteredToolInput,
+  CustomAgentView,
+  LocalAgentTool,
+  RegisteredToolView,
+  UpdateCustomAgentBody,
+  UpdateRegisteredToolBody,
   CrfEdcType,
   CrfForm,
   CrfFormDetail,
