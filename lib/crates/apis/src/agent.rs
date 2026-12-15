@@ -1,11 +1,12 @@
 //! Outbound port for the agent context.
 //!
-//! The agent context stores three things: the conversation tree the
+//! The agent context stores four things: the conversation tree the
 //! desktop app renders, the LLM credentials the application calls a
-//! model with, and the custom agents the application initialises an
-//! agent from. They are exposed here as three independent port
-//! traits — [`ConversationService`], [`CredentialService`] and
-//! [`CustomAgentService`].
+//! model with, the custom agents the application initialises an
+//! agent from, and the register of the tools the client apps offer.
+//! They are exposed here as four independent port traits —
+//! [`ConversationService`], [`CredentialService`],
+//! [`CustomAgentService`] and [`RegisteredToolService`].
 //!
 //! They are separate traits because they have different permission
 //! surfaces and different lifecycles. A conversation belongs to one
@@ -16,6 +17,9 @@
 //! application, and writing one requires the admin or root role —
 //! but every authenticated caller may read one, because a
 //! configuration nobody can read is a configuration nobody can use.
+//! The registered tools are shared the same way, for the same reason:
+//! a catalogue of the application's tools that nobody can read is one
+//! nobody can use.
 //!
 //! All supporting types (`Actor`, `AgentApiError`, the request /
 //! view DTOs) are defined alongside the traits so a single
@@ -76,6 +80,9 @@ pub enum AgentApiError {
 
     #[error("custom agent code already exists: {0}")]
     DuplicateCode(String),
+
+    #[error("registered tool code already exists: {0}")]
+    DuplicateRegisteredToolCode(String),
 
     #[error("repository error: {0}")]
     Repository(String),
@@ -240,6 +247,35 @@ pub struct CustomAgentList {
     pub custom_agents: Vec<CustomAgentView>,
 }
 
+/// A record of a tool one client app registered.
+///
+/// A registered tool carries the code the model calls the tool by, the
+/// description the model reads to decide whether to call it, and the
+/// client app that owns it. It has no identifier but its `code`: the
+/// code names it, and nothing else does.
+///
+/// It is a record of a capability, not the capability. The tool's body
+/// is a closure in the client app, and it never travels; the
+/// description does travel, and the client app that owns the tool is
+/// its producer — so the register is where the description is kept. The
+/// desktop carries its own copy of the description until it reads the
+/// register, and that copy is the duplicate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredToolView {
+    pub code: String,
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// List of the application's registered tools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredToolList {
+    pub registered_tools: Vec<RegisteredToolView>,
+}
+
 /// Input for [`ConversationService::create_conversation`].
 ///
 /// A missing or blank prompt resolves to the default; there is no
@@ -369,6 +405,31 @@ pub struct UpdateCustomAgentRequest {
     pub description: Option<String>,
     pub preamble: Option<String>,
     pub tools: Option<Vec<String>>,
+}
+
+/// Input for [`RegisteredToolService::create_registered_tool`].
+///
+/// All three fields are required. `code` names the registered tool and
+/// cannot be changed afterwards.
+#[derive(Debug, Clone)]
+pub struct CreateRegisteredToolRequest {
+    pub code: String,
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+}
+
+/// Input for [`RegisteredToolService::update_registered_tool`].
+///
+/// Every field is optional, so only the fields that actually changed
+/// need to be supplied.
+///
+/// The code is absent: it is the registered tool's identity, and it does
+/// not change.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateRegisteredToolRequest {
+    pub description: Option<String>,
+    pub client: Option<String>,
 }
 
 /// Outbound port for the conversation tree.
@@ -564,4 +625,48 @@ pub trait CustomAgentService: Send + Sync {
 
     /// Remove a custom agent.
     async fn delete_custom_agent(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError>;
+}
+
+/// Outbound port for the application's registered tools.
+///
+/// The registered tools are shared by the whole application: they belong
+/// to no user. Every authenticated caller may read one — a catalogue of
+/// the application's tools nobody can read is one nobody can use — but
+/// writing one requires the admin or root role.
+///
+/// A registered tool is named by its code, and the code is its only
+/// identity. It cannot be changed, and it is what every operation here
+/// addresses it by.
+#[async_trait]
+pub trait RegisteredToolService: Send + Sync {
+    /// Every registered tool the application holds, ordered by code.
+    async fn list_registered_tools(
+        &self,
+        actor: &Actor,
+    ) -> Result<RegisteredToolList, AgentApiError>;
+
+    /// One registered tool by its code.
+    async fn get_registered_tool(
+        &self,
+        actor: &Actor,
+        code: &str,
+    ) -> Result<RegisteredToolView, AgentApiError>;
+
+    /// Add a registered tool. Its code must not already be taken.
+    async fn create_registered_tool(
+        &self,
+        actor: &Actor,
+        req: CreateRegisteredToolRequest,
+    ) -> Result<RegisteredToolView, AgentApiError>;
+
+    /// Edit a registered tool's description or client.
+    async fn update_registered_tool(
+        &self,
+        actor: &Actor,
+        code: &str,
+        req: UpdateRegisteredToolRequest,
+    ) -> Result<RegisteredToolView, AgentApiError>;
+
+    /// Remove a registered tool.
+    async fn delete_registered_tool(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError>;
 }

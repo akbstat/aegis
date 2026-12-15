@@ -10,9 +10,12 @@ use agent::{
     Conversation, ConversationRepository, ConversationServiceImpl, ConversationUsecase, Credential,
     CredentialRepository, CredentialServiceImpl, CredentialUsecase, CustomAgent,
     CustomAgentRepository, CustomAgentServiceImpl, CustomAgentUsecase, DomainError, Part, PartKind,
+    RegisteredTool, RegisteredToolRepository, RegisteredToolServiceImpl, RegisteredToolUsecase,
     Summary, Turn, TurnRole,
 };
-use apis::agent::{ConversationService, CredentialService, CustomAgentService};
+use apis::agent::{
+    ConversationService, CredentialService, CustomAgentService, RegisteredToolService,
+};
 
 use uuid::Uuid;
 
@@ -66,6 +69,22 @@ fn _custom_agent_service_new(
     CustomAgentServiceImpl::new(usecase)
 }
 
+fn _registered_tool_repo_new(pool: sqlx::PgPool) -> agent::RegisteredToolRepo {
+    agent::RegisteredToolRepo::new(pool)
+}
+
+fn _registered_tool_usecase_new(
+    registered_tools: agent::RegisteredToolRepo,
+) -> RegisteredToolUsecase<agent::RegisteredToolRepo> {
+    RegisteredToolUsecase::new(registered_tools)
+}
+
+fn _registered_tool_service_new(
+    usecase: RegisteredToolUsecase<agent::RegisteredToolRepo>,
+) -> RegisteredToolServiceImpl<agent::RegisteredToolRepo> {
+    RegisteredToolServiceImpl::new(usecase)
+}
+
 // Send + Sync safety for the trait-object path
 fn _assert_send_sync<T: Send + Sync>() {}
 
@@ -74,6 +93,7 @@ fn the_services_are_send_and_sync() {
     _assert_send_sync::<Box<dyn ConversationService>>();
     _assert_send_sync::<Box<dyn CredentialService>>();
     _assert_send_sync::<Box<dyn CustomAgentService>>();
+    _assert_send_sync::<Box<dyn RegisteredToolService>>();
 }
 
 #[test]
@@ -91,6 +111,7 @@ fn the_aggregates_compile() {
     let _: Option<Summary> = None;
     let _: Option<Credential> = None;
     let _: Option<CustomAgent> = None;
+    let _: Option<RegisteredTool> = None;
 }
 
 // the domain enums keep their variants
@@ -112,6 +133,7 @@ fn the_ports_are_object_safe() {
     fn _takes_conversation_repo(_repo: Box<dyn ConversationRepository>) {}
     fn _takes_credential_repo(_repo: Box<dyn CredentialRepository>) {}
     fn _takes_custom_agent_repo(_repo: Box<dyn CustomAgentRepository>) {}
+    fn _takes_registered_tool_repo(_repo: Box<dyn RegisteredToolRepository>) {}
 }
 
 // the actor the port takes

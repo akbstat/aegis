@@ -124,3 +124,28 @@ pub struct UpdateCustomAgent {
     pub preamble: Option<String>,
     pub tools: Option<Vec<String>>,
 }
+
+/// Add a registered tool.
+///
+/// The code names the registered tool and cannot be changed afterwards.
+#[derive(Debug, Clone)]
+pub struct CreateRegisteredTool {
+    pub code: String,
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+}
+
+/// Edit a registered tool.
+///
+/// Every field is optional, so only the fields that actually changed
+/// need to be supplied.
+///
+/// The code is the registered tool's identity and does not change; it is
+/// here only to say which registered tool is being changed.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateRegisteredTool {
+    pub code: String,
+    pub description: Option<String>,
+    pub client: Option<String>,
+}

@@ -442,7 +442,9 @@ fn agent_status(e: &apis::agent::AgentApiError) -> StatusCode {
         AgentApiError::Validation(_) => StatusCode::BAD_REQUEST,
         AgentApiError::NotFound | AgentApiError::NoActiveCredential => StatusCode::NOT_FOUND,
         AgentApiError::Forbidden => StatusCode::FORBIDDEN,
-        AgentApiError::DuplicateName(_) | AgentApiError::DuplicateCode(_) => StatusCode::CONFLICT,
+        AgentApiError::DuplicateName(_)
+        | AgentApiError::DuplicateCode(_)
+        | AgentApiError::DuplicateRegisteredToolCode(_) => StatusCode::CONFLICT,
         AgentApiError::Repository(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -458,6 +460,9 @@ fn agent_code(e: &apis::agent::AgentApiError) -> &'static str {
         AgentApiError::Forbidden => "forbidden",
         AgentApiError::DuplicateName(_) => "duplicate_name",
         AgentApiError::DuplicateCode(_) => "duplicate_code",
+        // The register's duplicate code is the same stable code the
+        // custom agent's is — only the message names the entity.
+        AgentApiError::DuplicateRegisteredToolCode(_) => "duplicate_code",
         AgentApiError::Repository(_) => "repository_error",
     }
 }
@@ -681,6 +686,20 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body.code, "duplicate_code");
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_registered_tool_code_maps_to_the_same_code_and_409() {
+        let (status, body) = render_agent(apis::agent::AgentApiError::DuplicateRegisteredToolCode(
+            "list_projects".into(),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // The wire code is the one the agent namespace already uses —
+        // only the message names the entity.
+        assert_eq!(body.code, "duplicate_code");
+        assert!(body.message.contains("registered tool"));
+        assert!(!body.message.contains("custom agent"));
     }
 
     // ---- ProjectApiError mapping -----

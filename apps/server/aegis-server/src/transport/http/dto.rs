@@ -3748,6 +3748,52 @@ pub struct UpdateCustomAgentRequest {
     pub tools: Option<Vec<String>>,
 }
 
+/// A record of a tool one client app registered. Mirrors
+/// `apis::agent::RegisteredToolView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisteredToolViewResponse {
+    /// The code the model calls the tool by.
+    pub code: String,
+    /// The description the model reads to decide whether to call it.
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// List of the application's registered tools.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisteredToolListResponse {
+    pub registered_tools: Vec<RegisteredToolViewResponse>,
+}
+
+/// Add a registered tool.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRegisteredToolRequest {
+    /// The code the model calls the tool by. It names the registered
+    /// tool and cannot be changed afterwards.
+    pub code: String,
+    /// The description the model reads to decide whether to call it.
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+}
+
+/// Edit a registered tool. Every field is optional, so only the fields
+/// that actually changed need to be supplied.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRegisteredToolRequest {
+    /// The description the model reads to decide whether to call it.
+    pub description: Option<String>,
+    /// The client app that owns the tool.
+    pub client: Option<String>,
+}
+
 /// Edit a credential. Every field is optional, so only the fields
 /// that actually changed need to be supplied.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -3775,6 +3821,30 @@ impl From<apis::agent::CustomAgentView> for CustomAgentViewResponse {
             tools: view.tools,
             created_at: view.created_at,
             updated_at: view.updated_at,
+        }
+    }
+}
+
+impl From<apis::agent::RegisteredToolView> for RegisteredToolViewResponse {
+    fn from(view: apis::agent::RegisteredToolView) -> Self {
+        Self {
+            code: view.code,
+            description: view.description,
+            client: view.client,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+impl From<apis::agent::RegisteredToolList> for RegisteredToolListResponse {
+    fn from(list: apis::agent::RegisteredToolList) -> Self {
+        Self {
+            registered_tools: list
+                .registered_tools
+                .into_iter()
+                .map(RegisteredToolViewResponse::from)
+                .collect(),
         }
     }
 }

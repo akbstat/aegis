@@ -9,8 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, Summary, Turn, TurnRole,
-    tree,
+    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
+    Turn, TurnRole, tree,
 };
 
 fn now() -> DateTime<Utc> {
@@ -217,6 +217,62 @@ fn the_persistence_side_constructor_accepts_a_blank_field() {
     let custom_agent =
         CustomAgent::for_repository(" ".into(), " ".into(), " ".into(), Vec::new(), now(), now());
     assert_eq!(custom_agent.code, " ");
+}
+
+// ---- registered tool ----
+
+#[test]
+fn a_registered_tool_rejects_a_blank_code_description_or_client() {
+    let err = RegisteredTool::new(
+        " ".into(),
+        "Description".into(),
+        "aegis-desktop".into(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyRegisteredToolCode));
+
+    let err = RegisteredTool::new(
+        "code".into(),
+        " ".into(),
+        "aegis-desktop".into(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyRegisteredToolDescription));
+
+    let err = RegisteredTool::new(
+        "code".into(),
+        "Description".into(),
+        " ".into(),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, DomainError::EmptyRegisteredToolClient));
+}
+
+#[test]
+fn a_registered_tool_keeps_the_code_the_model_calls_it_by() {
+    let registered_tool = RegisteredTool::new(
+        "list_projects".into(),
+        "List the projects in the workspace.".into(),
+        "aegis-desktop".into(),
+        now(),
+        now(),
+    )
+    .unwrap();
+    assert_eq!(registered_tool.code, "list_projects");
+    assert_eq!(registered_tool.client, "aegis-desktop");
+}
+
+#[test]
+fn the_registered_tool_persistence_side_constructor_accepts_a_blank_field() {
+    let registered_tool =
+        RegisteredTool::for_repository(" ".into(), " ".into(), " ".into(), now(), now());
+    assert_eq!(registered_tool.code, " ");
 }
 
 // ---- credential ----

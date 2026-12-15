@@ -1,10 +1,11 @@
 # agent
 
 Stores the conversation between a user and a model, the LLM credentials the
-application calls a model with, and the custom agents the application
-initialises an agent from.
+application calls a model with, the custom agents the application
+initialises an agent from, and the register of the tools the client apps
+offer.
 
-The crate is a business lib crate: domain → usecase → adapter, behind three
+The crate is a business lib crate: domain → usecase → adapter, behind four
 `apis::agent` ports.
 
 ## Layout
@@ -15,16 +16,19 @@ src/
 │   ├── conversation.rs           the conversation — the root of the turn tree
 │   ├── credential.rs             one LLM service the application can call
 │   ├── custom_agent.rs           a named, reusable configuration of the agent
+│   ├── registered_tool.rs        the record of a tool one client app registered
 │   ├── error.rs                  DomainError
 │   ├── repository.rs             the outbound ports, and their input DTOs
 │   ├── summary.rs                the agent's account of the turns below a point
 │   ├── tree.rs                   the pure tree rules: paths, previews, summaries
 │   └── turn.rs                   turns and parts
 ├── usecase/                      orchestration of the ports.
+│   ├── authority.rs              who may act: the permission policy
 │   ├── commands.rs               what the usecases are asked to do
 │   ├── conversation_usecase.rs   the conversation rules
 │   ├── credential_usecase.rs     the credential rules, incl. the permission policy
 │   ├── custom_agent_usecase.rs   the custom agent rules, incl. the permission policy
+│   ├── registered_tool_usecase.rs the registered tool rules, incl. the permission policy
 │   ├── error.rs                  UsecaseError
 │   ├── views.rs                  what the usecases hand back
 │   └── test_support.rs           the in-memory fakes (test-only)
@@ -60,6 +64,19 @@ authenticated caller may read one, and writing one requires the admin or root
 role. Its code is its only identity, and it is what every operation addresses
 it by. The tool names are names and nothing more — a tool's description and
 argument schema belong to the desktop, where the tool's body lives.
+
+A **registered tool** is the record of a tool one client app registered: the
+code the model calls the tool by, the description the model reads, and the
+client app that owns it. It is a record of a capability, not the capability:
+the tool's body stays in the client app, and the argument schema goes with it.
+The register is where the description is kept — the client app that owns the
+tool is its producer, so the party that can change the tool is the one that
+writes the description here. The desktop carries its own copy of the
+description until it reads the register, and that copy is the duplicate. The
+register is shared by the whole application, like the credentials: every
+authenticated caller may read one, and writing one requires the admin or root
+role. Its code is its only identity, and it is what every operation addresses
+it by.
 
 The agent itself runs in the desktop app. This crate stores; it never calls a
 model.
@@ -110,11 +127,13 @@ server's `AEGIS_DATABASE_URL`.
 ```rust
 use agent::{ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
             CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
-            CustomAgentUsecase};
+            CustomAgentUsecase, RegisteredToolRepo, RegisteredToolServiceImpl,
+            RegisteredToolUsecase};
 
 let conversations = ConversationRepo::new(pool.clone());
 let credentials = CredentialRepo::new(pool.clone());
-let custom_agents = CustomAgentRepo::new(pool);
+let custom_agents = CustomAgentRepo::new(pool.clone());
+let registered_tools = RegisteredToolRepo::new(pool);
 let conversation_service = ConversationServiceImpl::new(ConversationUsecase::new(
     conversations,
     credentials.clone(),
@@ -122,6 +141,8 @@ let conversation_service = ConversationServiceImpl::new(ConversationUsecase::new
 let credential_service = CredentialServiceImpl::new(CredentialUsecase::new(credentials));
 let custom_agent_service =
     CustomAgentServiceImpl::new(CustomAgentUsecase::new(custom_agents));
+let registered_tool_service =
+    RegisteredToolServiceImpl::new(RegisteredToolUsecase::new(registered_tools));
 ```
 
 ## Adding a migration

@@ -354,6 +354,9 @@ mod tests {
                 crate::state::test_support::NullAgentCustomAgentService,
             )
                 as std::sync::Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
             domain_model: Arc::new(NullDomainModelService)
                 as Arc<dyn apis::domain_model::DomainModelService>,
             mission: Arc::new(NullMissionService) as Arc<dyn apis::mission::MissionService>,

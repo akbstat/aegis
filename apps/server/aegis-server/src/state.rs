@@ -26,6 +26,10 @@ pub struct AppState {
     /// The application's custom agents. Shared by everyone; writing one
     /// requires the admin or root role.
     pub agent_custom_agents: Arc<dyn apis::agent::CustomAgentService>,
+    /// The application's registered tools — the record of the tools the
+    /// client apps offer. Shared by everyone; writing one requires the
+    /// admin or root role.
+    pub agent_registered_tools: Arc<dyn apis::agent::RegisteredToolService>,
     pub log_ingestor: Arc<logging_utils::LogIngestor>,
 }
 
@@ -1716,6 +1720,51 @@ pub(crate) mod test_support {
             unimplemented!()
         }
         async fn delete_custom_agent(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+    }
+
+    /// A `RegisteredToolService` for tests that need an `AppState` but
+    /// never touch the tool register. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentRegisteredToolService;
+
+    #[async_trait]
+    impl apis::agent::RegisteredToolService for NullAgentRegisteredToolService {
+        async fn list_registered_tools(
+            &self,
+            _actor: &apis::agent::Actor,
+        ) -> Result<apis::agent::RegisteredToolList, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_registered_tool(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_registered_tool(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateRegisteredToolRequest,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn update_registered_tool(
+            &self,
+            _actor: &apis::agent::Actor,
+            _code: &str,
+            _req: apis::agent::UpdateRegisteredToolRequest,
+        ) -> Result<apis::agent::RegisteredToolView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_registered_tool(
             &self,
             _actor: &apis::agent::Actor,
             _code: &str,

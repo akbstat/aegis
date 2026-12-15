@@ -12,10 +12,13 @@ use uuid::Uuid;
 use chrono::{DateTime, TimeZone, Utc};
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, Summary, Turn, TurnRole,
+    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
+    Turn, TurnRole,
 };
 
-use super::row::{ConversationRow, CredentialRow, CustomAgentRow, PartRow, SummaryRow, TurnRow};
+use super::row::{
+    ConversationRow, CredentialRow, CustomAgentRow, PartRow, RegisteredToolRow, SummaryRow, TurnRow,
+};
 
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
@@ -61,7 +64,7 @@ fn table_block(sql: &str, table: &str) -> String {
 }
 
 #[test]
-fn the_schema_declares_the_six_agent_tables() {
+fn the_schema_declares_the_seven_agent_tables() {
     let sql = migration_sql();
     for table in [
         "agent_credentials",
@@ -70,6 +73,7 @@ fn the_schema_declares_the_six_agent_tables() {
         "agent_parts",
         "agent_summaries",
         "agent_custom_agents",
+        "agent_registered_tools",
     ] {
         assert!(
             sql.contains(&format!("CREATE TABLE {table} (")),
@@ -212,6 +216,45 @@ fn the_schema_refreshes_a_custom_agents_updated_at_with_a_trigger() {
     let sql = migration_sql();
     assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_custom_agents_set_updated_at()"));
     assert!(sql.contains("CREATE TRIGGER agent_custom_agents_set_updated_at"));
+}
+
+#[test]
+fn the_schema_keys_a_registered_tool_by_its_code() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_registered_tools");
+    assert!(
+        block.contains("code        TEXT PRIMARY KEY"),
+        "the code is the registered tool's only identity: {block}"
+    );
+    assert!(
+        block.contains("description TEXT NOT NULL"),
+        "a registered tool says what the model reads about it: {block}"
+    );
+    assert!(
+        block.contains("client      TEXT NOT NULL"),
+        "a registered tool names the client app that owns it: {block}"
+    );
+    assert!(
+        block.contains("created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
+        "a registered tool is stamped when it is written: {block}"
+    );
+    assert!(
+        block.contains("updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
+        "a registered tool is stamped when it changes: {block}"
+    );
+    // The register holds no argument schema: a schema without its body
+    // is half a tool.
+    assert!(
+        !block.contains("parameters") && !block.contains("schema"),
+        "the register holds the name and the description only: {block}"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_a_registered_tools_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+    assert!(sql.contains("CREATE OR REPLACE FUNCTION agent_registered_tools_set_updated_at()"));
+    assert!(sql.contains("CREATE TRIGGER agent_registered_tools_set_updated_at"));
 }
 
 // ---- row conversions ------------------------------------------------------
@@ -374,4 +417,24 @@ fn a_custom_agent_row_becomes_a_custom_agent() {
         "You review CRF forms against SDTM variables."
     );
     assert_eq!(custom_agent.tools, vec!["list_projects".to_string()]);
+}
+
+#[test]
+fn a_registered_tool_row_becomes_a_registered_tool() {
+    let row = RegisteredToolRow {
+        code: "list_projects".into(),
+        description: "List the projects in the workspace.".into(),
+        client: "aegis-desktop".into(),
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let registered_tool = RegisteredTool::try_from(row).unwrap();
+
+    assert_eq!(registered_tool.code, "list_projects");
+    assert_eq!(
+        registered_tool.description,
+        "List the projects in the workspace."
+    );
+    assert_eq!(registered_tool.client, "aegis-desktop");
 }

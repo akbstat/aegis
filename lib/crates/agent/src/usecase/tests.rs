@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::domain::{DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateSummary, DEFAULT_SYSTEM_PROMPT,
-    Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
-    UpdateCustomAgent, UsecaseError,
+    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
+    DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt,
+    SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -1697,5 +1697,277 @@ async fn an_unknown_code_is_not_found() {
     assert!(matches!(
         err,
         UsecaseError::Repository(DomainError::CustomAgentNotFound)
+    ));
+}
+
+// ---- registered tools -------------------------------------------------------
+
+/// A registered tool to create, with a code and the three fields that
+/// cannot be blank.
+fn registered_tool(code: &str) -> CreateRegisteredTool {
+    CreateRegisteredTool {
+        code: code.to_string(),
+        description: "List the projects in the workspace.".into(),
+        client: "aegis-desktop".into(),
+    }
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_register_a_tool() {
+    let harness = Harness::new();
+
+    let err = harness
+        .registered_tool_usecase
+        .create(&general(), registered_tool("list_projects"))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+    // The refusal came before the register was reached, so nothing was
+    // recorded.
+    assert!(
+        harness
+            .registered_tool_usecase
+            .list(&admin())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn an_admin_can_register_a_tool() {
+    let harness = Harness::new();
+
+    let view = harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    assert_eq!(view.code, "list_projects");
+    assert_eq!(view.description, "List the projects in the workspace.");
+    assert_eq!(view.client, "aegis-desktop");
+}
+
+#[tokio::test]
+async fn a_root_caller_can_register_a_tool() {
+    let harness = Harness::new();
+
+    let view = harness
+        .registered_tool_usecase
+        .create(&root(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    assert_eq!(view.code, "list_projects");
+}
+
+#[tokio::test]
+async fn a_registered_tool_rejects_a_blank_code_description_or_client() {
+    let harness = Harness::new();
+
+    let mut cmd = registered_tool("list_projects");
+    cmd.code = " ".into();
+    let err = harness
+        .registered_tool_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyRegisteredToolCode)
+    ));
+
+    let mut cmd = registered_tool("list_projects");
+    cmd.description = " ".into();
+    let err = harness
+        .registered_tool_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyRegisteredToolDescription)
+    ));
+
+    let mut cmd = registered_tool("list_projects");
+    cmd.client = " ".into();
+    let err = harness
+        .registered_tool_usecase
+        .create(&admin(), cmd)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyRegisteredToolClient)
+    ));
+}
+
+#[tokio::test]
+async fn a_general_user_can_read_a_registered_tool() {
+    let harness = Harness::new();
+    harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .registered_tool_usecase
+        .get(&general(), "list_projects")
+        .await
+        .unwrap();
+
+    assert_eq!(view.code, "list_projects");
+    assert_eq!(view.client, "aegis-desktop");
+}
+
+#[tokio::test]
+async fn the_registered_tools_are_listed_in_code_order() {
+    let harness = Harness::new();
+    for code in ["list_projects", "list_missions_by_project", "read_crf_form"] {
+        harness
+            .registered_tool_usecase
+            .create(&admin(), registered_tool(code))
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .registered_tool_usecase
+        .list(&general())
+        .await
+        .unwrap();
+
+    let codes: Vec<&str> = views.iter().map(|v| v.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        vec!["list_missions_by_project", "list_projects", "read_crf_form"]
+    );
+}
+
+#[tokio::test]
+async fn an_admin_can_edit_a_registered_tool() {
+    let harness = Harness::new();
+    harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .registered_tool_usecase
+        .update(
+            &admin(),
+            UpdateRegisteredTool {
+                code: "list_projects".into(),
+                description: Some("List the projects in the workspace.".into()),
+                client: Some("aegis-desktop".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.description, "List the projects in the workspace.");
+    assert_eq!(view.client, "aegis-desktop");
+}
+
+#[tokio::test]
+async fn an_update_that_omits_the_client_leaves_it_alone() {
+    let harness = Harness::new();
+    harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    let view = harness
+        .registered_tool_usecase
+        .update(
+            &admin(),
+            UpdateRegisteredTool {
+                code: "list_projects".into(),
+                description: None,
+                client: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.client, "aegis-desktop");
+    assert_eq!(view.description, "List the projects in the workspace.");
+}
+
+#[tokio::test]
+async fn a_general_user_cannot_edit_or_remove_a_registered_tool() {
+    let harness = Harness::new();
+    harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    let err = harness
+        .registered_tool_usecase
+        .update(
+            &general(),
+            UpdateRegisteredTool {
+                code: "list_projects".into(),
+                description: Some("Something else.".into()),
+                client: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Forbidden));
+
+    let err = harness
+        .registered_tool_usecase
+        .delete(&general(), "list_projects")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn an_admin_can_remove_a_registered_tool() {
+    let harness = Harness::new();
+    harness
+        .registered_tool_usecase
+        .create(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    harness
+        .registered_tool_usecase
+        .delete(&admin(), "list_projects")
+        .await
+        .unwrap();
+
+    let err = harness
+        .registered_tool_usecase
+        .get(&general(), "list_projects")
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::RegisteredToolNotFound)
+    ));
+}
+
+#[tokio::test]
+async fn an_unknown_registered_tool_code_is_not_found() {
+    let harness = Harness::new();
+
+    let err = harness
+        .registered_tool_usecase
+        .get(&general(), "nope")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::RegisteredToolNotFound)
     ));
 }

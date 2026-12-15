@@ -7,13 +7,14 @@
 
 use apis::agent::{
     Actor, AgentApiError, ConversationService, CreateConversationRequest, CreateCredentialRequest,
-    CreateCustomAgentRequest, CredentialService, CustomAgentService, PartData, PartKind,
-    SendMessageRequest, UpdateCustomAgentRequest,
+    CreateCustomAgentRequest, CreateRegisteredToolRequest, CredentialService, CustomAgentService,
+    PartData, PartKind, RegisteredToolService, SendMessageRequest, UpdateCustomAgentRequest,
 };
 use uuid::Uuid;
 
 use crate::adapter::facade::internal::{
     ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
+    RegisteredToolServiceImpl,
 };
 use crate::domain::DomainError;
 use crate::usecase::error::UsecaseError;
@@ -379,6 +380,77 @@ async fn the_custom_agent_port_maps_a_taken_code_to_its_own_failure() {
         .unwrap_err();
 
     assert!(matches!(err, AgentApiError::DuplicateCode(code) if code == "sdtm-reviewer"));
+}
+
+// ---- the registered tool port ----------------------------------------------
+
+/// A registered tool to register over the port.
+fn registered_tool(code: &str) -> CreateRegisteredToolRequest {
+    CreateRegisteredToolRequest {
+        code: code.to_string(),
+        description: "List the projects in the workspace.".into(),
+        client: "aegis-desktop".into(),
+    }
+}
+
+#[tokio::test]
+async fn the_registered_tool_port_carries_the_tool_across() {
+    let harness = Harness::new();
+    let service = RegisteredToolServiceImpl::new(harness.registered_tool_usecase);
+
+    let created = service
+        .create_registered_tool(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+
+    assert_eq!(created.code, "list_projects");
+    assert_eq!(created.description, "List the projects in the workspace.");
+    assert_eq!(created.client, "aegis-desktop");
+}
+
+#[tokio::test]
+async fn the_registered_tool_port_refuses_a_general_caller() {
+    let harness = Harness::new();
+    let service = RegisteredToolServiceImpl::new(harness.registered_tool_usecase);
+
+    let err = service
+        .create_registered_tool(&general(), registered_tool("list_projects"))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_registered_tool_port_maps_a_taken_code_to_the_duplicate_failure() {
+    let harness = Harness::new();
+    let service = RegisteredToolServiceImpl::new(harness.registered_tool_usecase);
+
+    service
+        .create_registered_tool(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap();
+    let err = service
+        .create_registered_tool(&admin(), registered_tool("list_projects"))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(err, AgentApiError::DuplicateRegisteredToolCode(code) if code == "list_projects")
+    );
+}
+
+#[tokio::test]
+async fn a_missing_registered_tool_is_not_found_over_the_port() {
+    let harness = Harness::new();
+    let service = RegisteredToolServiceImpl::new(harness.registered_tool_usecase);
+
+    let err = service
+        .get_registered_tool(&general(), "nope")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::NotFound));
 }
 
 // ---- the actor ------------------------------------------------------------

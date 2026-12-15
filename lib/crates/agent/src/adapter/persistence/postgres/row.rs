@@ -6,7 +6,8 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, Summary, Turn, TurnRole,
+    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
+    Turn, TurnRole,
 };
 
 /// A row of the `agent_conversations` table.
@@ -170,6 +171,30 @@ impl TryFrom<CustomAgentRow> for CustomAgent {
             row.description,
             row.preamble,
             row.tools,
+            row.created_at,
+            row.updated_at,
+        ))
+    }
+}
+
+/// A row of the `agent_registered_tools` table.
+#[derive(Clone, FromRow)]
+pub struct RegisteredToolRow {
+    pub code: String,
+    pub description: String,
+    pub client: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl TryFrom<RegisteredToolRow> for RegisteredTool {
+    type Error = DomainError;
+
+    fn try_from(row: RegisteredToolRow) -> Result<Self, Self::Error> {
+        Ok(RegisteredTool::for_repository(
+            row.code,
+            row.description,
+            row.client,
             row.created_at,
             row.updated_at,
         ))

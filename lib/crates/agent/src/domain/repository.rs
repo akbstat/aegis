@@ -13,7 +13,9 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Conversation, Credential, CustomAgent, DomainError, PartKind, Summary, Turn};
+use super::{
+    Conversation, Credential, CustomAgent, DomainError, PartKind, RegisteredTool, Summary, Turn,
+};
 
 /// A conversation to create, together with its system turn.
 #[derive(Debug, Clone)]
@@ -137,6 +139,30 @@ pub struct CustomAgentUpdate {
     pub description: Option<String>,
     pub preamble: Option<String>,
     pub tools: Option<Vec<String>>,
+}
+
+/// A registered tool to create.
+#[derive(Debug, Clone)]
+pub struct NewRegisteredTool {
+    pub code: String,
+    pub description: String,
+    /// The client app that owns the tool.
+    pub client: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// The fields of a registered tool that may change.
+///
+/// Every field is optional so only the fields that actually changed
+/// need to be supplied.
+///
+/// The code is the registered tool's identity and does not change; it is
+/// here only to say which registered tool is being changed.
+#[derive(Debug, Clone, Default)]
+pub struct RegisteredToolUpdate {
+    pub code: String,
+    pub description: Option<String>,
+    pub client: Option<String>,
 }
 
 /// Outbound port for the conversation tree.
@@ -280,5 +306,31 @@ pub trait CustomAgentRepository: Send + Sync {
     async fn update(&self, input: CustomAgentUpdate) -> Result<CustomAgent, DomainError>;
 
     /// Remove a custom agent.
+    async fn delete(&self, code: &str) -> Result<(), DomainError>;
+}
+
+/// Outbound port for the application's registered tools.
+///
+/// The registered tools are shared by the whole application: they belong
+/// to no user, and every operation here is unscoped by one.
+///
+/// A registered tool is named by its code, and the code is its only
+/// identity — so it, and not an id, is what these operations address
+/// it by.
+#[async_trait]
+pub trait RegisteredToolRepository: Send + Sync {
+    /// Add a registered tool. Its code must not already be taken.
+    async fn create(&self, input: NewRegisteredTool) -> Result<RegisteredTool, DomainError>;
+
+    /// One registered tool by its code.
+    async fn find(&self, code: &str) -> Result<RegisteredTool, DomainError>;
+
+    /// Every registered tool the application holds, ordered by code.
+    async fn list(&self) -> Result<Vec<RegisteredTool>, DomainError>;
+
+    /// Edit a registered tool.
+    async fn update(&self, input: RegisteredToolUpdate) -> Result<RegisteredTool, DomainError>;
+
+    /// Remove a registered tool.
     async fn delete(&self, code: &str) -> Result<(), DomainError>;
 }

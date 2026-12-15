@@ -23,17 +23,19 @@ impl CustomAgentRepo {
 
 /// Map any `sqlx::Error` from a repository query into a `DomainError`.
 ///
-/// The only unique constraint on this table is the primary key — the
-/// code itself — so a uniqueness violation is a taken code. The
-/// statement that raised it knows which code it wrote, so the failure
-/// carries that code; where no code is in hand, the failure names the
-/// constraint instead.
+/// Only the insert can violate a uniqueness constraint — the primary
+/// key, the code itself — so only the insert maps a uniqueness
+/// violation onto a taken code. The statement that raised it knows
+/// which code it wrote, so the failure carries that code. Everywhere
+/// else a uniqueness violation would mean the schema and this adapter
+/// disagree, and it is reported as what it is: an infrastructure
+/// failure.
 fn map_db_error(err: sqlx::Error, code: Option<&str>) -> DomainError {
     map_db_error_shared(err, |constraint| match code {
         Some(code) => DomainError::DuplicateCode(code.to_string()),
         None => {
             let constraint = constraint.unwrap_or("constraint");
-            DomainError::DuplicateCode(format!("(constraint {constraint})"))
+            DomainError::Repository(format!("a unique constraint was violated ({constraint})"))
         }
     })
 }
@@ -66,7 +68,7 @@ impl CustomAgentRepository for CustomAgentRepo {
         .bind(code)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|err| map_db_error(err, Some(code)))?
+        .map_err(|err| map_db_error(err, None))?
         .ok_or(DomainError::CustomAgentNotFound)?;
 
         Ok(CustomAgent::try_from(row)?)
@@ -121,7 +123,7 @@ impl CustomAgentRepository for CustomAgentRepo {
             .build_query_as::<CustomAgentRow>()
             .fetch_optional(&self.pool)
             .await
-            .map_err(|err| map_db_error(err, Some(&input.code)))?
+            .map_err(|err| map_db_error(err, None))?
             .ok_or(DomainError::CustomAgentNotFound)?;
 
         Ok(CustomAgent::try_from(row)?)
@@ -132,7 +134,7 @@ impl CustomAgentRepository for CustomAgentRepo {
             .bind(code)
             .execute(&self.pool)
             .await
-            .map_err(|err| map_db_error(err, Some(code)))?
+            .map_err(|err| map_db_error(err, None))?
             .rows_affected();
 
         if deleted == 0 {

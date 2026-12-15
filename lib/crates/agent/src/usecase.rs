@@ -6,6 +6,7 @@ pub mod conversation_usecase;
 pub mod credential_usecase;
 pub mod custom_agent_usecase;
 pub mod error;
+pub mod registered_tool_usecase;
 pub mod views;
 
 #[cfg(test)]
@@ -14,8 +15,9 @@ pub(crate) mod test_support;
 mod tests;
 
 pub use commands::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateSummary, Fork, RecordReply,
-    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
+    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
+    Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
+    UpdateCustomAgent, UpdateRegisteredTool,
 };
 pub use conversation_usecase::{
     ConversationUsecase, DEFAULT_CONVERSATION_TITLE, DEFAULT_SYSTEM_PROMPT,
@@ -23,7 +25,8 @@ pub use conversation_usecase::{
 pub use credential_usecase::CredentialUsecase;
 pub use custom_agent_usecase::CustomAgentUsecase;
 pub use error::UsecaseError;
+pub use registered_tool_usecase::RegisteredToolUsecase;
 pub use views::{
     ConversationSummaryView, ConversationView, CredentialView, CustomAgentView, PartView,
-    SummaryView, TurnView,
+    RegisteredToolView, SummaryView, TurnView,
 };
