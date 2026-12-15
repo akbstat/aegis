@@ -27,10 +27,11 @@ export function useListCustomAgents() {
  */
 export function useCustomAgent(code: string | null) {
   return useQuery<CustomAgentView, ApiError>({
-    queryKey:
-      code === null
-        ? ["agent", "customAgent", "__disabled__"]
-        : queryKeys.agent.customAgent(code),
+    // The key is built by the factory, like every other. A blank code
+    // stands for "there is no custom agent yet": no custom agent's code
+    // is blank, so the placeholder cannot collide with a real one, and
+    // the query is disabled until the form asks for it.
+    queryKey: queryKeys.agent.customAgent(code ?? ""),
     queryFn: () => {
       if (code === null) throw new Error("useCustomAgent disabled");
       return api.getAgentCustomAgent(code);

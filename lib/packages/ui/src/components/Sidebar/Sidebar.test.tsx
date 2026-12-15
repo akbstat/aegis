@@ -147,12 +147,11 @@ describe('Sidebar', () => {
 
   it('a parent that is not a link carries no chevron', () => {
     renderWithTheme(<Sidebar {...defaultProps} />);
-    expect(
-      screen.queryByLabelText('Expand Settings'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Expand Settings')).not.toBeInTheDocument();
   });
 
-  it('collapsed mode renders only icons, hides menu text', () => {    renderWithTheme(<Sidebar {...defaultProps} open={false} />);
+  it('collapsed mode renders only icons, hides menu text', () => {
+    renderWithTheme(<Sidebar {...defaultProps} open={false} />);
     expect(screen.queryByText('Home')).not.toBeInTheDocument();
     expect(screen.queryByText('Settings')).not.toBeInTheDocument();
     expect(screen.queryByText('Profile')).not.toBeInTheDocument();

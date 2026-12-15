@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Box, CircularProgress, Typography } from "@aegis/ui/mui";
+import { Alert, Box, CircularProgress, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 
+import { errorMessage } from "../../../shared/api/error";
 import { CustomAgentForm } from "../components";
 import {
   useCreateCustomAgent,
   useCustomAgent,
   useListRegisteredTools,
+  useLocalAgentTools,
   useUpdateCustomAgent,
 } from "../data";
 
@@ -32,6 +34,7 @@ export function CustomAgentEditPage({ mode, code }: CustomAgentEditPageProps) {
 
   const agent = useCustomAgent(mode === "edit" ? (code ?? null) : null);
   const registeredTools = useListRegisteredTools();
+  const localTools = useLocalAgentTools();
   const createCustomAgent = useCreateCustomAgent();
   const updateCustomAgent = useUpdateCustomAgent();
 
@@ -45,10 +48,15 @@ export function CustomAgentEditPage({ mode, code }: CustomAgentEditPageProps) {
     void agent.refetch();
   }, [mode, code, agent]);
 
+  // The form is the custom agent's own facts, so it waits for them. The
+  // read is manual, so "waiting" means waiting for the answer rather
+  // than for a fetch to start.
+  const waitingForTheAgent =
+    mode === "edit" && agent.data === undefined && !agent.isError;
   const ready =
-    mode === "create"
-      ? !registeredTools.isLoading
-      : !agent.isLoading && !registeredTools.isLoading;
+    !waitingForTheAgent &&
+    !registeredTools.isLoading &&
+    !registeredTools.isError;
 
   function goBack() {
     navigate({ to: "/agent/custom-agents" });
@@ -62,6 +70,22 @@ export function CustomAgentEditPage({ mode, code }: CustomAgentEditPageProps) {
           : t("agent.customAgent.edit.title")}
       </Typography>
 
+      {agent.isError && (
+        <Alert severity="error">
+          {t("agent.customAgent.loadFailed", {
+            message: errorMessage(agent.error),
+          })}
+        </Alert>
+      )}
+
+      {registeredTools.isError && (
+        <Alert severity="error">
+          {t("agent.registeredTool.loadFailed", {
+            message: errorMessage(registeredTools.error),
+          })}
+        </Alert>
+      )}
+
       {!ready ? (
         <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
           <CircularProgress />
@@ -71,6 +95,7 @@ export function CustomAgentEditPage({ mode, code }: CustomAgentEditPageProps) {
           mode={mode}
           row={agent.data ?? null}
           registeredTools={registeredTools.data ?? []}
+          implementedCodes={(localTools.data ?? []).map((tool) => tool.code)}
           mutationError={
             (mode === "create"
               ? createCustomAgent.error

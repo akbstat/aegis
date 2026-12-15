@@ -209,6 +209,58 @@ describe("RegisteredToolListPage", () => {
     });
   });
 
+  it("starts the description from the catalogue's own when a code is picked", async () => {
+    await renderList({
+      list_local_agent_tools: () => [
+        {
+          code: "list_projects",
+          description: "List the projects in the workspace.",
+        },
+      ],
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /create tool/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: /^code$/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "list_projects" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: /^description$/i }),
+    ).toHaveValue("List the projects in the workspace.");
+  });
+
+  it("leaves a description the administrator wrote alone", async () => {
+    await renderList({
+      list_local_agent_tools: () => [
+        {
+          code: "list_projects",
+          description: "List the projects in the workspace.",
+        },
+      ],
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /create tool/i }),
+    );
+    const description = await screen.findByRole("textbox", {
+      name: /^description$/i,
+    });
+    await userEvent.type(description, "my own words");
+    await userEvent.click(
+      screen.getByRole("combobox", { name: /^code$/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "list_projects" }),
+    );
+
+    expect(description).toHaveValue("my own words");
+  });
+
   it("asks before it removes a tool, and names it", async () => {
     await renderList();
 

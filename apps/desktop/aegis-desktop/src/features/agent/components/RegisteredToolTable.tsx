@@ -97,10 +97,7 @@ export function RegisteredToolTable({
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   <span>{row.code}</span>
                   {implementedCodes.includes(row.code) && (
-                    <Chip
-                      size="small"
-                      label={t("agent.registeredTool.implemented")}
-                    />
+                    <Chip size="small" label={t("agent.tool.implemented")} />
                   )}
                 </Box>
               </TableCell>

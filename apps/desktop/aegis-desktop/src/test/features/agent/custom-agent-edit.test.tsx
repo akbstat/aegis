@@ -309,6 +309,22 @@ describe("CustomAgentEditPage (modifying)", () => {
     });
   });
 
+  it("marks the tools this build implements", async () => {
+    await renderEdit(builder, {
+      list_local_agent_tools: () => [
+        {
+          code: "create_crf_annotation",
+          description: "Write an annotation against a CRF form.",
+        },
+      ],
+    });
+
+    const row = (
+      await screen.findByText("create_crf_annotation")
+    ).closest("tr")!;
+    expect(within(row).getByText(/implemented/i)).toBeInTheDocument();
+  });
+
   it("lists every registered tool, of every client app", async () => {
     await renderEdit(builder, {
       list_agent_registered_tools: () => [

@@ -9,6 +9,7 @@ import {
   RegisteredToolTable,
 } from "../components";
 import {
+  DESKTOP_CLIENT_APP,
   useCreateRegisteredTool,
   useDeleteRegisteredTool,
   useListRegisteredTools,
@@ -63,9 +64,10 @@ export function RegisteredToolListPage() {
           localTools={localTools.data ?? []}
           onClose={() => setDrawer(null)}
           onCreate={(input) =>
-            createRegisteredTool.mutate(input, {
-              onSuccess: () => setDrawer(null),
-            })
+            createRegisteredTool.mutate(
+              { ...input, client: DESKTOP_CLIENT_APP },
+              { onSuccess: () => setDrawer(null) },
+            )
           }
           onUpdate={(body) => {
             if (drawer.mode !== "edit") return;

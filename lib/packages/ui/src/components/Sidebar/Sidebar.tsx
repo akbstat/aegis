@@ -19,6 +19,7 @@ import {
   FormatIndentDecrease,
   FormatIndentIncrease,
 } from '@mui/icons-material';
+import { interpolate } from '../../i18n/registry';
 import type { SidebarProps, MenuItem } from './types';
 
 export function Sidebar({
@@ -128,7 +129,7 @@ function SidebarMenuItem({
     else onNavigate?.(item.link);
   };
 
-  const named = (template: string) => template.replace('{title}', item.title);
+  const named = (template: string) => interpolate(template, { title: item.title });
 
   const button = (
     <ListItemButton onClick={handleClick} sx={{ flexGrow: 1 }}>

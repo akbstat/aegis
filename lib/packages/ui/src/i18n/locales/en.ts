@@ -299,6 +299,7 @@ export const en = {
   'agent.customAgent.tools.col.description': 'Description',
   'agent.customAgent.tools.notRegistered': 'not registered',
   'agent.customAgent.tools.select': 'Allow {code}',
+  'agent.tool.implemented': 'implemented',
 
   'agent.registeredTool.title': 'Agent tools',
   'agent.registeredTool.empty':
@@ -324,7 +325,6 @@ export const en = {
   'agent.registeredTool.field.description': 'Description',
   'agent.registeredTool.descriptionNote':
     'This is the description the register holds. The description the model reads lives in the code of the desktop until the desktop reads the register.',
-  'agent.registeredTool.implemented': 'implemented',
 
   'agent.chat.title': 'Agent chat',
   'agent.chat.composer.placeholder': 'Type a message',

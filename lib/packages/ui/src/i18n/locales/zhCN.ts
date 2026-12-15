@@ -281,6 +281,7 @@ export const zhCN = {
   'agent.customAgent.tools.col.description': '描述',
   'agent.customAgent.tools.notRegistered': '未登记',
   'agent.customAgent.tools.select': '允许调用 {code}',
+  'agent.tool.implemented': '已实现',
 
   'agent.registeredTool.title': '智能体工具',
   'agent.registeredTool.empty': '登记表为空。工具由人工登记。',
@@ -302,7 +303,6 @@ export const zhCN = {
   'agent.registeredTool.field.description': '描述',
   'agent.registeredTool.descriptionNote':
     '这里是登记表所保存的描述。模型读到的描述仍来自桌面端自身的代码，直到桌面端开始读取登记表。',
-  'agent.registeredTool.implemented': '已实现',
 
   'agent.chat.title': '智能助手对话',
   'agent.chat.composer.placeholder': '输入消息',

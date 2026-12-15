@@ -14,6 +14,7 @@ import {
   People as PeopleIcon,
   Psychology as PsychologyIcon,
   Settings as SettingsIcon,
+  SmartToy as SmartToyIcon,
   Workspaces as WorkspacesIcon,
 } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
@@ -26,7 +27,7 @@ const ProjectsMenuIcon = () => <WorkspacesIcon />;
 const SettingsMenuIcon = () => <SettingsIcon />;
 const ManagementMenuIcon = () => <AdminPanelSettingsIcon />;
 const UsersMenuIcon = () => <PeopleIcon />;
-const AgentConfigurationsMenuIcon = () => <PsychologyIcon />;
+const AgentConfigurationsMenuIcon = () => <SmartToyIcon />;
 const AgentCredentialsMenuIcon = () => <KeyIcon />;
 const AgentCustomAgentsMenuIcon = () => <PsychologyIcon />;
 const AgentToolsMenuIcon = () => <BuildIcon />;

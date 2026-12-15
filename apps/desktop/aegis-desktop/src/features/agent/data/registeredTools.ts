@@ -10,6 +10,15 @@ import {
 import { queryKeys } from "../../../shared/query";
 
 /**
+ * The client app the desktop registers its tools under.
+ *
+ * The client app is a plain code on the row, not an entity of its own,
+ * so a new client app needs no server release. Today the desktop
+ * records every tool it writes under this one.
+ */
+export const DESKTOP_CLIENT_APP = "aegis-desktop";
+
+/**
  * Every registered tool the application holds.
  */
 export function useListRegisteredTools() {

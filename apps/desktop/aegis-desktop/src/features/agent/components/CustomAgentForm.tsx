@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   Paper,
   Tab,
   Table,
@@ -19,7 +20,11 @@ import {
 import { useI18n } from "@aegis/ui/i18n";
 
 import { errorMessage } from "../../../shared/api/error";
-import type { CustomAgentView, RegisteredToolView } from "../../../shared/api";
+import type {
+  ApiError,
+  CustomAgentView,
+  RegisteredToolView,
+} from "../../../shared/api";
 
 /** What the form hands up when it is saved. */
 export interface CustomAgentFormValues {
@@ -35,9 +40,11 @@ export interface CustomAgentFormProps {
   row: CustomAgentView | null;
   /** Every registered tool — the whole register, of every client app. */
   registeredTools: RegisteredToolView[];
+  /** The codes this build of the desktop implements. */
+  implementedCodes: string[];
   onSubmit: (values: CustomAgentFormValues) => void;
   onCancel: () => void;
-  mutationError: unknown;
+  mutationError: ApiError | null;
   mutationPending: boolean;
 }
 
@@ -58,6 +65,7 @@ export function CustomAgentForm({
   mode,
   row,
   registeredTools,
+  implementedCodes,
   onSubmit,
   onCancel,
   mutationError,
@@ -166,7 +174,17 @@ export function CustomAgentForm({
                 <TableBody>
                   {registeredTools.map((tool) => (
                     <TableRow key={tool.code} hover>
-                      <TableCell>{tool.code}</TableCell>
+                      <TableCell>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <span>{tool.code}</span>
+                          {implementedCodes.includes(tool.code) && (
+                            <Chip
+                              size="small"
+                              label={t("agent.tool.implemented")}
+                            />
+                          )}
+                        </Box>
+                      </TableCell>
                       <TableCell>{tool.description}</TableCell>
                       <TableCell>
                         <Checkbox

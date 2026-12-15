@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CustomAgentEditPage } from "../../../../../features/agent/pages/CustomAgentEditPage";
+import { CustomAgentEditPage } from "../../../../../features/agent";
 
 export const Route = createFileRoute(
   "/_authed/_layout/agent/custom-agents/$code",
