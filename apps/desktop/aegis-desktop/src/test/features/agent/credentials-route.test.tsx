@@ -81,19 +81,19 @@ function renderRoot(initialEntries: string[]) {
   });
 }
 
-describe("/management/agent/credentials", () => {
+describe("/agent/credentials", () => {
   it("renders the credentials page for an admin user", async () => {
     mockCommands({
       is_logged_in: () => true,
       current_user: () => adminUser,
       list_agent_credentials: () => [],
     });
-    const { router } = await renderRoot(["/management/agent/credentials"]);
+    const { router } = await renderRoot(["/agent/credentials"]);
 
     expect(
       await screen.findByRole("heading", { name: /agent credentials/i }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/management/agent/credentials");
+    expect(router.state.location.pathname).toBe("/agent/credentials");
   });
 
   it("redirects to / when a general user navigates directly", async () => {
@@ -101,19 +101,23 @@ describe("/management/agent/credentials", () => {
       is_logged_in: () => true,
       current_user: () => generalUser,
     });
-    const { router } = await renderRoot(["/management/agent/credentials"]);
+    const { router } = await renderRoot(["/agent/credentials"]);
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
-  it("lists Agent credentials in the Management submenu for an admin", async () => {
+  it("lists Agent credentials in the Agent Configurations section for an admin", async () => {
     mockCommands({
       is_logged_in: () => true,
       current_user: () => adminUser,
     });
     await renderRoot(["/"]);
 
-    await userEvent.click(await screen.findByText("Management"));
+    // The section's own row opens the hub; its chevron expands the
+    // three entries under it.
+    await userEvent.click(
+      await screen.findByLabelText("Expand Agent Configurations"),
+    );
     expect(await screen.findByText("Agent credentials")).toBeInTheDocument();
   });
 });

@@ -146,6 +146,8 @@ describe("AppLayout (role-based menu visibility)", () => {
     expect(await screen.findByText("Knowledge Base")).toBeInTheDocument();
     // Management is gated behind admin/root — must not be present.
     expect(screen.queryByText("Management")).not.toBeInTheDocument();
+    // And so is the agent's own section.
+    expect(screen.queryByText("Agent Configurations")).not.toBeInTheDocument();
   });
 
   it("shows the Knowledge Base entry for an admin user", async () => {
@@ -154,6 +156,7 @@ describe("AppLayout (role-based menu visibility)", () => {
 
     expect(await screen.findByText("Knowledge Base")).toBeInTheDocument();
     expect(await screen.findByText("Management")).toBeInTheDocument();
+    expect(await screen.findByText("Agent Configurations")).toBeInTheDocument();
   });
 
   it("shows the Knowledge Base entry for a root user", async () => {
@@ -162,6 +165,26 @@ describe("AppLayout (role-based menu visibility)", () => {
 
     expect(await screen.findByText("Knowledge Base")).toBeInTheDocument();
     expect(await screen.findByText("Management")).toBeInTheDocument();
+    expect(await screen.findByText("Agent Configurations")).toBeInTheDocument();
+  });
+
+  it("opens the agent hub from the section's own row", async () => {
+    mockUser("admin");
+    const { router } = await renderRoot(["/"]);
+
+    await userEvent.click(await screen.findByText("Agent Configurations"));
+
+    expect(router.state.location.pathname).toBe("/agent");
+  });
+
+  it("keeps the agent credentials out of the Management section", async () => {
+    mockUser("admin");
+    await renderRoot(["/"]);
+
+    await userEvent.click(await screen.findByText("Management"));
+    // The management section keeps the users, and only the users.
+    expect(await screen.findByText("Users")).toBeInTheDocument();
+    expect(screen.queryByText("Agent credentials")).not.toBeInTheDocument();
   });
 
   it("still surfaces Knowledge Base when current_user has not yet resolved", async () => {

@@ -6,11 +6,13 @@ import {
   AccountTree as AccountTreeIcon,
   AdminPanelSettings as AdminPanelSettingsIcon,
   Bookmark as BookmarkIcon,
+  Build as BuildIcon,
   Description as DescriptionIcon,
   Home as HomeIcon,
   Key as KeyIcon,
   LibraryBooks as LibraryBooksIcon,
   People as PeopleIcon,
+  Psychology as PsychologyIcon,
   Settings as SettingsIcon,
   Workspaces as WorkspacesIcon,
 } from "@aegis/ui/icons";
@@ -24,7 +26,10 @@ const ProjectsMenuIcon = () => <WorkspacesIcon />;
 const SettingsMenuIcon = () => <SettingsIcon />;
 const ManagementMenuIcon = () => <AdminPanelSettingsIcon />;
 const UsersMenuIcon = () => <PeopleIcon />;
+const AgentConfigurationsMenuIcon = () => <PsychologyIcon />;
 const AgentCredentialsMenuIcon = () => <KeyIcon />;
+const AgentCustomAgentsMenuIcon = () => <PsychologyIcon />;
+const AgentToolsMenuIcon = () => <BuildIcon />;
 const KnowledgeBaseMenuIcon = () => <LibraryBooksIcon />;
 const MetadataMenuIcon = () => <DescriptionIcon />;
 const TemplatesMenuIcon = () => <AccountTreeIcon />;
@@ -55,10 +60,31 @@ export function AppLayout() {
         title: t("nav.management.users"),
         icon: UsersMenuIcon,
       },
+    ],
+  };
+
+  // The agent's records have a section of their own: a group of three
+  // entries, and a hub of its own that the section's own row opens.
+  const agentEntry: MenuItem = {
+    link: "/agent",
+    title: t("nav.agentConfigurations"),
+    icon: AgentConfigurationsMenuIcon,
+    navigates: true,
+    subMenu: [
       {
-        link: "/management/agent/credentials",
-        title: t("nav.management.agentCredentials"),
+        link: "/agent/credentials",
+        title: t("nav.agentConfigurations.credentials"),
         icon: AgentCredentialsMenuIcon,
+      },
+      {
+        link: "/agent/custom-agents",
+        title: t("nav.agentConfigurations.customAgents"),
+        icon: AgentCustomAgentsMenuIcon,
+      },
+      {
+        link: "/agent/tools",
+        title: t("nav.agentConfigurations.tools"),
+        icon: AgentToolsMenuIcon,
       },
     ],
   };
@@ -97,6 +123,7 @@ export function AppLayout() {
     ? [
         ...baseMenu.slice(0, 3), // Home, Projects, Knowledge Base
         managementEntry, // Management (submenu: Users)
+        agentEntry, // Agent Configurations (submenu: the three entries)
         ...baseMenu.slice(3), // Settings
       ]
     : baseMenu;
