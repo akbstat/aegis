@@ -9,6 +9,16 @@ export const queryKeys = {
   agent: {
     credentials: () => ["agent", "credentials"] as const,
     credential: (id: string) => ["agent", "credential", id] as const,
+    // The custom agent registry, and the register of registered tools.
+    // Both are keyed by their code rather than by an identifier.
+    customAgents: () => ["agent", "customAgents"] as const,
+    customAgent: (code: string) => ["agent", "customAgent", code] as const,
+    registeredTools: () => ["agent", "registeredTools"] as const,
+    registeredTool: (code: string) =>
+      ["agent", "registeredTool", code] as const,
+    // The tools this build of the desktop implements. This key guards a
+    // local read, not a server request.
+    localTools: () => ["agent", "localTools"] as const,
     // The conversation list, and one conversation's tree.
     conversations: () => ["agent", "conversations"] as const,
     conversation: (id: string) => ["agent", "conversation", id] as const,

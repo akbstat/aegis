@@ -13,6 +13,7 @@ pub mod dto;
 pub mod healthz;
 pub mod log_ingest;
 pub mod mission;
+pub mod path;
 pub mod project;
 pub mod project_sdtm;
 pub mod structures;

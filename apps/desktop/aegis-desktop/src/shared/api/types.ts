@@ -993,6 +993,92 @@ export interface UpdateCredentialBody {
   contextWindow?: number | null;
 }
 
+// ---- agent custom agents ----------------------------------------------
+//
+// Wire types for the custom agent registry. They mirror the Rust DTOs
+// in `src-tauri/src/http/agent/custom_agent.rs` field for field.
+
+/**
+ * One custom agent: a named, reusable configuration of the agent — what
+ * it is for, the instructions it carries, and the names of the tools it
+ * may call.
+ */
+export interface CustomAgentView {
+  /** The code that names the custom agent. */
+  code: string;
+  description: string;
+  /** The instructions the custom agent carries. */
+  preamble: string;
+  /**
+   * The names of the tools it may call. Names, and nothing more: the
+   * server checks none of them against the register, so a name the
+   * register does not hold is legal here.
+   */
+  tools: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCustomAgentInput {
+  code: string;
+  description: string;
+  preamble: string;
+  tools: string[];
+}
+
+/**
+ * The fields a change may make. The code is not among them: it is the
+ * custom agent's only identity and it does not change.
+ */
+export interface UpdateCustomAgentBody {
+  description?: string;
+  preamble?: string;
+  /** Absent leaves the names alone; an empty list names no tools. */
+  tools?: string[];
+}
+
+// ---- agent registered tools -------------------------------------------
+//
+// Wire types for the register of registered tools. They mirror the Rust
+// DTOs in `src-tauri/src/http/agent/registered_tool.rs` field for field.
+
+/** A record of a tool one client app registered. */
+export interface RegisteredToolView {
+  /** The code the model calls the tool by. */
+  code: string;
+  /** The description the model reads to decide whether to call it. */
+  description: string;
+  /** The client app that owns the tool. */
+  client: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateRegisteredToolInput {
+  code: string;
+  description: string;
+  client: string;
+}
+
+/**
+ * The fields a change may make. The code is not among them. The client
+ * app is left out of the request when it is not wanted, so that a tool
+ * another client app registered is not silently re-owned.
+ */
+export interface UpdateRegisteredToolBody {
+  description?: string;
+  client?: string;
+}
+
+/**
+ * One tool this build of the desktop implements: the code the model
+ * calls it by, and the description the model reads.
+ */
+export interface LocalAgentTool {
+  code: string;
+  description: string;
+}
+
 // ---- agent conversation ------------------------------------------------
 //
 // Wire types for the agent's conversation namespace. They mirror the
