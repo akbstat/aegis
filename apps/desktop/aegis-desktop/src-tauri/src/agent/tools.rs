@@ -1,4 +1,5 @@
-//! The general tool wrapper, and the two tools the agent ships with.
+//! The general tool wrapper, the tools the agent ships with, and the
+//! catalogue of them.
 //!
 //! The wrapper is general: it turns any function with the shape of a
 //! command implementation into a tool the model can call. It takes the
@@ -9,14 +10,18 @@
 //! the answer into the model's JSON. It produces the runner's
 //! [`ToolSpec`], so the desktop never names a provider type.
 //!
-//! The two tools this ships are **read-only**: they list the projects,
-//! and they list a project's missions. The mission-kind argument is
+//! The tools this ships are **read-only**: they list the projects, and
+//! they list a project's missions. The mission-kind argument is
 //! taken as the wire's own string form, so a value the model invents
 //! is rejected by the command's existing parse rather than by a schema
 //! the model cannot satisfy.
 //!
+//! The CRF's tools live in [`crf`], beside this module.
+//!
 //! A tool's failure reaches the model as a plain message. The detail
 //! behind it stays in the log.
+
+pub mod crf;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -33,6 +38,19 @@ use crate::http::dto::ApiError;
 use crate::http::mission::MissionViewResponse;
 use crate::http::project::ProjectViewResponse;
 use crate::state::{Caller, RequestContext, SharedAppState};
+
+/// A tool's code and description, written once.
+///
+/// The code is the name the model calls the tool by, and the string a
+/// custom agent names when it says the agent may call it. The
+/// description is what the model reads to decide whether to call the
+/// tool. Both are written here, once, so that the catalogue the
+/// application shows and the tool the model calls cannot drift apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolDescriptor {
+    pub code: &'static str,
+    pub description: &'static str,
+}
 
 /// The arguments of a tool that takes none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -86,11 +104,24 @@ where
 }
 
 /// The tool that lists the projects in the workspace.
+const LIST_PROJECTS: ToolDescriptor = ToolDescriptor {
+    code: "list_projects",
+    description: "List the projects in the workspace: each project's code, description and \
+                  language. Read-only — it changes nothing.",
+};
+
+/// The tool that lists a project's missions.
+const LIST_MISSIONS_BY_PROJECT: ToolDescriptor = ToolDescriptor {
+    code: "list_missions_by_project",
+    description: "List a project's missions — the work outstanding on it. Narrow the list with \
+                  the optional mission kind. Read-only — it changes nothing.",
+};
+
+/// The tool that lists the projects in the workspace.
 pub fn list_projects(app_state: Arc<SharedAppState>) -> ToolSpec {
     tool::<NoArguments, Vec<ProjectViewResponse>, _, _>(
-        "list_projects",
-        "List the projects in the workspace: each project's code, description and \
-         language. Read-only — it changes nothing.",
+        LIST_PROJECTS.code,
+        LIST_PROJECTS.description,
         json!({ "type": "object", "properties": {} }),
         move |_arguments: NoArguments| {
             let app_state = Arc::clone(&app_state);
@@ -110,9 +141,8 @@ pub fn list_projects(app_state: Arc<SharedAppState>) -> ToolSpec {
 /// The tool that lists a project's missions.
 pub fn list_missions_by_project(app_state: Arc<SharedAppState>) -> ToolSpec {
     tool::<ListMissionsArguments, Vec<MissionViewResponse>, _, _>(
-        "list_missions_by_project",
-        "List a project's missions — the work outstanding on it. Narrow the list with \
-         the optional mission kind. Read-only — it changes nothing.",
+        LIST_MISSIONS_BY_PROJECT.code,
+        LIST_MISSIONS_BY_PROJECT.description,
         json!({
             "type": "object",
             "properties": {
@@ -148,13 +178,24 @@ pub fn list_missions_by_project(app_state: Arc<SharedAppState>) -> ToolSpec {
     )
 }
 
+/// Every tool this build of the desktop implements.
+///
+/// The catalogue is what the application shows: the codes a custom agent
+/// may name and the descriptions an administrator reads. It is built
+/// from the same descriptors the tools are built from, so it cannot
+/// drift from them.
+pub fn catalogue() -> Vec<ToolDescriptor> {
+    let mut all = vec![LIST_PROJECTS, LIST_MISSIONS_BY_PROJECT];
+    all.extend(crf::catalogue());
+    all
+}
+
 /// The message the model reads when a tool fails.
 ///
-/// A validation failure is the model's own doing, so it is told what
-/// was wrong with it. A transport failure is not: the model is told
-/// plainly that the tool could not run, and the detail stays in the
-/// log.
-fn failure(what: &str, error: &ApiError) -> ToolFailure {
+/// A validation failure is the model's own doing, so it is told what was
+/// wrong with it. A transport failure is not: the model is told plainly
+/// that the tool could not run, and the detail stays in the log.
+pub(super) fn failure(what: &str, error: &ApiError) -> ToolFailure {
     tracing::error!(error = %error, "the tool failed: {what}");
     match error {
         ApiError::Parse { message } => ToolFailure::new(format!("{what} was refused: {message}")),
@@ -407,5 +448,18 @@ mod tests {
             "the transport error's detail reached the model: {}",
             failure.message
         );
+    }
+
+    #[test]
+    fn the_catalogue_names_every_tool_the_desktop_implements() {
+        let codes: Vec<&str> = catalogue()
+            .iter()
+            .map(|descriptor| descriptor.code)
+            .collect();
+
+        assert_eq!(codes.len(), 16);
+        assert!(codes.contains(&"list_projects"));
+        assert!(codes.contains(&"list_missions_by_project"));
+        assert!(codes.contains(&"get_crf_form_details"));
     }
 }
