@@ -106,6 +106,19 @@ describe("/agent/credentials", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
+  it("goes back to the hub with the back control", async () => {
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => adminUser,
+      list_agent_credentials: () => [],
+    });
+    const { router } = await renderRoot(["/agent/credentials"]);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^back$/i }));
+
+    expect(router.state.location.pathname).toBe("/agent");
+  });
+
   it("is reached through the agent's entry in the management section", async () => {
     mockCommands({
       is_logged_in: () => true,

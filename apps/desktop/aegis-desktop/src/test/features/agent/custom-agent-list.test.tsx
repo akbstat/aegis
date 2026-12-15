@@ -148,6 +148,14 @@ describe("CustomAgentListPage", () => {
     );
   });
 
+  it("goes back to the hub with the back control", async () => {
+    const { router } = await renderList();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^back$/i }));
+
+    expect(router.state.location.pathname).toBe("/agent");
+  });
+
   it("asks before it removes a custom agent, and names it", async () => {
     await renderList();
 

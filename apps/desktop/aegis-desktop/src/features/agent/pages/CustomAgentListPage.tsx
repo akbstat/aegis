@@ -7,6 +7,7 @@ import type { CustomAgentView } from "../../../shared/api";
 import {
   CustomAgentTable,
   DeleteCustomAgentDialog,
+  PageBackButton,
 } from "../components";
 import { useDeleteCustomAgent, useListCustomAgents } from "../data";
 
@@ -25,7 +26,10 @@ export function CustomAgentListPage() {
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography variant="h5">{t("agent.customAgent.title")}</Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <PageBackButton onBack={() => navigate({ to: "/agent" })} />
+        <Typography variant="h5">{t("agent.customAgent.title")}</Typography>
+      </Box>
 
       <CustomAgentTable
         rows={customAgents.data ?? []}

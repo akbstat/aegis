@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { Alert, Box, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 
@@ -16,6 +17,7 @@ import {
   CredentialDrawer,
   CredentialTable,
   DeleteCredentialDialog,
+  PageBackButton,
 } from "../components";
 
 type DrawerState = { mode: "create" } | { mode: "edit"; row: CredentialView } | null;
@@ -28,6 +30,7 @@ type DrawerState = { mode: "create" } | { mode: "edit"; row: CredentialView } | 
  */
 export function AgentCredentialListPage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const credentials = useListCredentials();
   const createCredential = useCreateCredential();
   const activateCredential = useActivateCredential();
@@ -63,7 +66,10 @@ export function AgentCredentialListPage() {
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography variant="h5">{t("agent.credential.title")}</Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <PageBackButton onBack={() => navigate({ to: "/agent" })} />
+        <Typography variant="h5">{t("agent.credential.title")}</Typography>
+      </Box>
 
       {activateCredential.error && (
         <Alert severity="error">

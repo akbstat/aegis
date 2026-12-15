@@ -209,6 +209,14 @@ describe("RegisteredToolListPage", () => {
     });
   });
 
+  it("goes back to the hub with the back control", async () => {
+    const { router } = await renderList();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^back$/i }));
+
+    expect(router.state.location.pathname).toBe("/agent");
+  });
+
   it("starts the description from the catalogue's own when a code is picked", async () => {
     await renderList({
       list_local_agent_tools: () => [

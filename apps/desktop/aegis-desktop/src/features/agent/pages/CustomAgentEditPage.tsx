@@ -4,7 +4,7 @@ import { Alert, Box, CircularProgress, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 
 import { errorMessage } from "../../../shared/api/error";
-import { CustomAgentForm } from "../components";
+import { CustomAgentForm, PageBackButton } from "../components";
 import {
   useCreateCustomAgent,
   useCustomAgent,
@@ -64,11 +64,14 @@ export function CustomAgentEditPage({ mode, code }: CustomAgentEditPageProps) {
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography variant="h5">
-        {mode === "create"
-          ? t("agent.customAgent.create.title")
-          : t("agent.customAgent.edit.title")}
-      </Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <PageBackButton onBack={() => navigate({ to: "/agent/custom-agents" })} />
+        <Typography variant="h5">
+          {mode === "create"
+            ? t("agent.customAgent.create.title")
+            : t("agent.customAgent.edit.title")}
+        </Typography>
+      </Box>
 
       {agent.isError && (
         <Alert severity="error">

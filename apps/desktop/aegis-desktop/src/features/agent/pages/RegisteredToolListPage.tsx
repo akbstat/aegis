@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { Box, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 
 import type { RegisteredToolView } from "../../../shared/api";
 import {
   DeleteRegisteredToolDialog,
+  PageBackButton,
   RegisteredToolDrawer,
   RegisteredToolTable,
 } from "../components";
@@ -28,6 +30,7 @@ type DrawerState = { mode: "create" } | { mode: "edit"; row: RegisteredToolView 
  */
 export function RegisteredToolListPage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const registeredTools = useListRegisteredTools();
   const localTools = useLocalAgentTools();
   const createRegisteredTool = useCreateRegisteredTool();
@@ -43,7 +46,10 @@ export function RegisteredToolListPage() {
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography variant="h5">{t("agent.registeredTool.title")}</Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <PageBackButton onBack={() => navigate({ to: "/agent" })} />
+        <Typography variant="h5">{t("agent.registeredTool.title")}</Typography>
+      </Box>
 
       <RegisteredToolTable
         rows={registeredTools.data ?? []}

@@ -114,6 +114,14 @@ async function renderEdit(
 }
 
 describe("CustomAgentEditPage (creating)", () => {
+  it("goes back to the list with the back control", async () => {
+    const { router } = await renderCreate();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^back$/i }));
+
+    expect(router.state.location.pathname).toBe("/agent/custom-agents");
+  });
+
   it("says that it is creating a custom agent", async () => {
     await renderCreate();
 
