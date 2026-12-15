@@ -13,7 +13,12 @@ import {
   Collapse,
   Tooltip,
 } from '@mui/material';
-import { FormatIndentDecrease, FormatIndentIncrease } from '@mui/icons-material';
+import {
+  ExpandLess,
+  ExpandMore,
+  FormatIndentDecrease,
+  FormatIndentIncrease,
+} from '@mui/icons-material';
 import type { SidebarProps, MenuItem } from './types';
 
 export function Sidebar({
@@ -26,6 +31,8 @@ export function Sidebar({
   footer,
   width = 240,
   collapsedWidth = 56,
+  expandLabel,
+  collapseLabel,
 }: SidebarProps) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const drawerWidth = open ? width : collapsedWidth;
@@ -75,6 +82,8 @@ export function Sidebar({
             expanded={expandedKeys.has(item.link)}
             onToggle={() => toggleExpanded(item.link)}
             onNavigate={onNavigate}
+            expandLabel={expandLabel}
+            collapseLabel={collapseLabel}
           />
         ))}
       </List>
@@ -94,6 +103,8 @@ interface SidebarMenuItemProps {
   expanded: boolean;
   onToggle: () => void;
   onNavigate?: (link: string) => void;
+  expandLabel: string;
+  collapseLabel: string;
 }
 
 function SidebarMenuItem({
@@ -102,17 +113,25 @@ function SidebarMenuItem({
   expanded,
   onToggle,
   onNavigate,
+  expandLabel,
+  collapseLabel,
 }: SidebarMenuItemProps) {
   const hasSubmenu = !!item.subMenu?.length;
   const Icon = item.icon;
+  // A group that is also a link: the row opens the link, and the
+  // chevron beside it expands the children. A plain group toggles when
+  // its row is clicked and never navigates.
+  const isGroupAndLink = hasSubmenu && item.navigates === true;
 
   const handleClick = () => {
-    if (hasSubmenu) onToggle();
+    if (hasSubmenu && !isGroupAndLink) onToggle();
     else onNavigate?.(item.link);
   };
 
+  const named = (template: string) => template.replace('{title}', item.title);
+
   const button = (
-    <ListItemButton onClick={handleClick}>
+    <ListItemButton onClick={handleClick} sx={{ flexGrow: 1 }}>
       <ListItemIcon>
         <Icon />
       </ListItemIcon>
@@ -122,13 +141,23 @@ function SidebarMenuItem({
 
   return (
     <>
-      <ListItem disablePadding>
+      <ListItem disablePadding sx={{ display: 'flex', alignItems: 'center' }}>
         {open ? (
           button
         ) : (
           <Tooltip title={item.title} placement="right">
-            <span>{button}</span>
+            <span style={{ flexGrow: 1 }}>{button}</span>
           </Tooltip>
+        )}
+        {open && isGroupAndLink && (
+          <IconButton
+            size="small"
+            aria-label={named(expanded ? collapseLabel : expandLabel)}
+            onClick={onToggle}
+            sx={{ mr: 1 }}
+          >
+            {expanded ? <ExpandLess /> : <ExpandMore />}
+          </IconButton>
         )}
       </ListItem>
       {hasSubmenu && open && (

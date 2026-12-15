@@ -108,6 +108,8 @@ export function AppLayout() {
     onToggle: () => setSidebarOpen((o) => !o),
     onNavigate: (link) => navigate({ to: link }),
     footer: <UserFooter sidebarOpen={sidebarOpen} />,
+    expandLabel: t("sidebar.expand"),
+    collapseLabel: t("sidebar.collapse"),
   };
 
   return (

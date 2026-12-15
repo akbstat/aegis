@@ -109,6 +109,8 @@ export const zhCN = {
   'common.clear': '清空',
   'common.invalidId': '无效 id',
   'common.noData': '暂无数据',
+  'sidebar.expand': '展开{title}',
+  'sidebar.collapse': '收起{title}',
   'project.heading': '项目',
   'project.search.label': '搜索（项目编号、描述、负责人、标签）',
   'project.involve': '我参与的',

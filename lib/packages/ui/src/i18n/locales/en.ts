@@ -112,6 +112,8 @@ export const en = {
   'common.clear': 'Clear',
   'common.invalidId': 'Invalid id',
   'common.noData': 'No data',
+  'sidebar.expand': 'Expand {title}',
+  'sidebar.collapse': 'Collapse {title}',
   'project.heading': 'Projects',
   'project.search.label': 'Search (code, description, leaders, tags)',
   'project.involve': 'Involve',
