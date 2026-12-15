@@ -56,6 +56,31 @@ desktop asks the server what a tool's description is, instead of carrying
 one in code. That work is blocked on the desktop, and it is not this
 decision's to make.
 
+**Amended by the agent configurations work.** The application now has a
+surface that reads the register: an administrator opens the agent's
+tools and sees what the application says it has, records a tool, or
+corrects one. So the register is no longer a catalogue nobody reads — it
+is the catalogue an administrator maintains.
+
+What that work did *not* do is write to the register or read a
+description out of it. The desktop still does not register a tool with
+the server: the register is filled in by hand, because the server
+refuses a write from a general user and a desktop that registered its
+own tools at start-up would succeed for an administrator and fail for
+everyone else. And the desktop still builds its tool specs from its own
+code, so the description the model reads is still the desktop's copy and
+the register's copy is still a description of a tool rather than the
+description the model saw. The register is the application's catalogue;
+it is not yet the description the model is given.
+
+The work also did not link the register to a custom agent's tool list.
+A custom agent's tool names are still free text, the server still checks
+no name against the register, and the write is still not refused for
+one. What the work added is that an administrator can now *see* the
+register while choosing those names — so the choice can at least be made
+against what the application says it has, even though nothing enforces
+it.
+
 Reversing the decision means deleting the register's description column
 and returning to a server that knows nothing about the tools it hosts —
 which leaves the application unable to answer what tools it has, and
