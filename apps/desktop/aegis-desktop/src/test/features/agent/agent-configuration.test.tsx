@@ -130,12 +130,12 @@ describe("/agent", () => {
     ).toBeInTheDocument();
 
     const credentials = (await screen.findByText(/agent credentials/i))
-      .closest(".MuiCard-root")!;
+      .closest<HTMLElement>(".MuiCard-root")!;
     expect(within(credentials).getByText("1")).toBeInTheDocument();
 
-    const customAgents = screen.getByText(/custom agents/i).closest(
-      ".MuiCard-root",
-    )!;
+    const customAgents = screen
+      .getByText(/custom agents/i)
+      .closest<HTMLElement>(".MuiCard-root")!;
     expect(within(customAgents).getByText("2")).toBeInTheDocument();
   });
 
