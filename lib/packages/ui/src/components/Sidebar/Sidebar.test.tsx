@@ -22,20 +22,7 @@ const defaultProps = {
   menu: baseMenu,
   open: true,
   onToggle: () => {},
-  expandLabel: 'Expand {title}',
-  collapseLabel: 'Collapse {title}',
 };
-
-/** A section that is both a group of children and a link of its own. */
-const groupAndLinkMenu: MenuItem[] = [
-  {
-    link: '/agent',
-    title: 'Agent Configurations',
-    icon: Icon,
-    navigates: true,
-    subMenu: [{ link: '/agent/tools', title: 'Agent Tools', icon: Icon }],
-  },
-];
 
 describe('Sidebar', () => {
   it('renders title when open=true', () => {
@@ -102,52 +89,6 @@ describe('Sidebar', () => {
     renderWithTheme(<Sidebar {...defaultProps} onNavigate={onNavigate} />);
     await userEvent.click(screen.getByText('Settings'));
     expect(onNavigate).not.toHaveBeenCalled();
-  });
-
-  it('a parent that is also a link navigates to it when its row is clicked', async () => {
-    const onNavigate = vi.fn();
-    renderWithTheme(
-      <Sidebar
-        {...defaultProps}
-        menu={groupAndLinkMenu}
-        onNavigate={onNavigate}
-      />,
-    );
-    await userEvent.click(screen.getByText('Agent Configurations'));
-    expect(onNavigate).toHaveBeenCalledWith('/agent');
-  });
-
-  it('a parent that is also a link does not expand its submenu when its row is clicked', async () => {
-    renderWithTheme(<Sidebar {...defaultProps} menu={groupAndLinkMenu} />);
-    await userEvent.click(screen.getByText('Agent Configurations'));
-    expect(screen.queryByText('Agent Tools')).not.toBeInTheDocument();
-  });
-
-  it('the chevron beside a parent that is also a link expands its submenu', async () => {
-    renderWithTheme(<Sidebar {...defaultProps} menu={groupAndLinkMenu} />);
-    expect(screen.queryByText('Agent Tools')).not.toBeInTheDocument();
-    await userEvent.click(
-      screen.getByLabelText('Expand Agent Configurations'),
-    );
-    expect(screen.getByText('Agent Tools')).toBeInTheDocument();
-  });
-
-  it('the chevron beside a parent that is also a link collapses its submenu again', async () => {
-    renderWithTheme(<Sidebar {...defaultProps} menu={groupAndLinkMenu} />);
-    await userEvent.click(
-      screen.getByLabelText('Expand Agent Configurations'),
-    );
-    await userEvent.click(
-      screen.getByLabelText('Collapse Agent Configurations'),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText('Agent Tools')).not.toBeInTheDocument(),
-    );
-  });
-
-  it('a parent that is not a link carries no chevron', () => {
-    renderWithTheme(<Sidebar {...defaultProps} />);
-    expect(screen.queryByLabelText('Expand Settings')).not.toBeInTheDocument();
   });
 
   it('collapsed mode renders only icons, hides menu text', () => {

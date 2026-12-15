@@ -81,8 +81,6 @@ export function ProjectWorkspaceLayout() {
     open: sidebarOpen,
     onToggle: () => setSidebarOpen((o) => !o),
     onNavigate: (link) => navigate({ to: link }),
-    expandLabel: t("sidebar.expand"),
-    collapseLabel: t("sidebar.collapse"),
     footer: sidebarOpen ? (
       <Button
         size="small"

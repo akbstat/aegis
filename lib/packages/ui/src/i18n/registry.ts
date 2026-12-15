@@ -21,14 +21,7 @@ export function resolveMessage(
   return catalog[key] ?? englishCatalog[key] ?? key;
 }
 
-/**
- * Fill a message's `{name}` placeholders from the given variables.
- *
- * A placeholder with no variable is left as it is, so that a message
- * with a placeholder the caller does not supply still reads as a
- * template rather than losing it.
- */
-export function interpolate(
+function interpolate(
   message: string,
   variables?: TranslationVariables,
 ): string {

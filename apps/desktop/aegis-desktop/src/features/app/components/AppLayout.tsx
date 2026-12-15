@@ -6,13 +6,10 @@ import {
   AccountTree as AccountTreeIcon,
   AdminPanelSettings as AdminPanelSettingsIcon,
   Bookmark as BookmarkIcon,
-  Build as BuildIcon,
   Description as DescriptionIcon,
   Home as HomeIcon,
-  Key as KeyIcon,
   LibraryBooks as LibraryBooksIcon,
   People as PeopleIcon,
-  Psychology as PsychologyIcon,
   Settings as SettingsIcon,
   SmartToy as SmartToyIcon,
   Workspaces as WorkspacesIcon,
@@ -27,10 +24,7 @@ const ProjectsMenuIcon = () => <WorkspacesIcon />;
 const SettingsMenuIcon = () => <SettingsIcon />;
 const ManagementMenuIcon = () => <AdminPanelSettingsIcon />;
 const UsersMenuIcon = () => <PeopleIcon />;
-const AgentConfigurationsMenuIcon = () => <SmartToyIcon />;
-const AgentCredentialsMenuIcon = () => <KeyIcon />;
-const AgentCustomAgentsMenuIcon = () => <PsychologyIcon />;
-const AgentToolsMenuIcon = () => <BuildIcon />;
+const AgentMenuIcon = () => <SmartToyIcon />;
 const KnowledgeBaseMenuIcon = () => <LibraryBooksIcon />;
 const MetadataMenuIcon = () => <DescriptionIcon />;
 const TemplatesMenuIcon = () => <AccountTreeIcon />;
@@ -51,6 +45,9 @@ export function AppLayout() {
   const role = currentUser.data?.role;
   const canManage = role === "root" || role === "admin";
 
+  // The management section holds the users and the agent's records. The
+  // agent's own entry opens the hub, and the hub is the way in to the
+  // three lists under it.
   const managementEntry: MenuItem = {
     link: "#management",
     title: t("nav.management"),
@@ -61,31 +58,10 @@ export function AppLayout() {
         title: t("nav.management.users"),
         icon: UsersMenuIcon,
       },
-    ],
-  };
-
-  // The agent's records have a section of their own: a group of three
-  // entries, and a hub of its own that the section's own row opens.
-  const agentEntry: MenuItem = {
-    link: "/agent",
-    title: t("nav.agentConfigurations"),
-    icon: AgentConfigurationsMenuIcon,
-    navigates: true,
-    subMenu: [
       {
-        link: "/agent/credentials",
-        title: t("nav.agentConfigurations.credentials"),
-        icon: AgentCredentialsMenuIcon,
-      },
-      {
-        link: "/agent/custom-agents",
-        title: t("nav.agentConfigurations.customAgents"),
-        icon: AgentCustomAgentsMenuIcon,
-      },
-      {
-        link: "/agent/tools",
-        title: t("nav.agentConfigurations.tools"),
-        icon: AgentToolsMenuIcon,
+        link: "/agent",
+        title: t("nav.agent"),
+        icon: AgentMenuIcon,
       },
     ],
   };
@@ -123,8 +99,7 @@ export function AppLayout() {
   const menu: MenuItem[] = canManage
     ? [
         ...baseMenu.slice(0, 3), // Home, Projects, Knowledge Base
-        managementEntry, // Management (submenu: Users)
-        agentEntry, // Agent Configurations (submenu: the three entries)
+        managementEntry, // Management (submenu: Users, Agent)
         ...baseMenu.slice(3), // Settings
       ]
     : baseMenu;
@@ -136,8 +111,6 @@ export function AppLayout() {
     onToggle: () => setSidebarOpen((o) => !o),
     onNavigate: (link) => navigate({ to: link }),
     footer: <UserFooter sidebarOpen={sidebarOpen} />,
-    expandLabel: t("sidebar.expand"),
-    collapseLabel: t("sidebar.collapse"),
   };
 
   return (

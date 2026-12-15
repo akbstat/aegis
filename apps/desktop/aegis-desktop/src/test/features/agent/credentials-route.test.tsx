@@ -106,18 +106,22 @@ describe("/agent/credentials", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
-  it("lists Agent credentials in the Agent Configurations section for an admin", async () => {
+  it("is reached through the agent's entry in the management section", async () => {
     mockCommands({
       is_logged_in: () => true,
       current_user: () => adminUser,
+      list_agent_credentials: () => [],
+      list_agent_custom_agents: () => [],
+      list_agent_registered_tools: () => [],
     });
-    await renderRoot(["/"]);
+    const { router } = await renderRoot(["/"]);
 
-    // The section's own row opens the hub; its chevron expands the
-    // three entries under it.
-    await userEvent.click(
-      await screen.findByLabelText("Expand Agent Configurations"),
-    );
-    expect(await screen.findByText("Agent credentials")).toBeInTheDocument();
+    await userEvent.click(await screen.findByText("Management"));
+    await userEvent.click(await screen.findByText("Agent"));
+
+    // The entry opens the hub, and the hub is the way in to the three
+    // lists under it.
+    expect(router.state.location.pathname).toBe("/agent");
+    expect(await screen.findByText(/agent credentials/i)).toBeInTheDocument();
   });
 });
