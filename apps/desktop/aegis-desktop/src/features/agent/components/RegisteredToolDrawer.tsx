@@ -135,6 +135,7 @@ export function RegisteredToolDrawer({
           <TextField
             label={t("agent.registeredTool.field.description")}
             value={description}
+            multiline
             onChange={(event) => {
               setDescription(event.target.value);
               seeded.current = null;

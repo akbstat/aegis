@@ -71,13 +71,13 @@ export function RegisteredToolTable({
   const showSpinner = loading && rows.length === 0;
 
   return (
-    <TableContainer component={Paper}>
-      <Table size="small">
+    <TableContainer component={Paper}  sx={{maxHeight: "calc(100vh - 120px)"}}>
+      <Table size="small" stickyHeader>
         <TableHead>
           <TableRow>
             <TableCell>{t("agent.registeredTool.col.code")}</TableCell>
             <TableCell>{t("agent.registeredTool.col.description")}</TableCell>
-            <TableCell align="right">
+            <TableCell align="right" width={100}>
               <Tooltip title={t("agent.registeredTool.action.create")}>
                 <IconButton
                   size="small"
@@ -102,7 +102,7 @@ export function RegisteredToolTable({
                 </Box>
               </TableCell>
               <TableCell>{row.description}</TableCell>
-              <TableCell align="right">
+              <TableCell align="right" width={100}>
                 <IconButton
                   size="small"
                   aria-label={t("agent.registeredTool.action.edit")}

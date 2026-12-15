@@ -48,9 +48,6 @@ export interface CustomAgentFormProps {
   mutationPending: boolean;
 }
 
-/** How tall the table of tools may grow before it scrolls. */
-const TOOL_TABLE_MAX_HEIGHT = 320;
-
 /**
  * The body of the custom agent's page: the general facts on one tab and
  * the preamble on the other.
@@ -159,7 +156,7 @@ export function CustomAgentForm({
             </Typography>
             <TableContainer
               component={Paper}
-              sx={{ mt: 1, maxHeight: TOOL_TABLE_MAX_HEIGHT }}
+              sx={{ mt: 1, maxHeight: "calc(60vh - 100px)" }}
             >
               <Table size="small" stickyHeader>
                 <TableHead>
@@ -248,7 +245,7 @@ export function CustomAgentForm({
           onChange={(event) => setPreamble(event.target.value)}
           required
           multiline
-          minRows={12}
+          minRows={26}
           fullWidth
         />
       )}

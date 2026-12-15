@@ -36,9 +36,9 @@ export function AgentConfigurationCards({
   return (
     <Box
       sx={{
-        display: "grid",
+        display: "flex",
         gap: 2,
-        gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+        flexDirection: "column",
       }}
     >
       {entries.map((entry) => {
