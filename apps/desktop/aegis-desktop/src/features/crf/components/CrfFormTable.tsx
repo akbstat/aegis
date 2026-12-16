@@ -91,6 +91,12 @@ export function applyReorder(
 
 interface Props {
   rows: CrfForm[];
+  /**
+   * Every form in the selected CRF version, unfiltered. The status
+   * column header describes these — the version's aggregate approval
+   * state — and not `rows`, which the user's filters may have narrowed.
+   */
+  versionRows: CrfForm[];
   missions: MissionViewResponse[];
   projectCode: string;
   loading: boolean;
@@ -229,6 +235,7 @@ function DraggableRow({
 
 export function CrfFormTable({
   rows,
+  versionRows,
   missions,
   projectCode,
   loading,
@@ -246,6 +253,12 @@ export function CrfFormTable({
   const [internalOrder, setInternalOrder] = useState<number[] | null>(null);
   const isLeader = useIsProjectLeader(projectCode);
   const resolveName = useUserNameMap();
+
+  // The version's aggregate approval state: approved only when the
+  // version has forms and every one of them is approved. A version
+  // with no forms has nothing approved, so it is pending.
+  const versionApproved =
+    versionRows.length > 0 && versionRows.every((f) => f.approved);
 
   const orderedIds = useMemo(() => {
     // `internalOrder` is the user's local override after a drag-and-drop.
@@ -305,7 +318,24 @@ export function CrfFormTable({
               <TableCell>{t("crf.table.column.code")}</TableCell>
               <TableCell>{t("crf.table.column.name")}</TableCell>
               <TableCell>{t("crf.table.column.assignee")}</TableCell>
-              <TableCell>{t("crf.table.column.status")}</TableCell>
+              <TableCell>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                  {t("crf.table.column.status")}
+                  {versionApproved ? (
+                    <VerifiedIcon
+                      fontSize="small"
+                      color="success"
+                      data-testid="crf-form-table-status-approved"
+                    />
+                  ) : (
+                    <PendingActionsIcon
+                      fontSize="small"
+                      color="warning"
+                      data-testid="crf-form-table-status-pending"
+                    />
+                  )}
+                </Box>
+              </TableCell>
               <TableCell align="right">
                 {canAssign && (
                   <Tooltip title={t("crf.table.action.addForm")}>

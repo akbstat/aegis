@@ -25,13 +25,17 @@ interface Props {
   involvedChecked: boolean;
   onInvolvedCheckedChange: (value: boolean) => void;
   onClear: () => void;
-  onApply: () => void;
+  onClose: () => void;
 }
 
 /**
  * Right-anchored filter drawer. Search text, status multi-select,
  * and the "Involved" checkbox are all wired to page-owned state
  * and applied via the page's `filteredRows` selector.
+ *
+ * Every filter takes effect as it is set, so the drawer does not ask
+ * the user to confirm anything. Its only job is to be dismissed, and
+ * `onClose` is what dismisses it.
  */
 export function CrfFormFilterDrawer({
   open,
@@ -42,14 +46,14 @@ export function CrfFormFilterDrawer({
   involvedChecked,
   onInvolvedCheckedChange,
   onClear,
-  onApply,
+  onClose,
 }: Props) {
   const { t } = useI18n();
   return (
     <Drawer
       anchor="right"
       open={open}
-      onClose={onApply}
+      onClose={onClose}
       slotProps={{ paper: { sx: { width: 480 } } }}
     >
       <Box sx={{ p: 3, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -110,8 +114,8 @@ export function CrfFormFilterDrawer({
         />
         <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
           <Button onClick={onClear}>{t("common.clear")}</Button>
-          <Button variant="contained" onClick={onApply}>
-            {t("common.apply")}
+          <Button variant="contained" onClick={onClose}>
+            {t("common.close")}
           </Button>
         </Box>
       </Box>
