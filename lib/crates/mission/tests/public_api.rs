@@ -25,6 +25,7 @@ use mission::{
     UsecaseError, UserLookup, UserLookupImpl,
 };
 use sqlx::PgPool;
+use uuid::Uuid;
 
 #[test]
 fn domain_types_are_nameable_from_crate_root() {
@@ -66,7 +67,6 @@ fn domain_error_variants_are_nameable() {
     assert_dom(DomainError::EmptyIssueIssuer);
     assert_dom(DomainError::EmptyCommentContent);
     assert_dom(DomainError::EmptyAgentNoteContent);
-    assert_dom(DomainError::EmptyAgentNoteInvoker);
     assert_dom(DomainError::AgentNoteNotFound);
     assert_dom(DomainError::ProjectNotFound("p1".into()));
     assert_dom(DomainError::UserNotFound("u1".into()));
@@ -185,7 +185,7 @@ fn api_view_dtos_are_nameable() {
     assert_agent_note(ApiAgentNoteView {
         id: 1,
         mission_id: 1,
-        invoker: "u1".into(),
+        conversation_id: Uuid::new_v4(),
         content: "c".into(),
         created_at: now,
         updated_at: now,
@@ -193,7 +193,7 @@ fn api_view_dtos_are_nameable() {
     assert_agent_note_summary(ApiAgentNoteSummaryView {
         id: 1,
         mission_id: 1,
-        invoker: "u1".into(),
+        conversation_id: Uuid::new_v4(),
         created_at: now,
         updated_at: now,
     });
@@ -241,6 +241,7 @@ fn api_requests_have_expected_field_shape() {
     };
     let _create_note = CreateAgentNoteRequest {
         mission_id: 1,
+        conversation_id: Uuid::new_v4(),
         content: "c".into(),
     };
     let _update_note = UpdateAgentNoteRequest {
@@ -271,8 +272,9 @@ fn api_requests_have_expected_field_shape() {
     let _uc: fn(CreateIssue) -> (i64, Option<String>, String) =
         |c| (c.mission_id, c.target_item, c.description);
     // Lock the field shape of CreateAgentNote inside the usecase
-    // layer — the invoker is deliberately absent from it.
-    let _uc: fn(CreateAgentNote) -> (i64, String) = |c| (c.mission_id, c.content);
+    // layer — it names the conversation the note came from.
+    let _uc: fn(CreateAgentNote) -> (i64, Uuid, String) =
+        |c| (c.mission_id, c.conversation_id, c.content);
 }
 
 #[test]
@@ -328,10 +330,10 @@ fn issue_usecase_can_be_built_from_config() {
 
 #[test]
 fn agent_note_new_has_expected_field_shape() {
-    // Lock the persistence-input shape: the invoker travels with
-    // the note, but it is the usecase that fills it in.
-    let _new: fn(MissionAgentNoteNew) -> (i64, String, String) =
-        |n| (n.mission_id, n.invoker, n.content);
+    // Lock the persistence-input shape: the conversation identifier
+    // travels with the note, naming the conversation it came from.
+    let _new: fn(MissionAgentNoteNew) -> (i64, Uuid, String) =
+        |n| (n.mission_id, n.conversation_id, n.content);
 }
 
 #[test]
@@ -357,14 +359,14 @@ fn agent_note_usecase_views_are_nameable() {
     assert_summary(AgentNoteSummaryView {
         id: 1,
         mission_id: 1,
-        invoker: "u1".into(),
+        conversation_id: Uuid::new_v4(),
         created_at: now,
         updated_at: now,
     });
     assert_full(AgentNoteView {
         id: 1,
         mission_id: 1,
-        invoker: "u1".into(),
+        conversation_id: Uuid::new_v4(),
         content: "c".into(),
         created_at: now,
         updated_at: now,

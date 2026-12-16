@@ -15,6 +15,9 @@ chrono = { workspace = true }
 # on the apis `mission` port this crate adapts.
 serde = { workspace = true }
 serde_json = { workspace = true }
+# `uuid` carries the identifier of the conversation a mission agent
+# note names — the conversation the note came from.
+uuid = { workspace = true }
 # `apis` provides the outbound `MissionService` port the in-memory
 # facade implements plus the `ProjectService` / `UserService`
 # inbound ports `ProjectLookupImpl` / `UserLookupImpl` adapt.

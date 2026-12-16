@@ -4,6 +4,7 @@ use std::str::FromStr;
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use sqlx::types::Json;
+use uuid::Uuid;
 
 use crate::domain::{
     Assignee, DomainError, IssueComment, IssueState, Mission, MissionAgentNote, MissionIssue,
@@ -104,13 +105,13 @@ impl TryFrom<IssueRow> for MissionIssue {
     }
 }
 
-/// Raw row from `mission_agent_notes`. Every column is plain text or
-/// a timestamp, so the bridge is a straight copy.
+/// Raw row from `mission_agent_notes`. Every column is plain text, a
+/// UUID or a timestamp, so the bridge is a straight copy.
 #[derive(FromRow)]
 pub(crate) struct AgentNoteRow {
     pub id: i64,
     pub mission_id: i64,
-    pub invoker: String,
+    pub conversation_id: Uuid,
     pub content: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -122,7 +123,7 @@ impl TryFrom<AgentNoteRow> for MissionAgentNote {
         Ok(MissionAgentNote::for_repository(
             row.id,
             row.mission_id,
-            row.invoker,
+            row.conversation_id,
             row.content,
             row.created_at,
             row.updated_at,

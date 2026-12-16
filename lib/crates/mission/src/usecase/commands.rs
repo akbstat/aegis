@@ -1,3 +1,5 @@
+use uuid::Uuid;
+
 use crate::domain::{MissionKind, MissionRole};
 
 #[derive(Debug, Clone)]
@@ -27,9 +29,11 @@ pub struct CreateIssue {
 
 /// Input to `MissionAgentNoteUsecase::create_agent_note`. The
 /// `content` is the only mutable text field after creation; the
-/// invoker is taken from the authenticated caller, never from here.
+/// `conversation_id` names the conversation the agent worked in and is
+/// written once.
 #[derive(Debug, Clone)]
 pub struct CreateAgentNote {
     pub mission_id: i64,
+    pub conversation_id: Uuid,
     pub content: String,
 }

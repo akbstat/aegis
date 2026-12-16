@@ -58,9 +58,6 @@ pub enum DomainError {
     #[error("agent note content must not be empty")]
     EmptyAgentNoteContent,
 
-    #[error("agent note invoker must not be empty")]
-    EmptyAgentNoteInvoker,
-
     #[error("mission agent note not found")]
     AgentNoteNotFound,
 

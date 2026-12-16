@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use uuid::Uuid;
 
 use crate::domain::{Assignee, IssueComment, IssueState, Mission, MissionAgentNote, MissionIssue};
 
@@ -101,12 +102,13 @@ impl From<IssueComment> for IssueCommentView {
 
 /// Projection of `MissionAgentNote` *without* its content, returned by
 /// the list operation. A note's content can be large, so the list
-/// carries only who invoked the note and when.
+/// carries only the conversation the note came from and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentNoteSummaryView {
     pub id: i64,
     pub mission_id: i64,
-    pub invoker: String,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -117,7 +119,8 @@ pub struct AgentNoteSummaryView {
 pub struct AgentNoteView {
     pub id: i64,
     pub mission_id: i64,
-    pub invoker: String,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
     pub content: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -128,7 +131,7 @@ impl From<MissionAgentNote> for AgentNoteSummaryView {
         AgentNoteSummaryView {
             id: n.id,
             mission_id: n.mission_id,
-            invoker: n.invoker,
+            conversation_id: n.conversation_id,
             created_at: n.created_at,
             updated_at: n.updated_at,
         }
@@ -140,7 +143,7 @@ impl From<MissionAgentNote> for AgentNoteView {
         AgentNoteView {
             id: n.id,
             mission_id: n.mission_id,
-            invoker: n.invoker,
+            conversation_id: n.conversation_id,
             content: n.content,
             created_at: n.created_at,
             updated_at: n.updated_at,

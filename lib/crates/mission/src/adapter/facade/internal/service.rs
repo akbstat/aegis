@@ -320,6 +320,7 @@ where
                 actor,
                 UcCreateAgentNote {
                     mission_id: req.mission_id,
+                    conversation_id: req.conversation_id,
                     content: req.content,
                 },
             )
@@ -459,7 +460,7 @@ fn into_api_agent_note_summary(n: UcAgentNoteSummaryView) -> ApiAgentNoteSummary
     ApiAgentNoteSummaryView {
         id: n.id,
         mission_id: n.mission_id,
-        invoker: n.invoker,
+        conversation_id: n.conversation_id,
         created_at: n.created_at,
         updated_at: n.updated_at,
     }
@@ -469,7 +470,7 @@ fn into_api_agent_note(n: UcAgentNoteView) -> ApiAgentNoteView {
     ApiAgentNoteView {
         id: n.id,
         mission_id: n.mission_id,
-        invoker: n.invoker,
+        conversation_id: n.conversation_id,
         content: n.content,
         created_at: n.created_at,
         updated_at: n.updated_at,
@@ -516,9 +517,7 @@ fn map_error(e: UsecaseError) -> MissionApiError {
             DomainError::EmptyIssueDescription
             | DomainError::EmptyIssueIssuer
             | DomainError::EmptyCommentContent => MissionApiError::Validation(d.to_string()),
-            DomainError::EmptyAgentNoteContent | DomainError::EmptyAgentNoteInvoker => {
-                MissionApiError::Validation(d.to_string())
-            }
+            DomainError::EmptyAgentNoteContent => MissionApiError::Validation(d.to_string()),
             DomainError::AgentNoteNotFound => MissionApiError::AgentNoteNotFound,
             DomainError::Repository(s) => MissionApiError::Repository(s),
         },

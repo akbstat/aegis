@@ -5,6 +5,7 @@ use apis::mission::{
     ListAgentNotesByMissionRequest, ListMissionsByProjectRequest, ListMissionsByUserRequest,
     MissionKind as ApiKind, MissionRole as ApiRole, MissionService, UpdateAgentNoteRequest,
 };
+use uuid::Uuid;
 
 use crate::usecase::{
     MissionAgentNoteUsecase, MissionAgentNoteUsecaseConfig, MissionIssueUsecase,
@@ -273,7 +274,7 @@ async fn facade_delete_cascades_assignees() {
 }
 
 #[tokio::test]
-async fn facade_create_agent_note_records_the_caller_as_the_invoker() {
+async fn facade_create_agent_note_records_the_conversation_it_names() {
     let svc = Arc::new(service());
     let m = svc
         .create_mission(
@@ -300,12 +301,12 @@ async fn facade_create_agent_note_records_the_caller_as_the_invoker() {
             },
             CreateAgentNoteRequest {
                 mission_id: m.id,
+                conversation_id: Uuid::new_v4(),
                 content: "Fixed the AE form's date picker.".into(),
             },
         )
         .await
         .unwrap();
-    assert_eq!(note.invoker, "u1");
     assert_eq!(note.content, "Fixed the AE form's date picker.");
 
     let one = svc.get_agent_note_by_id(note.id).await.unwrap();
@@ -334,24 +335,26 @@ async fn facade_list_agent_notes_omits_the_content() {
         .await
         .unwrap();
 
-    svc.create_agent_note(
-        &Actor {
-            user_code: "u1".into(),
-        },
-        CreateAgentNoteRequest {
-            mission_id: m.id,
-            content: "a long note".into(),
-        },
-    )
-    .await
-    .unwrap();
+    let note = svc
+        .create_agent_note(
+            &Actor {
+                user_code: "u1".into(),
+            },
+            CreateAgentNoteRequest {
+                mission_id: m.id,
+                conversation_id: Uuid::new_v4(),
+                content: "a long note".into(),
+            },
+        )
+        .await
+        .unwrap();
 
     let list = svc
         .list_agent_notes_by_mission(ListAgentNotesByMissionRequest { mission_id: m.id })
         .await
         .unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].invoker, "u1");
+    assert_eq!(list[0].conversation_id, note.conversation_id);
 }
 
 #[tokio::test]
@@ -382,6 +385,7 @@ async fn facade_create_agent_note_for_an_outsider_returns_forbidden() {
             },
             CreateAgentNoteRequest {
                 mission_id: m.id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )
@@ -421,6 +425,7 @@ async fn facade_update_and_delete_agent_note() {
             },
             CreateAgentNoteRequest {
                 mission_id: m.id,
+                conversation_id: Uuid::new_v4(),
                 content: "wrong".into(),
             },
         )
@@ -440,7 +445,7 @@ async fn facade_update_and_delete_agent_note() {
         .await
         .unwrap();
     assert_eq!(updated.content, "right");
-    assert_eq!(updated.invoker, "u1");
+    assert_eq!(updated.conversation_id, note.conversation_id);
 
     svc.delete_agent_note(
         &Actor {
