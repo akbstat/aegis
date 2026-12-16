@@ -135,8 +135,17 @@ _Defined in_: `lib/crates/crf/src/domain/crf_version.rs`
 
 **CRF form**:
 One page of a **CRF version** — the unit a form is designed and approved
-in. A form carries its own approval state and its own reference state.
+in. A form carries its own **approval** and its own reference state.
 _Avoid_: Form, Page, Case report form
+_Defined in_: `lib/crates/crf/src/domain/crf_form.rs`
+
+**Approval**:
+Whether a **CRF form** has been signed off. Approval is binary — a form is
+approved or it is not, and a form that is not approved is pending. Not
+submitted is a separate submission flag, not a form of approval. A
+mission's QC may approve a form, and only while that mission carries no
+open **mission issue**.
+_Avoid_: Approval state, Review status, Sign-off, Not submitted
 _Defined in_: `lib/crates/crf/src/domain/crf_form.rs`
 
 **Reference**:
