@@ -124,6 +124,7 @@ function renderTable(
         <AegisI18nProvider>
           <CrfFormTable
             rows={props.rows ?? rows}
+            versionRows={props.versionRows ?? props.rows ?? rows}
             missions={props.missions ?? []}
             projectCode={props.projectCode ?? "alpha"}
             loading={props.loading ?? false}
@@ -167,6 +168,7 @@ function renderTableWithLeader(
         <AegisI18nProvider>
           <CrfFormTable
             rows={extra?.rows ?? rows}
+            versionRows={extra?.rows ?? rows}
             missions={extra?.missions ?? []}
             projectCode="alpha"
             loading={false}

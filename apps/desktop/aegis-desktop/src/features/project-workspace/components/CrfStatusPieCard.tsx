@@ -48,11 +48,11 @@ interface CrfStatusPieCardProps {
  * The slices are derived from `CrfForm.approved` alone: `Approved` is
  * the count of approved forms and `Pending` is everything else. The
  * `notSubmitted` flag is deliberately not charted — it is a separate
- * submission flag, not an approval state, and the aggregate CRF status
- * chip treats approval as binary too.
+ * submission flag, not an approval state, and the aggregate approval
+ * indicator on the CRF list page treats approval as binary too.
  *
  * The colours come from the MUI theme (`success` / `warning`) so the
- * card matches the `CrfStatusChip` on the CRF list page and follows the
+ * card matches that aggregate indicator and follows the
  * active theme pack. Because those two fills are close under
  * protanopia, identity is carried by text rather than by hue: every
  * arc states its own percentage, and every legend row carries a status

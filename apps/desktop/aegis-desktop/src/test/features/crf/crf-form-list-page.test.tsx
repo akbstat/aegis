@@ -1,15 +1,24 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import type { CrfForm } from "../../../shared/api";
-import { computeNewFullOrder } from "../../../features/crf/pages/CrfFormListPage";
+import type { CrfForm, MissionViewResponse } from "../../../shared/api";
+import {
+  computeNewFullOrder,
+  matchesStatusFilter,
+} from "../../../features/crf/pages/CrfFormListPage";
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
-import { mockCommands, mockInvoke } from "../../helpers/tauri-mock";
+import {
+  mockCommands,
+  mockInvoke,
+  type CommandHandlers,
+} from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
 
 function renderPage(initialEntries: string[]) {
@@ -25,6 +34,83 @@ function renderPage(initialEntries: string[]) {
   });
 }
 
+/**
+ * A variant of `renderPage` that hands back the query client, so a
+ * test can invalidate a query the way a mutation does.
+ */
+function renderPageWithClient(initialEntries: string[]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const result = renderWithFullRouter({
+    initialEntries,
+    wrapper: ({ children }) => (
+      <AegisThemeProvider>
+        <QueryClientProvider client={client}>
+          <AegisI18nProvider>{children}</AegisI18nProvider>
+        </QueryClientProvider>
+      </AegisThemeProvider>
+    ),
+  });
+  return { ...result, client };
+}
+
+const USER = {
+  id: 1,
+  code: "u",
+  name: "U",
+  role: "admin",
+  active: true,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+const PROJECT = {
+  id: 1,
+  code: "abc",
+  description: "",
+  members: { leaders: [], workers: [] },
+  unblindMembers: { leaders: [], workers: [] },
+  tags: [],
+  active: true,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+function form(id: number, code: string, name: string, approved = false): CrfForm {
+  return {
+    id,
+    versionId: 7,
+    code,
+    name,
+    order: id,
+    notSubmitted: false,
+    approved,
+    reference: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+}
+
+function mockCrfListPage(options: {
+  forms: CrfForm[];
+  missions?: MissionViewResponse[] | Promise<MissionViewResponse[]>;
+  /** Commands the page does not normally call, for the test's own ends. */
+  extra?: CommandHandlers;
+}) {
+  mockCommands({
+    is_logged_in: () => true,
+    current_user: () => USER,
+    list_crf_versions: () => ({
+      versions: [{ id: 7, projectCode: "abc", name: "v1" }],
+    }),
+    list_crf_forms_by_version: () => ({ forms: options.forms }),
+    list_missions_by_project: () => options.missions ?? [],
+    get_project_by_code: () => PROJECT,
+    ...options.extra,
+  });
+}
+
 beforeEach(() => {
   mockInvoke.mockReset();
 });
@@ -35,49 +121,7 @@ afterEach(() => {
 
 describe("CrfFormListPage", () => {
   it("renders one form row from the mocked backend", async () => {
-    mockCommands({
-      is_logged_in: () => true,
-      current_user: () => ({
-        id: 1,
-        code: "u",
-        name: "U",
-        role: "admin",
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
-      list_crf_versions: () => ({
-        versions: [{ id: 7, projectCode: "abc", name: "v1" }],
-      }),
-      list_crf_forms_by_version: () => ({
-        forms: [
-          {
-            id: 11,
-            versionId: 7,
-            code: "AE",
-            name: "Adverse Events",
-            order: 0,
-            notSubmitted: false,
-            approved: false,
-            reference: false,
-            createdAt: "2026-01-01T00:00:00Z",
-            updatedAt: "2026-01-01T00:00:00Z",
-          },
-        ],
-      }),
-      list_missions_by_project: () => [],
-      get_project_by_code: () => ({
-        id: 1,
-        code: "abc",
-        description: "",
-        members: { leaders: [], workers: [] },
-        unblindMembers: { leaders: [], workers: [] },
-        tags: [],
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
-    });
+    mockCrfListPage({ forms: [form(11, "AE", "Adverse Events")] });
 
     renderPage(["/project/abc/crf?versionId=7"]);
 
@@ -92,37 +136,9 @@ describe("CrfFormListPage", () => {
   });
 
   it("renders the assignee's display name (resolved via useListUsers) on the chip", async () => {
-    mockCommands({
-      is_logged_in: () => true,
-      current_user: () => ({
-        id: 1,
-        code: "u",
-        name: "U",
-        role: "admin",
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
-      list_crf_versions: () => ({
-        versions: [{ id: 7, projectCode: "abc", name: "v1" }],
-      }),
-      list_crf_forms_by_version: () => ({
-        forms: [
-          {
-            id: 11,
-            versionId: 7,
-            code: "AE",
-            name: "Adverse Events",
-            order: 0,
-            notSubmitted: false,
-            approved: false,
-            reference: false,
-            createdAt: "2026-01-01T00:00:00Z",
-            updatedAt: "2026-01-01T00:00:00Z",
-          },
-        ],
-      }),
-      list_missions_by_project: () => [
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      missions: [
         {
           id: 1,
           projectCode: "abc",
@@ -141,28 +157,19 @@ describe("CrfFormListPage", () => {
           updatedAt: "",
         },
       ],
-      list_users: () => [
-        {
-          id: 2,
-          code: "carol",
-          name: "Carol Lin",
-          role: "worker",
-          active: true,
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
-      get_project_by_code: () => ({
-        id: 1,
-        code: "abc",
-        description: "",
-        members: { leaders: [], workers: [] },
-        unblindMembers: { leaders: [], workers: [] },
-        tags: [],
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
+      extra: {
+        list_users: () => [
+          {
+            id: 2,
+            code: "carol",
+            name: "Carol Lin",
+            role: "worker",
+            active: true,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ],
+      },
     });
 
     renderPage(["/project/abc/crf?versionId=7"]);
@@ -176,37 +183,9 @@ describe("CrfFormListPage", () => {
   });
 
   it("falls back to userCode on the chip when list_users returns an empty list", async () => {
-    mockCommands({
-      is_logged_in: () => true,
-      current_user: () => ({
-        id: 1,
-        code: "u",
-        name: "U",
-        role: "admin",
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
-      list_crf_versions: () => ({
-        versions: [{ id: 7, projectCode: "abc", name: "v1" }],
-      }),
-      list_crf_forms_by_version: () => ({
-        forms: [
-          {
-            id: 11,
-            versionId: 7,
-            code: "AE",
-            name: "Adverse Events",
-            order: 0,
-            notSubmitted: false,
-            approved: false,
-            reference: false,
-            createdAt: "2026-01-01T00:00:00Z",
-            updatedAt: "2026-01-01T00:00:00Z",
-          },
-        ],
-      }),
-      list_missions_by_project: () => [
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      missions: [
         {
           id: 1,
           projectCode: "abc",
@@ -225,18 +204,7 @@ describe("CrfFormListPage", () => {
           updatedAt: "",
         },
       ],
-      list_users: () => [],
-      get_project_by_code: () => ({
-        id: 1,
-        code: "abc",
-        description: "",
-        members: { leaders: [], workers: [] },
-        unblindMembers: { leaders: [], workers: [] },
-        tags: [],
-        active: true,
-        createdAt: "2026-01-01T00:00:00Z",
-        updatedAt: "2026-01-01T00:00:00Z",
-      }),
+      extra: { list_users: () => [] },
     });
 
     renderPage(["/project/abc/crf?versionId=7"]);
@@ -246,6 +214,523 @@ describe("CrfFormListPage", () => {
     // only appears once both `list_missions_by_project` and
     // `list_crf_forms_by_version` resolve.
     expect(await screen.findByText("carol")).toBeInTheDocument();
+  });
+});
+
+describe("the Involved filter", () => {
+  it("shows the forms whose mission has the user as an assignee once the missions arrive", async () => {
+    // The page's missions resolve after the user has already applied the
+    // filter. The filter answers for the missions it reads, so it cannot
+    // answer before they arrive — but it must answer once they do.
+    let releaseMissions: () => void = () => {};
+    const missionsPending = new Promise<void>((resolve) => {
+      releaseMissions = resolve;
+    });
+
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events"), form(12, "VS", "Vital Signs")],
+      missions: missionsPending.then(() => [
+        {
+          id: 1,
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCode: "AE",
+          assignees: [
+            {
+              id: 99,
+              userCode: "u",
+              role: "qc",
+              createdAt: "",
+              updatedAt: "",
+            },
+          ],
+          createdAt: "",
+          updatedAt: "",
+        },
+      ]),
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+    await userEvent.click(screen.getByLabelText(/involved/i));
+
+    // Nothing to match until the missions arrive.
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+
+    releaseMissions();
+
+    await waitFor(() =>
+      expect(screen.getByText("Adverse Events")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+  });
+
+  it("updates the table when a mission is assigned while the list is open", async () => {
+    // The page's mission starts with nobody on it. Assigning the user
+    // to it invalidates the missions query, the page refetches, and the
+    // form's mission now names the user as an assignee.
+    let assigned = false;
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => USER,
+      list_crf_versions: () => ({
+        versions: [{ id: 7, projectCode: "abc", name: "v1" }],
+      }),
+      list_crf_forms_by_version: () => ({
+        forms: [
+          form(11, "AE", "Adverse Events"),
+          form(12, "VS", "Vital Signs"),
+        ],
+      }),
+      list_missions_by_project: () => [
+        {
+          id: 1,
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCode: "AE",
+          assignees: assigned
+            ? [
+                {
+                  id: 99,
+                  userCode: "u",
+                  role: "qc",
+                  createdAt: "",
+                  updatedAt: "",
+                },
+              ]
+            : [],
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+      get_project_by_code: () => PROJECT,
+    });
+
+    const { client } = renderPageWithClient(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+    await userEvent.click(screen.getByLabelText(/involved/i));
+
+    // Nobody is on the mission yet, so no form is involved.
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+
+    assigned = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["mission"] });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByText("Adverse Events")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+  });
+});
+
+describe("the status filter", () => {
+  it("narrows the table to the forms whose status the user selected", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await screen.findByText("Vital Signs");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+
+    // Open the status multi-select and choose Approved.
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
+
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+    expect(screen.getByText("Adverse Events")).toBeInTheDocument();
+  });
+
+  it("narrows the table to the forms that are not approved when Pending is chosen", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await screen.findByText("Vital Signs");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Pending" }));
+
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+    expect(screen.getByText("Vital Signs")).toBeInTheDocument();
+  });
+
+  it("narrows the table by status and by search text together", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", true),
+        form(13, "LB", "Lab Results", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+
+    // "l" matches the Vital Signs form's name and the Lab Results
+    // form's code — two of the three forms.
+    await userEvent.type(
+      screen.getByLabelText(/search by code or name/i),
+      "l",
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Vital Signs")).toBeInTheDocument();
+    expect(screen.getByText("Lab Results")).toBeInTheDocument();
+
+    // Narrowing by Approved leaves the one form that satisfies both.
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
+
+    expect(screen.queryByText("Lab Results")).not.toBeInTheDocument();
+    expect(screen.getByText("Vital Signs")).toBeInTheDocument();
+  });
+
+  it("restores every form when the drawer is cleared", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await screen.findByText("Vital Signs");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+
+    // Narrow the table three ways at once: by name, by status, and by
+    // the user being involved.
+    await userEvent.type(
+      screen.getByLabelText(/search by code or name/i),
+      "vital",
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument(),
+    );
+
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByLabelText(/involved/i));
+
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+
+    // The status multi-select keeps its menu open, and an open menu
+    // hides the drawer behind it from the accessibility tree. Dismiss
+    // the menu before reaching for the drawer's own buttons.
+    await userEvent.click(screen.getByRole("button", { name: /^clear$/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Adverse Events")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Vital Signs")).toBeInTheDocument();
+  });
+
+  it("narrows the table by status and by the Involved filter together", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", false),
+        form(12, "VS", "Vital Signs", true),
+      ],
+      missions: [
+        {
+          id: 1,
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCode: "AE",
+          assignees: [
+            { id: 99, userCode: "u", role: "qc", createdAt: "", updatedAt: "" },
+          ],
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await screen.findByText("Vital Signs");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+
+    // Involved leaves the form whose mission names the user. It is not
+    // approved, so adding Approved to the selection leaves nothing.
+    await userEvent.click(screen.getByLabelText(/involved/i));
+    expect(screen.getByText("Adverse Events")).toBeInTheDocument();
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
+
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+  });
+});
+
+describe("the status column header", () => {
+  it("carries the approved mark when every form in the version is approved", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", true),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    expect(
+      await screen.findByTestId("crf-form-table-status-approved"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("crf-form-table-status-pending"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("carries the pending mark when a form in the version is not approved", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    expect(
+      await screen.findByTestId("crf-form-table-status-pending"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("crf-form-table-status-approved"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("carries the pending mark when the version has no forms", async () => {
+    mockCrfListPage({ forms: [] });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    expect(
+      await screen.findByTestId("crf-form-table-status-pending"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps describing the version while the table is filtered", async () => {
+    mockCrfListPage({
+      forms: [
+        form(11, "AE", "Adverse Events", true),
+        form(12, "VS", "Vital Signs", false),
+      ],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+    await screen.findByText("Vital Signs");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+    await userEvent.click(screen.getByLabelText(/^status$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
+
+    // The table now shows only the approved form.
+    expect(screen.queryByText("Vital Signs")).not.toBeInTheDocument();
+
+    // The version still has an unapproved form in it, so the mark still
+    // describes the version rather than the rows on screen.
+    expect(
+      screen.getByTestId("crf-form-table-status-pending"),
+    ).toBeInTheDocument();
+  });
+
+  it("re-derives the mark when another version is selected", async () => {
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => USER,
+      list_crf_versions: () => ({
+        versions: [
+          { id: 7, projectCode: "abc", name: "v1" },
+          { id: 8, projectCode: "abc", name: "v2" },
+        ],
+      }),
+      list_crf_forms_by_version: (args) => ({
+        forms:
+          Number(args?.versionId) === 8
+            ? [form(21, "AE", "Adverse Events in v2", true)]
+            : [form(11, "AE", "Adverse Events", false)],
+      }),
+      list_missions_by_project: () => [],
+      get_project_by_code: () => PROJECT,
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    // The first version's form is not approved.
+    expect(
+      await screen.findByTestId("crf-form-table-status-pending"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText(/^version$/i));
+    await userEvent.click(await screen.findByRole("option", { name: "v2" }));
+
+    // The second version's form is approved.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("crf-form-table-status-approved"),
+      ).toBeInTheDocument(),
+    );
+  });
+});
+
+describe("the filter drawer", () => {
+  it("has no Apply button, and a Close button that dismisses the drawer", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+
+    expect(screen.getByText(/Filter CRF Forms/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^apply$/i }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^close$/i }));
+
+    // The drawer takes its exit transition before it unmounts.
+    await waitFor(() =>
+      expect(screen.queryByText(/Filter CRF Forms/i)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("dismisses the drawer on Escape", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(screen.getByRole("button", { name: /filter forms/i }));
+    expect(screen.getByText(/Filter CRF Forms/i)).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    // The drawer takes its exit transition before it unmounts.
+    await waitFor(() =>
+      expect(screen.queryByText(/Filter CRF Forms/i)).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("the search box", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("settles the list during a burst of typing, not only once the typing stops", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events"), form(12, "VS", "Vital Signs")],
+    });
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await user.click(screen.getByRole("button", { name: /filter forms/i }));
+    const input = screen.getByLabelText(/search by code or name/i);
+    await user.click(input);
+
+    // Type steadily, with gaps shorter than the trailing window. A
+    // trailing-only debounce resets on every keystroke and never fires;
+    // the shared hook's maximum wait fires a second into the burst.
+    for (const ch of "Vital Sign") {
+      await user.keyboard(ch);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+
+    // The burst is over and the trailing window has not yet elapsed,
+    // but the list has already settled on what was typed during it.
+    expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
+    expect(screen.getByText("Vital Signs")).toBeInTheDocument();
+  });
+});
+
+describe("matchesStatusFilter", () => {
+  const approved = form(11, "AE", "Adverse Events", true);
+  const pending = form(12, "VS", "Vital Signs", false);
+
+  it("passes every form when no status is selected", () => {
+    expect(matchesStatusFilter(approved, [])).toBe(true);
+    expect(matchesStatusFilter(pending, [])).toBe(true);
+  });
+
+  it("passes only the approved forms when Approved is selected", () => {
+    expect(matchesStatusFilter(approved, ["approved"])).toBe(true);
+    expect(matchesStatusFilter(pending, ["approved"])).toBe(false);
+  });
+
+  it("passes only the forms that are not approved when Pending is selected", () => {
+    expect(matchesStatusFilter(approved, ["pending"])).toBe(false);
+    expect(matchesStatusFilter(pending, ["pending"])).toBe(true);
+  });
+
+  it("passes every form when both statuses are selected", () => {
+    expect(matchesStatusFilter(approved, ["approved", "pending"])).toBe(true);
+    expect(matchesStatusFilter(pending, ["approved", "pending"])).toBe(true);
+  });
+
+  it("treats a form that is not submitted as pending", () => {
+    // Not submitted is a submission flag, not an approval state: a
+    // form that has not been submitted has not been approved either.
+    const notSubmitted: CrfForm = {
+      ...pending,
+      notSubmitted: true,
+    };
+    expect(matchesStatusFilter(notSubmitted, ["pending"])).toBe(true);
+    expect(matchesStatusFilter(notSubmitted, ["approved"])).toBe(false);
   });
 });
 

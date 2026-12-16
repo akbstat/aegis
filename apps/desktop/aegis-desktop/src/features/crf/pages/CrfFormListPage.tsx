@@ -21,7 +21,6 @@ import {
   CrfFormTable,
   CrfMissionAssignDrawer,
   CrfToolsMenu,
-  CrfStatusChip,
   CrfVersionDropdown,
   DeleteCrfFormDialog,
 } from "../components";
@@ -39,6 +38,7 @@ import {
 import { useCurrentUser } from "../../auth";
 import type { CrfForm } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
+import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
 
 type DrawerState =
   | { mode: "create" }
@@ -77,6 +77,28 @@ export function computeNewFullOrder(
     }
   }
   return out;
+}
+
+/**
+ * Whether a CRF form passes the status filter.
+ *
+ * An empty selection is no constraint — every form passes. A selection
+ * holds one or both of the two states a form can be in, and a form
+ * passes when the selection holds its own state: an approved form
+ * passes an `approved` selection, a form that is not approved passes a
+ * `pending` one. The two states are mutually exclusive, so a selection
+ * of both passes everything.
+ *
+ * The rule reads the form's approval state alone. `notSubmitted` is a
+ * submission flag, not an approval state — a form that has not been
+ * submitted has not been approved either.
+ */
+export function matchesStatusFilter(
+  form: CrfForm,
+  selected: CrfStatusFilter[],
+): boolean {
+  if (selected.length === 0) return true;
+  return selected.includes(form.approved ? "approved" : "pending");
 }
 
 export function CrfFormListPage() {
@@ -129,19 +151,26 @@ export function CrfFormListPage() {
   // per row, but the project-scoped read is a single round trip and
   // matches the page's already-loaded cache shape.
   const missionsQuery = useListMissionsByProject(projectCode, "crf");
-  const missions = missionsQuery.data ?? [];
+  // Held at a stable identity: `?? []` would mint a fresh array on
+  // every render while the query is pending, which would invalidate
+  // the filter memo below on every render too.
+  const missions = useMemo(
+    () => missionsQuery.data ?? [],
+    [missionsQuery.data],
+  );
 
   // Page-owned filter state (drawer is fully controlled).
   const [searchInput, setSearchInput] = useState("");
   const [statusSelected, setStatusSelected] = useState<CrfStatusFilter[]>([]);
   const [involvedChecked, setInvolvedChecked] = useState(false);
 
-  // Inline debounce: 300 ms delay, no max-wait.
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  useEffect(() => {
-    const handle = setTimeout(() => setDebouncedSearch(searchInput), 300);
-    return () => clearTimeout(handle);
-  }, [searchInput]);
+  // The shared debounce, on the same terms as every other filtered
+  // list in the app: a 300 ms trailing window, and a 1000 ms maximum
+  // wait so a sustained burst of typing still settles the list.
+  const debouncedSearch = useDebouncedValue(searchInput, {
+    delayMs: 300,
+    maxWaitMs: 1000,
+  });
 
   // Pre-compute the set of form codes whose mission has the current
   // user as an assignee — used by the "Involved" filter.
@@ -158,20 +187,24 @@ export function CrfFormListPage() {
     return codes;
   }, [involvedChecked, currentUserQuery.data, missions]);
 
+  // The filter reads `myInvolvedFormCodes`, so that set has to be one
+  // of the dependencies: it is rebuilt whenever the page's missions or
+  // the current user change, and the result went stale without it —
+  // checking Involved before the missions arrived left the table
+  // showing whatever it had computed at the time.
   const filteredRows = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     return allRows.filter((r) => {
-      // statusSelected is held for future use; currently no-op.
-      void statusSelected;
       const matchesSearch =
         q === "" ||
         r.code.toLowerCase().includes(q) ||
         r.name.toLowerCase().includes(q);
       if (!matchesSearch) return false;
+      if (!matchesStatusFilter(r, statusSelected)) return false;
       if (myInvolvedFormCodes && !myInvolvedFormCodes.has(r.code)) return false;
       return true;
     });
-  }, [allRows, debouncedSearch, statusSelected, involvedChecked]);
+  }, [allRows, debouncedSearch, statusSelected, myInvolvedFormCodes]);
 
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [confirmDelete, setConfirmDelete] = useState<CrfForm | null>(null);
@@ -243,7 +276,6 @@ export function CrfFormListPage() {
         }
         disabled={versions.length === 0}
       />
-      <CrfStatusChip forms={allRows} />
       <Box sx={{ flexGrow: 1 }} />
       <CrfToolsMenu projectCode={projectCode} versionId={selectedVersionId} />
     </Box>
@@ -262,6 +294,7 @@ export function CrfFormListPage() {
 
       <CrfFormTable
         rows={filteredRows}
+        versionRows={allRows}
         missions={missions}
         projectCode={projectCode}
         loading={formsQuery.isFetching}
@@ -345,7 +378,7 @@ export function CrfFormListPage() {
           setInvolvedChecked(false);
           setStatusSelected([]);
         }}
-        onApply={() => setFilterOpen(false)}
+        onClose={() => setFilterOpen(false)}
       />
     </Box>
   );
