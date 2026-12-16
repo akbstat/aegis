@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::error::DomainError;
 use super::mission_agent_note::MissionAgentNote;
@@ -6,12 +7,13 @@ use super::mission_agent_note::MissionAgentNote;
 /// Persistence-input DTO for [`MissionAgentNoteRepository::create`].
 /// `mission_id` is a foreign key resolved at the usecase via
 /// `MissionRepository::find_by_id` before the repo is called.
-/// `invoker` is the user code of the person who called the agent; it
-/// is written once at insert and never rewritten.
+/// `conversation_id` names the conversation the agent worked in; it is
+/// written once at insert and never rewritten. The crate treats it as
+/// opaque — it is not checked against the agent crate's conversations.
 #[derive(Debug, Clone)]
 pub struct MissionAgentNoteNew {
     pub mission_id: i64,
-    pub invoker: String,
+    pub conversation_id: Uuid,
     pub content: String,
 }
 
@@ -26,8 +28,8 @@ pub trait MissionAgentNoteRepository: Send + Sync {
     /// a usecase concern, not a storage one.
     async fn list_by_mission(&self, mission_id: i64) -> Result<Vec<MissionAgentNote>, DomainError>;
 
-    /// Replace the note's `content`. The `invoker` and the owning
-    /// `mission_id` are left as they are.
+    /// Replace the note's `content`. The `conversation_id` and the
+    /// owning `mission_id` are left as they are.
     async fn update_content(
         &self,
         id: i64,

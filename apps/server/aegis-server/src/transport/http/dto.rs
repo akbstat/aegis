@@ -2760,7 +2760,8 @@ pub struct IssueListQuery {
 pub struct AgentNoteSummaryViewResponse {
     pub id: i64,
     pub mission_id: i64,
-    pub invoker: String,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -2770,7 +2771,7 @@ impl From<apis::mission::AgentNoteSummaryView> for AgentNoteSummaryViewResponse 
         Self {
             id: v.id,
             mission_id: v.mission_id,
-            invoker: v.invoker,
+            conversation_id: v.conversation_id,
             created_at: v.created_at,
             updated_at: v.updated_at,
         }
@@ -2784,7 +2785,8 @@ impl From<apis::mission::AgentNoteSummaryView> for AgentNoteSummaryViewResponse 
 pub struct AgentNoteViewResponse {
     pub id: i64,
     pub mission_id: i64,
-    pub invoker: String,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
     pub content: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -2795,7 +2797,7 @@ impl From<apis::mission::AgentNoteView> for AgentNoteViewResponse {
         Self {
             id: v.id,
             mission_id: v.mission_id,
-            invoker: v.invoker,
+            conversation_id: v.conversation_id,
             content: v.content,
             created_at: v.created_at,
             updated_at: v.updated_at,
@@ -2811,11 +2813,13 @@ pub struct AgentNoteListResponse {
 }
 
 /// Body for `POST /api/mission/by-mission/{mission_id}/agent-notes`.
-/// There is no invoker field on the wire — the invoker is the
-/// authenticated caller, so it cannot be supplied.
+/// The `conversation_id` names the conversation the agent worked in;
+/// the note does not record the invoker, because the conversation
+/// records its own owner.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateAgentNoteRequest {
+    pub conversation_id: Uuid,
     pub content: String,
 }
 

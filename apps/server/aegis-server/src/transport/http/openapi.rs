@@ -424,11 +424,47 @@ mod tests {
             "MissionViewResponse",
             "MissionListResponse",
             "MissionByProjectQuery",
+            "AgentNoteSummaryViewResponse",
+            "AgentNoteViewResponse",
+            "AgentNoteListResponse",
+            "CreateAgentNoteRequest",
+            "UpdateAgentNoteRequest",
         ] {
             let entry: &RefOr<_> = schemas
                 .get(name)
                 .unwrap_or_else(|| panic!("missing schema for {name}"));
             let _ = entry; // schema presence is the assertion
+        }
+    }
+
+    #[test]
+    fn openapi_agent_note_schemas_name_the_conversation() {
+        // A mission agent note names the conversation it came from.
+        // The invoker is gone from the wire: the conversation records
+        // its own owner.
+        let doc = openapi();
+        let schemas = &doc.components.as_ref().unwrap().schemas;
+        for name in [
+            "CreateAgentNoteRequest",
+            "AgentNoteViewResponse",
+            "AgentNoteSummaryViewResponse",
+        ] {
+            let entry = schemas
+                .get(name)
+                .unwrap_or_else(|| panic!("missing schema for {name}"));
+            let value = serde_json::to_value(entry).unwrap();
+            let properties = value
+                .get("properties")
+                .and_then(|p| p.as_object())
+                .unwrap_or_else(|| panic!("{name} has no properties: {value}"));
+            assert!(
+                properties.contains_key("conversationId"),
+                "{name} does not carry conversationId: {value}"
+            );
+            assert!(
+                !properties.contains_key("invoker"),
+                "{name} still carries an invoker: {value}"
+            );
         }
     }
 }

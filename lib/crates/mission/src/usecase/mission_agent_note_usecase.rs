@@ -94,9 +94,11 @@ where
         Ok(note.into())
     }
 
-    /// Record an agent's working note on a mission. The invoker is
-    /// the authenticated caller — the user who called the agent —
-    /// so it cannot be forged from the request payload.
+    /// Record an agent's working note on a mission. The note names
+    /// the conversation the agent worked in. That identifier is
+    /// treated as opaque: it is not checked against the agent
+    /// crate's conversations, and the conversation's owner is not
+    /// resolved back onto the note.
     pub async fn create_agent_note(
         &self,
         actor: &Actor,
@@ -114,16 +116,16 @@ where
             .note_repo
             .create(MissionAgentNoteNew {
                 mission_id: input.mission_id,
-                invoker: actor.user_code.clone(),
+                conversation_id: input.conversation_id,
                 content: input.content,
             })
             .await?;
         Ok(note.into())
     }
 
-    /// Replace a note's content. The invoker and the owning mission
-    /// are left as they are — the invoker is a fact about the moment
-    /// the note was written.
+    /// Replace a note's content. The conversation the note names and
+    /// the owning mission are left as they are — the link is a fact
+    /// about the moment the note was written.
     pub async fn update_agent_note(
         &self,
         actor: &Actor,

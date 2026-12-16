@@ -488,32 +488,35 @@ async fn agent_note_create_find_list_update_delete_round_trip() {
             .await
             .expect("create mission");
 
+        let conversation_id = uuid::Uuid::new_v4();
         let note = notes
             .create(MissionAgentNoteNew {
                 mission_id: mission.id,
-                invoker: "u1".into(),
+                conversation_id,
                 content: "Fixed the AE form's date picker.".into(),
             })
             .await
             .expect("create agent note");
-        assert_eq!(note.invoker, "u1");
+        assert_eq!(note.conversation_id, conversation_id);
 
         let found = notes.find_by_id(note.id).await.expect("find by id");
         assert_eq!(found.content, "Fixed the AE form's date picker.");
+        assert_eq!(found.conversation_id, conversation_id);
 
         let listed = notes
             .list_by_mission(mission.id)
             .await
             .expect("list by mission");
         assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].conversation_id, conversation_id);
 
         let updated = notes
             .update_content(note.id, "Corrected: the picker took an ISO date.".into())
             .await
             .expect("update content");
         assert_eq!(updated.content, "Corrected: the picker took an ISO date.");
-        // The invoker is fixed at creation.
-        assert_eq!(updated.invoker, "u1");
+        // The conversation the note names is fixed at creation.
+        assert_eq!(updated.conversation_id, conversation_id);
 
         notes.delete(note.id).await.expect("delete agent note");
         let after = notes
@@ -530,7 +533,7 @@ async fn agent_note_create_find_list_update_delete_round_trip() {
 
 #[tokio::test]
 #[ignore = "requires AEGIS_TEST_DATABASE_URL"]
-async fn agent_note_create_rejects_blank_content_or_invoker() {
+async fn agent_note_create_rejects_blank_content() {
     with_pool(|pool| async move {
         let missions = MissionRepo::new(pool.clone());
         let notes = AgentNoteRepo::new(pool);
@@ -547,7 +550,7 @@ async fn agent_note_create_rejects_blank_content_or_invoker() {
         let err = notes
             .create(MissionAgentNoteNew {
                 mission_id: mission.id,
-                invoker: "u1".into(),
+                conversation_id: uuid::Uuid::new_v4(),
                 content: "  ".into(),
             })
             .await
@@ -555,19 +558,6 @@ async fn agent_note_create_rejects_blank_content_or_invoker() {
         assert!(
             matches!(err, DomainError::EmptyAgentNoteContent),
             "expected EmptyAgentNoteContent, got {err:?}"
-        );
-
-        let err = notes
-            .create(MissionAgentNoteNew {
-                mission_id: mission.id,
-                invoker: " ".into(),
-                content: "A note.".into(),
-            })
-            .await
-            .expect_err("blank invoker rejected");
-        assert!(
-            matches!(err, DomainError::EmptyAgentNoteInvoker),
-            "expected EmptyAgentNoteInvoker, got {err:?}"
         );
     })
     .await
@@ -592,7 +582,7 @@ async fn mission_delete_cascades_to_agent_notes() {
         let note = notes
             .create(MissionAgentNoteNew {
                 mission_id: mission.id,
-                invoker: "u1".into(),
+                conversation_id: uuid::Uuid::new_v4(),
                 content: "note".into(),
             })
             .await

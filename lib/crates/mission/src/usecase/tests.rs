@@ -1,4 +1,5 @@
 use apis::mission::Actor;
+use uuid::Uuid;
 
 use crate::domain::{Assignee, AssigneeNew, DomainError, IssueState, MissionKind, MissionRole};
 use crate::usecase::{
@@ -587,10 +588,11 @@ async fn issue_append_comment_rejects_whitespace() {
 // ===========================================================================
 
 #[tokio::test]
-async fn agent_note_records_the_invoker_as_the_caller() {
+async fn agent_note_records_the_conversation_it_names() {
     let shared = Shared::new();
     let mission_id = seed_mission_with_assignees(&shared, &[("u1", MissionRole::Dev)]).await;
     let nuc = shared.agent_note_usecase();
+    let conversation_id = Uuid::new_v4();
 
     let view = nuc
         .create_agent_note(
@@ -599,14 +601,48 @@ async fn agent_note_records_the_invoker_as_the_caller() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id,
                 content: "Filled the AE form's date picker.".into(),
             },
         )
         .await
         .unwrap();
-    assert_eq!(view.invoker, "u1");
+    assert_eq!(view.conversation_id, conversation_id);
     assert_eq!(view.content, "Filled the AE form's date picker.");
     assert_eq!(view.mission_id, mission_id);
+}
+
+#[tokio::test]
+async fn agent_note_stores_a_conversation_the_server_knows_nothing_about() {
+    // The mission crate treats the conversation identifier as opaque:
+    // it does not check that the conversation exists, and it does not
+    // resolve its owner. A note is never dropped over a lookup.
+    //
+    // The nil UUID is the sharpest case of that: it can never be a
+    // real conversation's id, so if anything were going to refuse it,
+    // this is where it would show.
+    let shared = Shared::new();
+    let mission_id = seed_mission_with_assignees(&shared, &[("u1", MissionRole::Dev)]).await;
+    let nuc = shared.agent_note_usecase();
+    let conversation_id = Uuid::nil();
+
+    let view = nuc
+        .create_agent_note(
+            &Actor {
+                user_code: "u1".into(),
+            },
+            CreateAgentNote {
+                mission_id,
+                conversation_id,
+                content: "note".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view.conversation_id, conversation_id);
+
+    let one = nuc.get_agent_note_by_id(view.id).await.unwrap();
+    assert_eq!(one.conversation_id, conversation_id);
 }
 
 #[tokio::test]
@@ -621,6 +657,7 @@ async fn agent_note_create_is_allowed_for_a_dev_assignee() {
         },
         CreateAgentNote {
             mission_id,
+            conversation_id: Uuid::new_v4(),
             content: "note".into(),
         },
     )
@@ -640,6 +677,7 @@ async fn agent_note_create_is_allowed_for_a_qc_assignee() {
         },
         CreateAgentNote {
             mission_id,
+            conversation_id: Uuid::new_v4(),
             content: "note".into(),
         },
     )
@@ -659,6 +697,7 @@ async fn agent_note_create_is_allowed_for_a_project_leader() {
         },
         CreateAgentNote {
             mission_id,
+            conversation_id: Uuid::new_v4(),
             content: "note".into(),
         },
     )
@@ -679,6 +718,7 @@ async fn agent_note_create_is_refused_for_an_outsider() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )
@@ -700,6 +740,7 @@ async fn agent_note_create_rejects_empty_content() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "   ".into(),
             },
         )
@@ -724,6 +765,7 @@ async fn agent_note_list_omits_the_content_and_read_returns_it() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "a long note".into(),
             },
         )
@@ -732,7 +774,7 @@ async fn agent_note_list_omits_the_content_and_read_returns_it() {
 
     let list = nuc.list_agent_notes_by_mission(mission_id).await.unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].invoker, "u1");
+    assert_eq!(list[0].conversation_id, created.conversation_id);
     assert_eq!(list[0].id, created.id);
 
     let one = nuc.get_agent_note_by_id(created.id).await.unwrap();
@@ -752,6 +794,7 @@ async fn agent_note_read_is_open_to_any_caller() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )
@@ -779,6 +822,7 @@ async fn agent_note_update_changes_only_the_content() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "wrong".into(),
             },
         )
@@ -796,7 +840,7 @@ async fn agent_note_update_changes_only_the_content() {
         .await
         .unwrap();
     assert_eq!(updated.content, "right");
-    assert_eq!(updated.invoker, "u1");
+    assert_eq!(updated.conversation_id, created.conversation_id);
     assert_eq!(updated.mission_id, mission_id);
 }
 
@@ -813,6 +857,7 @@ async fn agent_note_update_is_refused_for_an_outsider() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )
@@ -849,6 +894,7 @@ async fn agent_note_update_rejects_empty_content() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )
@@ -884,6 +930,7 @@ async fn agent_note_delete_removes_it_and_leaves_siblings_alone() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "first".into(),
             },
         )
@@ -896,6 +943,7 @@ async fn agent_note_delete_removes_it_and_leaves_siblings_alone() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "second".into(),
             },
         )
@@ -929,6 +977,7 @@ async fn agent_note_delete_is_refused_for_an_outsider() {
             },
             CreateAgentNote {
                 mission_id,
+                conversation_id: Uuid::new_v4(),
                 content: "note".into(),
             },
         )

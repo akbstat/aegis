@@ -488,7 +488,7 @@ pub async fn append_comment(
 // Mission agent-note routes
 //
 // An agent's working note on a mission: what it did, and why. The
-// note records the invoker — the user who called the agent.
+// note names the conversation the agent worked in.
 //
 // Reading is open to any authenticated caller, so the list and the
 // single read take no actor. Writing is gated on the caller being a
@@ -555,8 +555,9 @@ pub async fn get_agent_note_by_id(
 }
 
 /// `POST /api/mission/by-mission/{mission_id}/agent-notes` — record an
-/// agent's working note on a mission. The invoker is the caller, so
-/// the request carries no user field.
+/// agent's working note on a mission. The request names the
+/// conversation the agent worked in; the note does not record the
+/// invoker, because the conversation records its own owner.
 #[utoipa::path(
     post, path = "/by-mission/{mission_id}/agent-notes", tag = "mission",
     operation_id = "mission_create_agent_note",
@@ -586,6 +587,7 @@ pub async fn create_agent_note(
             &to_actor(&claims),
             CreateAgentNoteRequest {
                 mission_id,
+                conversation_id: req.conversation_id,
                 content: req.content,
             },
         )
@@ -594,7 +596,8 @@ pub async fn create_agent_note(
 }
 
 /// `PATCH /api/mission/agent-notes/{note_id}` — replace a note's
-/// content. The invoker and the mission are left as they are.
+/// content. The conversation the note names and the mission are left
+/// as they are.
 #[utoipa::path(
     patch, path = "/agent-notes/{note_id}", tag = "mission",
     operation_id = "mission_update_agent_note",
@@ -667,8 +670,9 @@ mod tests {
     //! The behaviour of a note — who may write one, what a note
     //! records — lives in the `mission` crate and is exercised
     //! there. What these tests pin is the *transport* contract: the
-    //! wire shape, the status codes, and the fact that the invoker
-    //! comes from the caller's session rather than the payload.
+    //! wire shape, the status codes, and the fact that the
+    //! conversation the note names comes from the payload while the
+    //! actor comes from the caller's session.
 
     use super::*;
     use async_trait::async_trait;
@@ -699,7 +703,7 @@ mod tests {
         pub delete_err: Option<apis::mission::MissionApiError>,
 
         /// Records the actor each write method received, so a test can
-        /// assert that the invoker comes from the session.
+        /// assert that the actor comes from the session.
         pub last_actor: Arc<Mutex<Option<String>>>,
         /// Records the create request body.
         pub last_create: Arc<Mutex<Option<apis::mission::CreateAgentNoteRequest>>>,
@@ -941,11 +945,17 @@ mod tests {
             .with_timezone(&chrono::Utc)
     }
 
+    /// The conversation the sample notes came from. Fixed, so a test can
+    /// assert the exact identifier that reaches the wire.
+    fn sample_conversation() -> uuid::Uuid {
+        uuid::Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap()
+    }
+
     fn sample_note() -> apis::mission::AgentNoteView {
         apis::mission::AgentNoteView {
             id: 7,
             mission_id: 3,
-            invoker: "u1".into(),
+            conversation_id: sample_conversation(),
             content: "Fixed the AE form's date picker.".into(),
             created_at: sample_time(),
             updated_at: sample_time(),
@@ -956,7 +966,7 @@ mod tests {
         apis::mission::AgentNoteSummaryView {
             id: 7,
             mission_id: 3,
-            invoker: "u1".into(),
+            conversation_id: sample_conversation(),
             created_at: sample_time(),
             updated_at: sample_time(),
         }
@@ -976,7 +986,10 @@ mod tests {
             .oneshot(authed(
                 "POST",
                 "/api/mission/by-mission/3/agent-notes",
-                Some(serde_json::json!({ "content": "Fixed the AE form's date picker." })),
+                Some(serde_json::json!({
+                    "conversationId": sample_conversation(),
+                    "content": "Fixed the AE form's date picker."
+                })),
             ))
             .await
             .unwrap();
@@ -985,12 +998,16 @@ mod tests {
         assert_eq!(status, AxStatus::CREATED);
         assert_eq!(body["id"], 7);
         assert_eq!(body["missionId"], 3);
-        assert_eq!(body["invoker"], "u1");
+        assert_eq!(body["conversationId"], sample_conversation().to_string());
+        // The note does not record the invoker: the conversation
+        // records its own owner.
+        assert!(body.get("invoker").is_none());
         assert_eq!(body["content"], "Fixed the AE form's date picker.");
     }
 
     #[tokio::test]
-    async fn create_agent_note_takes_the_invoker_from_the_session_not_the_payload() {
+    async fn create_agent_note_takes_the_conversation_from_the_payload() {
+        let conversation_id = sample_conversation();
         let mission = MockMissionService {
             create: Some(sample_note()),
             ..Default::default()
@@ -1004,22 +1021,23 @@ mod tests {
                 "POST",
                 "/api/mission/by-mission/3/agent-notes",
                 Some(serde_json::json!({
-                    "content": "a note",
-                    "invoker": "someone-else"
+                    "conversationId": conversation_id,
+                    "content": "a note"
                 })),
             ))
             .await
             .unwrap();
 
         assert_eq!(response.status(), AxStatus::CREATED);
-        // The payload's `invoker` is not a field the request type
-        // knows about — it is dropped at the wire boundary, and the
-        // actor comes from the caller's session.
+        // The conversation the note names comes from the payload —
+        // the caller knows which conversation the agent ran in, and
+        // the server does not.
         let recorded = svc.last_create.lock().unwrap().clone().unwrap();
         assert_eq!(recorded.mission_id, 3);
+        assert_eq!(recorded.conversation_id, conversation_id);
         assert_eq!(recorded.content, "a note");
-        // `MockAuth::verify` hands back the code "u1" — that is the
-        // invoker the service received.
+        // The actor still comes from the caller's session — it is
+        // what the authority rule is checked against.
         assert_eq!(
             svc.last_actor.lock().unwrap().clone().as_deref(),
             Some("u1")
@@ -1043,7 +1061,11 @@ mod tests {
         let (status, body) = read_json(response).await;
         assert_eq!(status, AxStatus::OK);
         assert_eq!(body["agentNotes"][0]["id"], 7);
-        assert_eq!(body["agentNotes"][0]["invoker"], "u1");
+        assert_eq!(
+            body["agentNotes"][0]["conversationId"],
+            sample_conversation().to_string()
+        );
+        assert!(body["agentNotes"][0].get("invoker").is_none());
         assert!(
             body["agentNotes"][0].get("content").is_none(),
             "the list must not carry the note's content: {body}"
@@ -1067,6 +1089,7 @@ mod tests {
         let (status, body) = read_json(response).await;
         assert_eq!(status, AxStatus::OK);
         assert_eq!(body["content"], "Fixed the AE form's date picker.");
+        assert_eq!(body["conversationId"], sample_conversation().to_string());
     }
 
     #[tokio::test]
@@ -1109,7 +1132,8 @@ mod tests {
         let (status, body) = read_json(response).await;
         assert_eq!(status, AxStatus::OK);
         assert_eq!(body["content"], "Corrected: the picker took an ISO date.");
-        assert_eq!(body["invoker"], "u1");
+        assert_eq!(body["conversationId"], sample_conversation().to_string());
+        assert!(body.get("invoker").is_none());
     }
 
     #[tokio::test]
@@ -1160,7 +1184,10 @@ mod tests {
             .oneshot(authed(
                 "POST",
                 "/api/mission/by-mission/3/agent-notes",
-                Some(serde_json::json!({ "content": "a note" })),
+                Some(serde_json::json!({
+                    "conversationId": sample_conversation(),
+                    "content": "a note"
+                })),
             ))
             .await
             .unwrap();
@@ -1185,7 +1212,10 @@ mod tests {
             .oneshot(authed(
                 "POST",
                 "/api/mission/by-mission/3/agent-notes",
-                Some(serde_json::json!({ "content": "" })),
+                Some(serde_json::json!({
+                    "conversationId": sample_conversation(),
+                    "content": ""
+                })),
             ))
             .await
             .unwrap();

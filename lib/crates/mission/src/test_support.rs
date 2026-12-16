@@ -315,8 +315,8 @@ impl MissionIssueRepository for FakeIssueRepo {
 
 /// In-memory `MissionAgentNoteRepository` for the agent-note
 /// usecase. Mirrors the live repo's contract: an empty content is
-/// rejected before anything is stored, and the invoker is fixed at
-/// creation.
+/// rejected before anything is stored, and the conversation the note
+/// names is fixed at creation.
 #[derive(Default)]
 pub struct FakeAgentNoteRepo {
     pub next_id: AtomicI32,
@@ -339,7 +339,7 @@ impl MissionAgentNoteRepository for FakeAgentNoteRepo {
         let note = MissionAgentNote::new(
             self.next_id.fetch_add(1, Ordering::SeqCst) as i64,
             input.mission_id,
-            input.invoker,
+            input.conversation_id,
             input.content,
             now,
             now,
