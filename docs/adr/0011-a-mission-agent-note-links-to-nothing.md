@@ -40,3 +40,12 @@ Reversing this decision means more than adding a column. It means the
 outbound port in `apis`, which means the crate that every other crate
 consumes stops being dependency-free. That is worth doing only if a real
 consumer needs the link, not in anticipation of one.
+
+**Amended by [ADR 0018](0018-a-mission-agent-note-names-its-conversation.md): a
+mission agent note names the conversation that produced it.** A real consumer
+turned up — a reader of a mission needs to see what the agent actually
+thought and did, and the note alone cannot tell them. The amendment takes a
+UUID column on the mission side and leaves the crates as siblings: the
+identifier is opaque, there is still no foreign key, and the mission crate
+asks nothing about conversations. The reasoning about foreign keys and crate
+boundaries above stands; only the conclusion about the link changes.

@@ -4,8 +4,11 @@ A custom agent carries no reference to a conversation, and no conversation
 carries a reference to a custom agent. The registry stands alone.
 
 This is the same trade ADR 0011 makes for a mission agent note and ADR 0009
-makes for a model id, and it is made for the same reason. A link written on the
-row is a second, weaker copy of a fact that lives somewhere else. The fact here
+makes for a model id, and it is made for the same reason. A fact copied onto
+the row is a second, weaker copy of something that lives elsewhere. ADR 0011,
+as amended, now shows that trade in its resolved form: a mission agent note
+dropped its copy of the conversation's owner and kept a pointer to the
+conversation itself. The fact here
 is that a conversation was started from a custom agent — and the place it lives
 is the conversation's own system turn, which holds the preamble that was applied
 and was written at the moment the conversation was created.

@@ -15,10 +15,10 @@ mission. Each mission has an append-only thread of
 
 Each mission also carries `MissionAgentNote`s — an agent's
 working notes, recording what the agent did on the mission and
-why it decided to do it that way. A note records the
-`invoker` (the user who called the agent, taken from the
-caller's session and never from the request payload) and a
-mutable `content`.
+why it decided to do it that way. A note names the
+`conversation` the agent worked in (by its id, supplied by the
+caller) and holds a mutable `content`. It does not record the
+invoker: the conversation records its own owner.
 
 Mission write operations (create mission, delete mission, add
 assignee, remove assignee) are gated on the caller being a
@@ -118,6 +118,28 @@ timestamp prefix is the migration's version.
 sqlx migrate add --source lib/crates/mission/migrations --timestamp <description>
 ```
 
+The migration for the mission agent notes table has been rewritten in
+place: the note's `invoker` column became `conversation_id`, and its
+check constraint went with it. That table had never been created in
+any database, so rewriting the file recorded the schema that actually
+exists rather than a history of a shape that never shipped. Should a
+database still carry the earlier version of that file, sqlx checksums
+every applied migration and refuses to run a file whose checksum has
+changed, so it fails with a version mismatch — recreate the database,
+or drop the table and the migration rows by hand:
+
+```bash
+psql "$AEGIS_DATABASE_URL" -c \
+  'DROP TABLE IF EXISTS mission_agent_notes, mission_issues, assignees, missions CASCADE;
+   DROP FUNCTION IF EXISTS mission_agent_notes_set_updated_at() CASCADE;
+   DELETE FROM _sqlx_migrations WHERE version IN (20261103135404, 20261103135405,
+                                                 20261103135406, 20261209125737);'
+```
+
+Every migration row goes, not only the rewritten one: a surviving row
+tells sqlx that a migration was applied, so the table it would have
+created is never created again.
+
 The runtime URL comes from the server's `AEGIS_DATABASE_URL`. The
 live-DB integration tests use the disposable `AEGIS_TEST_DATABASE_URL`
 (or `.env` at the workspace root).
@@ -154,6 +176,7 @@ let service: Arc<dyn apis::mission::MissionService> =
         projects,
         users,
         issue_repo,
+        agent_note_repo,
     ));
 ```
 
@@ -188,18 +211,32 @@ assignee.
 Each `MissionAgentNote` is an agent's working note on a mission:
 what it did on the mission, and why it decided to do it that
 way. The aggregate is hydrated from a single Postgres row; the
-`invoker` is the user who called the agent, written once at
-insert and never rewritten. Editing a note changes its `content`
-only.
+`conversation_id` names the conversation the agent worked in,
+written once at insert and never rewritten. Editing a note
+changes its `content` only.
 
-The five new `apis::mission::MissionService` methods are:
+The five `apis::mission::MissionService` methods are:
 
 - `list_agent_notes_by_mission({ mission_id })` — the notes on a
   mission, as summaries **without** their content
 - `get_agent_note_by_id(note_id)` — one note, with its content
-- `create_agent_note(actor, { mission_id, content })`
+- `create_agent_note(actor, { mission_id, conversation_id, content })`
 - `update_agent_note(actor, note_id, { content })`
 - `delete_agent_note(actor, note_id)` — hard delete
+
+They are served at these routes, mounted under `/api/mission`:
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| `GET` | `/by-mission/{mission_id}/agent-notes` | — | 200, the notes as summaries |
+| `GET` | `/agent-notes/{note_id}` | — | 200, one note with its content |
+| `POST` | `/by-mission/{mission_id}/agent-notes` | `{ conversation_id, content }` | 201, the note |
+| `PATCH` | `/agent-notes/{note_id}` | `{ content }` | 200, the updated note |
+| `DELETE` | `/agent-notes/{note_id}` | — | 204, no body |
+
+The create body carries the conversation the note names. It does not
+carry a user: the note records no invoker, because the conversation
+records its own owner.
 
 Authorisation is enforced inside
 `MissionAgentNoteUsecase::ensure_can_manage` (see
@@ -208,8 +245,16 @@ the caller to be a project leader or an assignee of the mission
 in either mission role. Reads are open to any authenticated
 caller.
 
-The note carries no link to the agent conversation that produced
-it; see `docs/adr/0011-a-mission-agent-note-links-to-nothing.md`.
+The `conversation_id` is **opaque** to this crate. The mission
+crate does not check that the conversation exists, and it does
+not resolve the conversation's owner back onto the note; the
+`agent` crate's `owner_code` is the one record of who the
+conversation belongs to, and the note does not keep a second
+copy of it. The column carries no foreign key — every foreign
+key in this codebase points inside its own crate. See
+`docs/adr/0018-a-mission-agent-note-names-its-conversation.md`,
+which amends
+`docs/adr/0011-a-mission-agent-note-links-to-nothing.md`.
 
 ## Tests
 
