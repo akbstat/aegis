@@ -107,3 +107,17 @@ cargo test -p aegis-desktop --lib http::auth::tests::login_persists_tokens
 pnpm --filter @aegis/ui typecheck
 pnpm --filter @aegis/ui test
 ```
+
+## Agent skills
+
+### Issue tracker
+
+Specs and issues are local markdown under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles keep their default names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `CONTEXT.md` is the glossary, `docs/adr/` holds the ADRs. See `docs/agents/domain.md`.
