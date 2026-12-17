@@ -4,6 +4,8 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   AgentChatInput,
   AgentChatResult,
+  AgentNoteSummaryViewResponse,
+  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   Annotation,
   AnnotationListResponse,
@@ -26,6 +28,7 @@ import type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
+  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
@@ -747,6 +750,22 @@ export const api = {
   createMission: (input: CreateMissionInput): Promise<MissionViewResponse> =>
     call<MissionViewResponse>("create_mission", { ...input }),
 
+  // mission agent notes
+  listAgentNotesByMission: (
+    missionId: number,
+  ): Promise<AgentNoteSummaryViewResponse[]> =>
+    call<AgentNoteSummaryViewResponse[]>("list_agent_notes_by_mission", {
+      missionId,
+    }),
+  createAgentNote: (
+    missionId: number,
+    body: CreateAgentNoteInput,
+  ): Promise<AgentNoteViewResponse> =>
+    call<AgentNoteViewResponse>("create_agent_note", {
+      missionId,
+      body: { ...body },
+    }),
+
   // mission issues
   listIssuesByMission: (
     missionId: number,
@@ -835,6 +854,8 @@ export type {
   AgentChatEvent,
   AgentChatInput,
   AgentChatResult,
+  AgentNoteSummaryViewResponse,
+  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   PartData,
   RunningTurnView,
@@ -859,6 +880,7 @@ export type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
+  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,

@@ -120,6 +120,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::mission::patch_issue_state,
             commands::mission::update_issue_description,
             commands::mission::append_comment,
+            commands::mission::list_agent_notes_by_mission,
+            commands::mission::create_agent_note,
             // crf
             commands::crf::version::list_crf_versions,
             commands::crf::version::import_als,

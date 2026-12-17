@@ -462,6 +462,98 @@ pub async fn append_comment_impl(
     .await
 }
 
+/// `GET /api/mission/by-mission/{mission_id}/agent-notes` — the notes an
+/// agent has left on a mission.
+///
+/// The list carries the conversation each note names, so the agent
+/// mission page finds a mission's conversation by asking once.
+#[tauri::command]
+pub async fn list_agent_notes_by_mission(
+    app_state: tauri::State<'_, SharedAppState>,
+    mission_id: i64,
+) -> Result<Vec<mission::AgentNoteSummaryViewResponse>, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    list_agent_notes_by_mission_impl(app_state.inner(), &req_ctx, mission_id).await
+}
+
+pub async fn list_agent_notes_by_mission_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+) -> Result<Vec<mission::AgentNoteSummaryViewResponse>, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "list_agent_notes_by_mission"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::list_agent_notes_by_mission(&app_state.http_client(), mission_id).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// `POST /api/mission/by-mission/{mission_id}/agent-notes` — record an
+/// agent's working note on a mission.
+///
+/// The note names the conversation the agent worked in, and carries the
+/// agent's own account of what it did.
+#[tauri::command]
+pub async fn create_agent_note(
+    app_state: tauri::State<'_, SharedAppState>,
+    mission_id: i64,
+    body: mission::CreateAgentNoteRequest,
+) -> Result<mission::AgentNoteViewResponse, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    create_agent_note_impl(app_state.inner(), &req_ctx, mission_id, body).await
+}
+
+pub async fn create_agent_note_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+    body: mission::CreateAgentNoteRequest,
+) -> Result<mission::AgentNoteViewResponse, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "create_agent_note"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::create_agent_note(&app_state.http_client(), mission_id, body).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     //! Wire-shape tests. Tauri routes JSON keys to function parameters
@@ -477,6 +569,8 @@ mod tests {
     //!   patch_issue_state:        { issueId, state: "opened"|"closed" }
     //!   update_issue_description: { issueId, body: { description } }
     //!   append_comment:           { issueId, body: { content } }
+    //!   list_agent_notes_by_mission: { missionId }
+    //!   create_agent_note:        { missionId, body: { conversationId, content } }
     //!
     //! These tests pin the deserialization shape of the only nested
     //! struct (`CreateMissionAssigneeArg`) and assert the camelCase
