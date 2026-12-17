@@ -21,6 +21,7 @@
 //!   they have said, who is watching, and how to stop one.
 
 pub mod history;
+pub mod mission;
 pub mod running;
 pub mod tools;
 pub mod turn;

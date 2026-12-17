@@ -906,10 +906,7 @@ mod tests {
 
     /// The tools this module holds.
     fn all(state: Arc<SharedAppState>) -> Vec<ToolSpec> {
-        entries(state)
-            .into_iter()
-            .map(|(_, spec)| spec)
-            .collect()
+        entries(state).into_iter().map(|(_, spec)| spec).collect()
     }
 
     /// The declarations this module holds.

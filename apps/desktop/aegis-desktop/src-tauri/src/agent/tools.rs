@@ -186,10 +186,7 @@ pub fn list_missions_by_project(app_state: Arc<SharedAppState>) -> ToolSpec {
 /// the tools themselves, so it cannot drift from them.
 pub fn entries(app_state: Arc<SharedAppState>) -> Vec<(ToolDescriptor, ToolSpec)> {
     let mut all = vec![
-        (
-            LIST_PROJECTS,
-            list_projects(Arc::clone(&app_state)),
-        ),
+        (LIST_PROJECTS, list_projects(Arc::clone(&app_state))),
         (
             LIST_MISSIONS_BY_PROJECT,
             list_missions_by_project(Arc::clone(&app_state)),
@@ -279,13 +276,7 @@ pub fn repository(app_state: Arc<SharedAppState>) -> ToolRepository {
         if !tools.contains_key(&code) {
             order.push(code.clone());
         }
-        tools.insert(
-            code,
-            ToolEntry {
-                declaration,
-                spec,
-            },
-        );
+        tools.insert(code, ToolEntry { declaration, spec });
     }
 
     ToolRepository { tools, order }
