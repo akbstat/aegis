@@ -2,9 +2,9 @@ use async_trait::async_trait;
 
 use apis::mission::{
     Actor, AgentNoteSummaryView as ApiAgentNoteSummaryView, AgentNoteView as ApiAgentNoteView,
-    AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView, CloseIssueRequest,
-    CreateAgentNoteRequest, CreateIssueRequest, CreateMissionRequest,
-    IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
+    AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView,
+    BatchCreateMissionsRequest, CloseIssueRequest, CreateAgentNoteRequest, CreateIssueRequest,
+    CreateMissionRequest, IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
     IssueView as ApiIssueView, ListAgentNotesByMissionRequest, ListIssuesByMissionRequest,
     ListMissionsByProjectRequest, ListMissionsByUserRequest, MissionApiError,
     MissionKind as ApiKind, MissionRole as ApiRole, MissionService, MissionView as ApiMissionView,
@@ -16,9 +16,10 @@ use crate::domain::{
     MissionRepository, ProjectLookup, UserLookup,
 };
 use crate::usecase::{
-    AssigneeData as UcAssigneeData, CreateAgentNote as UcCreateAgentNote,
-    CreateIssue as UcCreateIssue, CreateMission as UcCreateMission, MissionAgentNoteUsecase,
-    MissionIssueUsecase, MissionUsecase, UsecaseError,
+    AssigneeData as UcAssigneeData, BatchCreateMissions as UcBatchCreateMissions,
+    CreateAgentNote as UcCreateAgentNote, CreateIssue as UcCreateIssue,
+    CreateMission as UcCreateMission, MissionAgentNoteUsecase, MissionIssueUsecase, MissionUsecase,
+    UsecaseError,
 };
 
 use crate::usecase::AgentNoteSummaryView as UcAgentNoteSummaryView;
@@ -134,6 +135,25 @@ where
             )
             .await
             .map(into_api_mission)
+            .map_err(map_error)
+    }
+
+    async fn batch_create_missions(
+        &self,
+        actor: &Actor,
+        req: BatchCreateMissionsRequest,
+    ) -> Result<Vec<ApiMissionView>, MissionApiError> {
+        self.usecase
+            .batch_create_missions(
+                actor,
+                UcBatchCreateMissions {
+                    project_code: req.project_code,
+                    mission_kind: req.mission_kind.into(),
+                    mission_codes: req.mission_codes,
+                },
+            )
+            .await
+            .map(|v| v.into_iter().map(into_api_mission).collect())
             .map_err(map_error)
     }
 
@@ -488,6 +508,8 @@ fn map_error(e: UsecaseError) -> MissionApiError {
         },
         UsecaseError::Domain(d) => match d {
             DomainError::EmptyMissionCode
+            | DomainError::EmptyMissionCodeAtPosition(_)
+            | DomainError::EmptyMissionBatch
             | DomainError::EmptyUserCode
             | DomainError::UnknownMissionKind(_)
             | DomainError::UnknownMissionRole(_) => MissionApiError::Validation(d.to_string()),

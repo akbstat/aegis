@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use apis::mission::{
-    Actor, AssigneeData, CreateAgentNoteRequest, CreateMissionRequest,
+    Actor, AssigneeData, BatchCreateMissionsRequest, CreateAgentNoteRequest, CreateMissionRequest,
     ListAgentNotesByMissionRequest, ListMissionsByProjectRequest, ListMissionsByUserRequest,
     MissionKind as ApiKind, MissionRole as ApiRole, MissionService, UpdateAgentNoteRequest,
 };
@@ -48,12 +48,14 @@ fn service() -> MissionServiceImpl<
     };
     let project_lookup = FakeProject {
         leader_for: vec!["alice"],
+        ..Default::default()
     };
     let usecase = MissionUsecase::new(MissionUsecaseConfig {
         mission_repo: mission_repo.clone(),
         assignee_repo: assignee_repo.clone(),
         project_lookup: FakeProject {
             leader_for: vec!["alice"],
+            ..Default::default()
         },
         user_lookup: FakeUser,
     });
@@ -62,6 +64,7 @@ fn service() -> MissionServiceImpl<
         assignee_repo: assignee_repo.clone(),
         project_lookup: FakeProject {
             leader_for: vec!["alice"],
+            ..Default::default()
         },
         issue_repo: FakeIssueRepo::default(),
     });
@@ -135,6 +138,103 @@ async fn facade_create_then_list_by_project() {
         .await
         .unwrap();
     assert_eq!(user_view.len(), 1);
+}
+
+#[tokio::test]
+async fn facade_batch_create_missions_carries_the_batch_across_the_port() {
+    let svc = Arc::new(service());
+    let views = svc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissionsRequest {
+                project_code: "p1".into(),
+                mission_kind: ApiKind::Crf,
+                mission_codes: vec!["c1".into(), "c2".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[0].mission_code, "c1");
+    assert_eq!(views[1].mission_code, "c2");
+    assert!(views.iter().all(|v| v.project_code == "p1"));
+    assert!(views.iter().all(|v| v.assignees.is_empty()));
+}
+
+#[tokio::test]
+async fn facade_batch_create_missions_maps_a_blank_code_onto_a_validation_failure() {
+    let svc = Arc::new(service());
+    let err = svc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissionsRequest {
+                project_code: "p1".into(),
+                mission_kind: ApiKind::Crf,
+                mission_codes: vec!["c1".into(), "  ".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, apis::mission::MissionApiError::Validation(_)));
+}
+
+#[tokio::test]
+async fn facade_batch_create_missions_maps_a_duplicate_onto_a_duplicate_failure() {
+    let svc = Arc::new(service());
+    svc.create_mission(
+        &Actor {
+            user_code: "alice".into(),
+        },
+        CreateMissionRequest {
+            project_code: "p1".into(),
+            mission_kind: ApiKind::Crf,
+            mission_code: "c1".into(),
+            assignees: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    let err = svc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissionsRequest {
+                project_code: "p1".into(),
+                mission_kind: ApiKind::Crf,
+                mission_codes: vec!["c2".into(), "c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        apis::mission::MissionApiError::DuplicateMission { .. }
+    ));
+}
+
+#[tokio::test]
+async fn facade_batch_create_missions_maps_an_empty_batch_onto_a_validation_failure() {
+    let svc = Arc::new(service());
+    let err = svc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissionsRequest {
+                project_code: "p1".into(),
+                mission_kind: ApiKind::Crf,
+                mission_codes: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, apis::mission::MissionApiError::Validation(_)));
 }
 
 #[tokio::test]

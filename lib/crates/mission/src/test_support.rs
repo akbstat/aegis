@@ -89,6 +89,53 @@ impl MissionRepository for FakeMissionRepo {
         self.missions.lock().unwrap().push(m.clone());
         Ok(m)
     }
+    /// Mirrors the live adapter's two observable rules: the batch is
+    /// written whole or not at all, and a code that is already taken —
+    /// against a stored mission or against an earlier code in the same
+    /// batch — fails the whole batch, naming the offending code.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: MissionKind,
+        mission_codes: &[String],
+    ) -> Result<Vec<Mission>, DomainError> {
+        let now: DateTime<Utc> = Utc::now();
+        let mut g = self.missions.lock().unwrap();
+
+        let mut seen: Vec<&str> = Vec::with_capacity(mission_codes.len());
+        for code in mission_codes {
+            let taken = g.iter().any(|m| {
+                m.project_code == project_code
+                    && m.mission_kind == mission_kind
+                    && m.mission_code == *code
+            }) || seen.contains(&code.as_str());
+            if taken {
+                return Err(DomainError::DuplicateMission {
+                    project_code: project_code.to_string(),
+                    mission_kind,
+                    mission_code: code.clone(),
+                });
+            }
+            seen.push(code.as_str());
+        }
+
+        let mut created = Vec::with_capacity(mission_codes.len());
+        for code in mission_codes {
+            let id = self.next_id.fetch_add(1, Ordering::SeqCst) as i64;
+            let m = Mission::for_repository(
+                id,
+                project_code.to_string(),
+                mission_kind,
+                code.clone(),
+                vec![],
+                now,
+                now,
+            );
+            g.push(m.clone());
+            created.push(m);
+        }
+        Ok(created)
+    }
     async fn find_by_id(&self, id: i64) -> Result<Mission, DomainError> {
         self.missions
             .lock()
@@ -397,8 +444,13 @@ impl MissionAgentNoteRepository for FakeAgentNoteRepo {
     }
 }
 
+#[derive(Default)]
 pub struct FakeProject {
     pub leader_for: Vec<&'static str>,
+    /// Projects that do not exist, even though the caller leads them.
+    /// The leader check passes for them and the existence check
+    /// fails, so a test can reach the second one.
+    pub missing: Vec<&'static str>,
 }
 
 #[async_trait]
@@ -411,7 +463,8 @@ impl ProjectLookup for FakeProject {
         }
     }
     async fn is_leader(&self, project_code: &str, user_code: &str) -> Result<bool, DomainError> {
-        Ok(project_code == "p1" && self.leader_for.contains(&user_code))
+        let leads = project_code == "p1" || self.missing.contains(&project_code);
+        Ok(leads && self.leader_for.contains(&user_code))
     }
 }
 

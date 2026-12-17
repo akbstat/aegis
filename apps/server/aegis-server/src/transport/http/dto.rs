@@ -2534,6 +2534,17 @@ pub struct CreateMissionRequest {
     pub assignees: Vec<AssigneeDataRequest>,
 }
 
+/// Body for `POST /api/mission/batch`. Every mission in the batch
+/// shares one project and one kind, and differs only in its mission
+/// code. A batch-created mission carries no assignee.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCreateMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: MissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 /// Wire projection of [`apis::mission::AssigneeView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2584,7 +2595,9 @@ impl From<apis::mission::MissionView> for MissionViewResponse {
     }
 }
 
-/// Wrapper for the two mission list endpoints.
+/// Wrapper for the two mission list endpoints, and for the batch
+/// create's response — a batch returns the missions it created, in
+/// the same shape a list returns them in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionListResponse {

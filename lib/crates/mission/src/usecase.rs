@@ -22,7 +22,9 @@ mod views;
 #[cfg(test)]
 mod tests;
 
-pub use commands::{AssigneeData, CreateAgentNote, CreateIssue, CreateMission};
+pub use commands::{
+    AssigneeData, BatchCreateMissions, CreateAgentNote, CreateIssue, CreateMission,
+};
 pub use error::UsecaseError;
 pub use issue_usecase::{MissionIssueUsecase, MissionIssueUsecaseConfig};
 pub use mission_agent_note_usecase::{MissionAgentNoteUsecase, MissionAgentNoteUsecaseConfig};

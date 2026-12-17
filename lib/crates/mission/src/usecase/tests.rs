@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::domain::{Assignee, AssigneeNew, DomainError, IssueState, MissionKind, MissionRole};
 use crate::usecase::{
-    CreateAgentNote, CreateIssue, CreateMission, MissionAgentNoteUsecase,
+    BatchCreateMissions, CreateAgentNote, CreateIssue, CreateMission, MissionAgentNoteUsecase,
     MissionAgentNoteUsecaseConfig, MissionIssueUsecase, MissionIssueUsecaseConfig, MissionUsecase,
     MissionUsecaseConfig, UsecaseError,
 };
@@ -21,6 +21,7 @@ fn usecase() -> MissionUsecase<FakeMissionRepo, FakeAssigneeRepo, FakeProject, F
         assignee_repo: FakeAssigneeRepo::default(),
         project_lookup: FakeProject {
             leader_for: vec!["alice"],
+            ..Default::default()
         },
         user_lookup: FakeUser,
     })
@@ -94,6 +95,212 @@ async fn create_mission_rejects_unknown_user_in_assignees() {
         err,
         UsecaseError::Domain(DomainError::UserNotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn batch_create_missions_creates_one_mission_per_code() {
+    let uc = usecase();
+    let views = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into(), "c2".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[0].mission_code, "c1");
+    assert_eq!(views[1].mission_code, "c2");
+    assert!(views.iter().all(|v| v.project_code == "p1"));
+    assert!(views.iter().all(|v| v.mission_kind == MissionKind::Crf));
+    assert!(views.iter().all(|v| v.assignees.is_empty()));
+}
+
+#[tokio::test]
+async fn batch_create_missions_enforces_leadership() {
+    let uc = usecase();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "carol".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Forbidden { .. }));
+}
+
+#[tokio::test]
+async fn batch_create_missions_refuses_an_empty_batch() {
+    let uc = usecase();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Domain(DomainError::EmptyMissionBatch)
+    ));
+}
+
+#[tokio::test]
+async fn batch_create_missions_refuses_a_blank_code_and_names_its_position() {
+    let uc = usecase();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into(), "   ".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Domain(DomainError::EmptyMissionCodeAtPosition(1))
+    ));
+}
+
+#[tokio::test]
+async fn batch_create_missions_refuses_a_code_repeated_in_the_batch() {
+    let uc = usecase();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into(), "c2".into(), "c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Domain(DomainError::DuplicateMission { mission_code, .. })
+            if mission_code == "c1"
+    ));
+}
+
+#[tokio::test]
+async fn batch_create_missions_refuses_a_code_already_taken() {
+    let uc = usecase();
+    uc.create_mission(
+        &Actor {
+            user_code: "alice".into(),
+        },
+        CreateMission {
+            project_code: "p1".into(),
+            mission_kind: MissionKind::Crf,
+            mission_code: "c1".into(),
+            assignees: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c2".into(), "c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Domain(DomainError::DuplicateMission { mission_code, .. })
+            if mission_code == "c1"
+    ));
+}
+
+/// A usecase whose project lookup knows a project that does not
+/// exist but records the caller as its leader — the state that lets a
+/// test reach the project-exists check.
+fn usecase_with_a_missing_project()
+-> MissionUsecase<FakeMissionRepo, FakeAssigneeRepo, FakeProject, FakeUser> {
+    MissionUsecase::new(MissionUsecaseConfig {
+        mission_repo: FakeMissionRepo::default(),
+        assignee_repo: FakeAssigneeRepo::default(),
+        project_lookup: FakeProject {
+            leader_for: vec!["alice"],
+            missing: vec!["p2"],
+        },
+        user_lookup: FakeUser,
+    })
+}
+
+#[tokio::test]
+async fn batch_create_missions_tells_the_caller_the_project_does_not_exist() {
+    let uc = usecase_with_a_missing_project();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "alice".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p2".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        UsecaseError::Domain(DomainError::ProjectNotFound(code)) if code == "p2"
+    ));
+}
+
+#[tokio::test]
+async fn batch_create_missions_refuses_a_non_leader_before_it_looks_the_project_up() {
+    let uc = usecase_with_a_missing_project();
+    let err = uc
+        .batch_create_missions(
+            &Actor {
+                user_code: "carol".into(),
+            },
+            BatchCreateMissions {
+                project_code: "p2".into(),
+                mission_kind: MissionKind::Crf,
+                mission_codes: vec!["c1".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+    // The authority rule speaks first: a caller who is not a leader is
+    // refused, and is not told whether the project exists.
+    assert!(matches!(err, UsecaseError::Forbidden { .. }));
 }
 
 #[tokio::test]
@@ -188,6 +395,7 @@ impl Shared {
             assignee_repo: self.assignee_repo.clone(),
             project_lookup: FakeProject {
                 leader_for: vec!["alice"],
+                ..Default::default()
             },
             user_lookup: FakeUser,
         })
@@ -200,6 +408,7 @@ impl Shared {
             assignee_repo: self.assignee_repo.clone(),
             project_lookup: FakeProject {
                 leader_for: vec!["alice"],
+                ..Default::default()
             },
             issue_repo: FakeIssueRepo::default(),
         })
@@ -213,6 +422,7 @@ impl Shared {
             assignee_repo: self.assignee_repo.clone(),
             project_lookup: FakeProject {
                 leader_for: vec!["alice"],
+                ..Default::default()
             },
             note_repo: FakeAgentNoteRepo::default(),
         })

@@ -1,11 +1,11 @@
 use apis::mission::Actor;
 
 use crate::domain::{
-    AssigneeNew, AssigneeRepository, MissionKind, MissionRepository, ProjectLookup, UserLookup,
-    assignees_within_mission_are_unique,
+    AssigneeNew, AssigneeRepository, DomainError, MissionKind, MissionRepository, ProjectLookup,
+    UserLookup, assignees_within_mission_are_unique,
 };
 
-use super::commands::{AssigneeData, CreateMission};
+use super::commands::{AssigneeData, BatchCreateMissions, CreateMission};
 use super::error::UsecaseError;
 use super::views::{AssigneeView, MissionView};
 
@@ -116,6 +116,51 @@ where
 
     pub async fn get_mission_by_id(&self, id: i64) -> Result<MissionView, UsecaseError> {
         Ok(self.mission_repo.find_by_id(id).await?.into())
+    }
+
+    /// Create several missions that share one project and one kind,
+    /// differing only in their mission code. Every mission is created
+    /// without an assignee — people are added afterwards, one mission
+    /// at a time, through `add_assignee`.
+    ///
+    /// The batch is atomic: either every code lands or none of them
+    /// does. A code that is blank, or that appears twice in the batch,
+    /// is refused before the repository is reached.
+    pub async fn batch_create_missions(
+        &self,
+        actor: &Actor,
+        cmd: BatchCreateMissions,
+    ) -> Result<Vec<MissionView>, UsecaseError> {
+        self.ensure_leader(actor, &cmd.project_code).await?;
+        self.ensure_project_exists(&cmd.project_code).await?;
+
+        if cmd.mission_codes.is_empty() {
+            return Err(UsecaseError::Domain(DomainError::EmptyMissionBatch));
+        }
+
+        let mut seen: Vec<&str> = Vec::with_capacity(cmd.mission_codes.len());
+        for (index, code) in cmd.mission_codes.iter().enumerate() {
+            if code.trim().is_empty() {
+                return Err(UsecaseError::Domain(
+                    DomainError::EmptyMissionCodeAtPosition(index),
+                ));
+            }
+            if seen.contains(&code.as_str()) {
+                return Err(UsecaseError::Domain(DomainError::DuplicateMission {
+                    project_code: cmd.project_code.clone(),
+                    mission_kind: cmd.mission_kind,
+                    mission_code: code.clone(),
+                }));
+            }
+            seen.push(code.as_str());
+        }
+
+        let missions = self
+            .mission_repo
+            .bulk_create(&cmd.project_code, cmd.mission_kind, &cmd.mission_codes)
+            .await?;
+
+        Ok(missions.into_iter().map(Into::into).collect())
     }
 
     pub async fn list_missions_by_project(
