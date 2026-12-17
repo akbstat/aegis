@@ -77,6 +77,20 @@ pub fn agent_of(kind: MissionKind) -> Option<MissionAgent> {
     }
 }
 
+/// The error a kind of mission the agent does not work on is reported
+/// with.
+///
+/// The kind is the desktop's mapping's key, so a kind it has no agent
+/// for is a kind the agent does not work on yet. The message says so
+/// rather than leaving the user to guess why nothing happened.
+pub fn no_agent_for_kind() -> ApiError {
+    ApiError::Http {
+        status: 0,
+        code: "agent_mission_no_agent".into(),
+        message: "the agent does not work on this kind of mission yet".into(),
+    }
+}
+
 /// The seed of a custom agent the desktop may have to create.
 ///
 /// The CRF annotator's tools are the ones that annotate a form and
@@ -157,6 +171,12 @@ pub struct MissionRecord {
     pub turn_id: Option<Uuid>,
     /// How the work stands.
     pub phase: MissionPhase,
+    /// Why the mission could not be worked on, when it could not be run
+    /// at all. A mission the agent worked on and failed leaves a note
+    /// that says so, and has no failure of its own.
+    pub failure: Option<String>,
+    /// The note the mission was left with, when it has one.
+    pub note: Option<String>,
 }
 
 /// How a mission's work stands, as the list shows it.
@@ -187,6 +207,12 @@ pub struct AgentMissionView {
     pub state: AgentMissionState,
     /// The conversation the agent worked in, when the mission has one.
     pub conversation_id: Option<String>,
+    /// Why the mission could not be worked on, when it could not be run
+    /// at all.
+    pub failure: Option<String>,
+    /// The agent's own account of what it did, when the mission was left
+    /// with a note.
+    pub note: Option<String>,
 }
 
 /// The missions of a project and a kind, with the state of each.
@@ -195,24 +221,31 @@ pub struct AgentMissionView {
 /// the missions carry. The controller's own record is the live truth: it
 /// knows what it is working on and how the work ended. A note is the
 /// durable truth: the agent left one, so it worked on the mission.
+///
+/// A kind the agent does not work on has no missions to show: the page
+/// is told so rather than shown a list it cannot work on.
 pub async fn list(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     project_code: &str,
     kind: MissionKind,
 ) -> Result<Vec<AgentMissionView>, ApiError> {
+    if agent_of(kind).is_none() {
+        return Err(no_agent_for_kind());
+    }
     let client = app_state.http_client();
     let missions = list_by_project(client, project_code, Some(kind)).await?;
     let mut views = Vec::with_capacity(missions.len());
     for mission in missions {
         let notes = list_agent_notes_by_mission(client, mission.id).await?;
-        let state = state_of(controller, client, mission.id, &notes).await?;
+        let (state, note) = state_of(controller, client, mission.id, &notes).await?;
+        let record = controller.record_of(mission.id);
         let conversation_id = notes
             .first()
             .map(|note| note.conversation_id.to_string())
             .or_else(|| {
-                controller
-                    .record_of(mission.id)
+                record
+                    .as_ref()
                     .and_then(|record| record.conversation_id)
                     .map(|id| id.to_string())
             });
@@ -221,17 +254,13 @@ pub async fn list(
             mission_code: mission.mission_code,
             state,
             conversation_id,
+            failure: record.and_then(|record| record.failure),
+            note,
         });
     }
     Ok(views)
 }
 
-/// How the mission's work stands.
-///
-/// The controller's record is the live truth. A mission it does not know
-/// is read from its notes: no note means the agent never worked on it,
-/// and a note means it did — and the note's own wording tells a finished
-/// mission from a failed one.
 /// Put one mission into the controller's queue.
 ///
 /// The mission is read from the server first: the controller runs the
@@ -243,6 +272,9 @@ pub async fn start(
     mission_id: i64,
 ) -> Result<(), ApiError> {
     let mission = get_by_id(app_state.http_client(), mission_id).await?;
+    if agent_of(mission.mission_kind).is_none() {
+        return Err(no_agent_for_kind());
+    }
     controller.enqueue(mission);
     Ok(())
 }
@@ -254,12 +286,18 @@ pub async fn start(
 /// the note is the record that it worked on the mission. A mission that
 /// was stopped was dropped — it left nothing behind — so it is started
 /// again rather than left for the user to start by hand.
+///
+/// A mission the controller is already working on is left alone: it has
+/// been started, and queueing it again would run it twice.
 pub async fn start_unstarted(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     project_code: &str,
     kind: MissionKind,
 ) -> Result<usize, ApiError> {
+    if agent_of(kind).is_none() {
+        return Err(no_agent_for_kind());
+    }
     let client = app_state.http_client();
     let missions = list_by_project(client, project_code, Some(kind)).await?;
     let mut started = 0;
@@ -268,20 +306,30 @@ pub async fn start_unstarted(
         if !notes.is_empty() {
             continue;
         }
-        controller.enqueue(mission);
-        started += 1;
+        if controller.enqueue(mission) {
+            started += 1;
+        }
     }
     Ok(started)
 }
 
+/// How the mission's work stands, and the note it was left with.
+///
+/// The controller's record is the live truth. A mission it does not know
+/// is read from its notes: no note means the agent never worked on it,
+/// and a note means it did — and the note's own wording tells a finished
+/// mission from a failed one.
+///
+/// The note's content is the agent's own account of what it did, and it
+/// is read here because the state is read from it anyway.
 async fn state_of(
     controller: &AgentMissionController,
     client: &HttpClient,
     mission_id: i64,
     notes: &[AgentNoteSummaryViewResponse],
-) -> Result<AgentMissionState, ApiError> {
+) -> Result<(AgentMissionState, Option<String>), ApiError> {
     if let Some(record) = controller.record_of(mission_id) {
-        return Ok(match record.phase {
+        let state = match record.phase {
             MissionPhase::Queued => AgentMissionState::Queued,
             MissionPhase::Running => AgentMissionState::Running,
             MissionPhase::Completed => AgentMissionState::Done,
@@ -289,17 +337,19 @@ async fn state_of(
             // A mission that was stopped was dropped: it left nothing
             // behind, so it has not been started.
             MissionPhase::Cancelled => AgentMissionState::NotStarted,
-        });
+        };
+        return Ok((state, record.note));
     }
     let Some(note) = notes.first() else {
-        return Ok(AgentMissionState::NotStarted);
+        return Ok((AgentMissionState::NotStarted, None));
     };
     let note = get_agent_note_by_id(client, note.id).await?;
-    Ok(if note_failed(&note.content) {
+    let state = if note_failed(&note.content) {
         AgentMissionState::Failed
     } else {
         AgentMissionState::Done
-    })
+    };
+    Ok((state, Some(note.content)))
 }
 
 /// Whether a note's wording says the agent failed.
@@ -322,16 +372,17 @@ fn note_failed(content: &str) -> bool {
 /// the model is offered the tools the custom agent names. When the turn
 /// ends, the agent's closing words are written onto the mission as a
 /// mission agent note, naming the conversation they came from.
+///
+/// The conversation is told to the caller as soon as the turn opens it,
+/// so that the mission's conversation is known while the agent is still
+/// working on it.
 pub async fn run(
     app_state: &SharedAppState,
     mission: &MissionViewResponse,
     turn_id: Uuid,
+    on_conversation: impl Fn(Uuid) + Send + Sync,
 ) -> Result<MissionRun, ApiError> {
-    let agent = agent_of(mission.mission_kind).ok_or_else(|| ApiError::Http {
-        status: 0,
-        code: "agent_mission_no_agent".into(),
-        message: "the agent does not work on this kind of mission yet".into(),
-    })?;
+    let agent = agent_of(mission.mission_kind).ok_or_else(no_agent_for_kind)?;
 
     let custom_agent = resolve_custom_agent(app_state, agent.custom_agent_code).await?;
     let prompt = prompt_of(app_state, mission, agent.prompt).await?;
@@ -351,6 +402,16 @@ pub async fn run(
         },
         |event| {
             match &event {
+                AgentEvent::Started {
+                    conversation_id, ..
+                } => {
+                    // The conversation exists from the moment the turn
+                    // opens it: the mission's conversation is known
+                    // while the agent is still working.
+                    if let Ok(id) = Uuid::parse_str(conversation_id) {
+                        on_conversation(id);
+                    }
+                }
                 AgentEvent::TextDelta { text } => words.push_str(text),
                 AgentEvent::Failed { message } => {
                     ending = MissionEnding::Failed(message.clone());
@@ -493,6 +554,18 @@ fn missing_custom_agent(code: &str) -> ApiError {
     }
 }
 
+/// The message a failure is told to the user with.
+///
+/// The server's own message is the one the user reads: it says what is
+/// missing and who has to make it right. The other kinds of error are
+/// told by what they are.
+fn failure_message(error: &ApiError) -> String {
+    match error {
+        ApiError::Http { message, .. } => message.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// The prompt that starts the work.
 ///
 /// The mission names the form by its code, and the prompt the agent
@@ -508,11 +581,7 @@ async fn prompt_of(
             let id = crf_form_id(app_state, &mission.project_code, &mission.mission_code).await?;
             Ok(template.replace("{id}", &id.to_string()))
         }
-        MissionKind::Sdtm | MissionKind::Adam | MissionKind::Tfl => Err(ApiError::Http {
-            status: 0,
-            code: "agent_mission_no_agent".into(),
-            message: "the agent does not work on this kind of mission yet".into(),
-        }),
+        MissionKind::Sdtm | MissionKind::Adam | MissionKind::Tfl => Err(no_agent_for_kind()),
     }
 }
 
@@ -645,9 +714,20 @@ impl AgentMissionController {
     ///
     /// The mission runs when the controller reaches it: the queue is first
     /// in, first out.
-    pub fn enqueue(&self, mission: MissionViewResponse) {
+    ///
+    /// A mission the controller is already working on is not queued
+    /// again: the running turn would lose its place, and the interrupt
+    /// would find nothing to stop. The answer says whether the mission
+    /// was queued.
+    pub fn enqueue(&self, mission: MissionViewResponse) -> bool {
         let outstanding = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            let in_flight = queue.records.get(&mission.id).is_some_and(|record| {
+                matches!(record.phase, MissionPhase::Queued | MissionPhase::Running)
+            });
+            if in_flight {
+                return false;
+            }
             queue.waiting.push_back(mission.clone());
             queue.records.insert(
                 mission.id,
@@ -655,6 +735,8 @@ impl AgentMissionController {
                     conversation_id: None,
                     turn_id: None,
                     phase: MissionPhase::Queued,
+                    failure: None,
+                    note: None,
                 },
             );
             queue.outstanding += 1;
@@ -662,6 +744,7 @@ impl AgentMissionController {
         };
         self.inner.outstanding.send_replace(outstanding);
         self.inner.wake.notify_one();
+        true
     }
 
     /// What the controller knows about a mission it is working on, or has
@@ -701,12 +784,14 @@ impl AgentMissionController {
     }
 
     /// The missions waiting to run, in the order they will run.
+    #[cfg(test)]
     pub fn queued(&self) -> Vec<MissionViewResponse> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.waiting.iter().cloned().collect()
     }
 
     /// The missions that are running.
+    #[cfg(test)]
     pub fn running(&self) -> Vec<MissionViewResponse> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.running.clone()
@@ -716,6 +801,7 @@ impl AgentMissionController {
     ///
     /// This is how a test knows the work is over without waiting on a
     /// timer.
+    #[cfg(test)]
     pub async fn idle(&self) {
         let mut outstanding = self.inner.outstanding.subscribe();
         outstanding
@@ -768,7 +854,22 @@ impl AgentMissionController {
                 record.turn_id = Some(turn_id);
             }
         }
-        let outcome = run(&self.inner.state, &mission, turn_id).await;
+        // The conversation the agent works in is known as soon as the
+        // turn opens it, and the mission's record is where the page
+        // reads it from — so the record is told while the agent works.
+        let inner = self.inner.clone();
+        let outcome = run(
+            &self.inner.state,
+            &mission,
+            turn_id,
+            move |conversation_id| {
+                let mut queue = inner.queue.lock().expect("the queue is not poisoned");
+                if let Some(record) = queue.records.get_mut(&mission_id) {
+                    record.conversation_id = Some(conversation_id);
+                }
+            },
+        )
+        .await;
         let (outstanding, dropped) = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
             queue.running.retain(|running| running.id != mission_id);
@@ -795,6 +896,17 @@ impl AgentMissionController {
                 }
                 if let Ok(run) = &outcome {
                     record.conversation_id = Some(run.conversation_id);
+                    // The note is the agent's own account of what it
+                    // did: the page reads it, whether or not the server
+                    // took it.
+                    record.note = run.note.clone();
+                } else {
+                    // The mission could not be run at all: the reason
+                    // is told to the user, who is told what is missing
+                    // and who has to make it right.
+                    if let Err(error) = &outcome {
+                        record.failure = Some(failure_message(error));
+                    }
                 }
             }
             (queue.outstanding, dropped)
@@ -1033,7 +1145,7 @@ mod tests {
 
     /// The provider's streamed answer.
     fn streamed_answer(text: &str) -> ResponseTemplate {
-        let frames = vec![
+        let frames = [
             json!({"type": "message_start", "message": {
                 "id": "msg_1", "type": "message", "role": "assistant", "model": MODEL,
                 "content": [], "stop_reason": null, "stop_sequence": null,
@@ -1150,7 +1262,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let state = app_state(&server.uri(), &temp);
 
-        let run = super::run(&state, &mission(), Uuid::new_v4())
+        let run = super::run(&state, &mission(), Uuid::new_v4(), |_| {})
             .await
             .expect("the mission runs");
 
@@ -1269,7 +1381,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let state = app_state(&server.uri(), &temp);
 
-        let error = super::run(&state, &mission(), Uuid::new_v4())
+        let error = super::run(&state, &mission(), Uuid::new_v4(), |_| {})
             .await
             .expect_err("the mission does not run");
 
@@ -1521,6 +1633,20 @@ mod tests {
             .conversation_id
             .clone();
         assert_eq!(conversation.as_deref(), Some(CONVERSATION));
+
+        // And the note the agent left is the mission's own account of
+        // what it did: the user reads it without opening the
+        // conversation.
+        let note = missions
+            .iter()
+            .find(|m| m.id == 11)
+            .expect("the mission is listed")
+            .note
+            .clone();
+        assert_eq!(
+            note.as_deref(),
+            Some(format!("{CRF_ANNOTATOR}: {ANSWER}").as_str())
+        );
     }
 
     /// One mission is put in the controller's queue, read from the server
@@ -1607,6 +1733,46 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
         panic!("the mission's turn never began");
+    }
+
+    /// A mission the agent is already working on is not queued again.
+    ///
+    /// Queueing it a second time would run it twice, and the record
+    /// would lose the turn the interrupt needs to stop.
+    #[tokio::test]
+    async fn a_mission_that_is_already_running_is_not_queued_again() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            // The model takes a moment, so the mission is still working
+            // when it is queued a second time.
+            .respond_with(streamed_answer(ANSWER).set_delay(std::time::Duration::from_millis(300)))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+        let turn_id = wait_for_turn(&controller, 10).await;
+
+        // The mission is working, so it is not queued again, and the
+        // record keeps the turn the interrupt needs to stop.
+        assert!(
+            !controller.enqueue(mission_with_id(10)),
+            "the running mission was queued again"
+        );
+        let record = controller.record_of(10).expect("the mission is known");
+        assert_eq!(record.turn_id, Some(turn_id), "the turn was lost");
+        assert_eq!(record.phase, MissionPhase::Running);
+
+        controller.stop();
+        controller.idle().await;
     }
 
     /// An interrupted mission is dropped: it leaves no note, and the next
@@ -1747,6 +1913,167 @@ mod tests {
                 .split(':')
                 .next(),
             "a failed mission's note is told from a finished one's"
+        );
+    }
+
+    /// A mission's conversation is known while the agent is still working
+    /// on it: the conversation exists from the moment the turn opens it.
+    #[tokio::test]
+    async fn the_missions_conversation_is_known_while_the_agent_works() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            // The model takes a moment, so the mission is still working
+            // when the conversation is read.
+            .respond_with(streamed_answer(ANSWER).set_delay(std::time::Duration::from_millis(400)))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+
+        let mut conversation = None;
+        for _ in 0..2000 {
+            if let Some(record) = controller.record_of(10) {
+                if record.conversation_id.is_some() {
+                    conversation = record.conversation_id;
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        let conversation = conversation.expect("the conversation was never known");
+        assert_eq!(
+            conversation.to_string(),
+            CONVERSATION,
+            "the mission's conversation was not the one the agent works in"
+        );
+        let record = controller.record_of(10).expect("the mission is known");
+        assert_eq!(
+            record.phase,
+            MissionPhase::Running,
+            "the mission was not working any more"
+        );
+
+        controller.stop();
+        controller.idle().await;
+    }
+
+    /// A kind of mission the agent does not work on is refused: the page
+    /// is told so rather than shown a list it cannot work on.
+    #[tokio::test]
+    async fn a_kind_the_agent_does_not_work_on_is_refused() {
+        let server = MockServer::start().await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::list(&state, &controller, "AEGIS-1", MissionKind::Sdtm)
+            .await
+            .expect_err("the kind was not refused");
+
+        let ApiError::Http { code, message, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_no_agent");
+        assert!(
+            message.contains("does not work on this kind of mission"),
+            "the error does not say the kind is not worked on: {message}"
+        );
+    }
+
+    /// A mission that could not be run at all is told why: the custom
+    /// agent is missing, and an administrator has to create it.
+    #[tokio::test]
+    async fn a_mission_that_could_not_be_run_is_told_why() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "code": "not_found", "message": "no such custom agent"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/agent/custom-agents"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "code": "forbidden", "message": "only an admin may write a custom agent"
+            })))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+        controller.idle().await;
+
+        let record = controller.record_of(10).expect("the mission is known");
+        assert_eq!(record.phase, MissionPhase::Failed);
+        let failure = record.failure.expect("the failure was not told");
+        assert!(
+            failure.contains(CRF_ANNOTATOR),
+            "the failure does not name the custom agent: {failure}"
+        );
+        assert!(
+            failure.contains("administrator"),
+            "the failure does not say who has to create it: {failure}"
+        );
+    }
+
+    /// A note the server refused is survived: the mission still counts as
+    /// run, and the conversation holds the record of what was done.
+    #[tokio::test]
+    async fn a_note_the_server_refused_is_survived() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed_answer(ANSWER))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        // The note is refused: only a project leader or a mission
+        // assignee may write one.
+        Mock::given(method("POST"))
+            .and(path("/api/mission/by-mission/10/agent-notes"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "code": "forbidden", "message": "only a leader or an assignee may write a note"
+            })))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+        controller.idle().await;
+
+        // The work was done, and the mission counts as run even though
+        // the note was refused.
+        let record = controller.record_of(10).expect("the mission is known");
+        assert_eq!(
+            record.phase,
+            MissionPhase::Completed,
+            "the refused note cost the mission its work"
+        );
+        assert!(
+            record.conversation_id.is_some(),
+            "the conversation was lost with the note"
         );
     }
 }

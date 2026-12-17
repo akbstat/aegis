@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Box, Button, Paper, Typography } from "@aegis/ui/mui";
+import { Alert, Box, Button, Chip, Paper, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
@@ -20,10 +20,11 @@ import {
 /**
  * The agent mission page.
  *
- * The page is scoped to a project and to a kind of mission. The missions
- * down the left are that project's missions of that kind, each with the
- * state of its work; the pane on the right is the conversation the agent
- * had about the mission that is selected.
+ * The page is scoped to a project and to a kind of mission, and it says
+ * which kind it is showing. The missions down the left are that project's
+ * missions of that kind, each with the state of its work and the agent's
+ * own account of what it did; the pane on the right is the conversation
+ * the agent had about the mission that is selected.
  */
 export function AgentMissionPage() {
   const { projectCode } = useParams({ strict: false }) as {
@@ -71,6 +72,7 @@ export function AgentMissionPage() {
           }
         />
         <Typography variant="h6">{t("agentMission.title")}</Typography>
+        <Chip size="small" label={t(`agentMission.kind.${kind}`)} />
         <Box sx={{ flexGrow: 1 }} />
         <Button
           variant="contained"
@@ -92,7 +94,11 @@ export function AgentMissionPage() {
       </Box>
 
       {missionsQuery.isError && (
-        <Alert severity="error">{errorMessage(missionsQuery.error)}</Alert>
+        <Alert severity="error">
+          {t("agentMission.list.loadFailed", {
+            message: errorMessage(missionsQuery.error),
+          })}
+        </Alert>
       )}
       {startError && <Alert severity="error">{errorMessage(startError)}</Alert>}
 
@@ -113,6 +119,10 @@ export function AgentMissionPage() {
             <Typography color="text.secondary">
               {t("agentMission.conversation.noMission")}
             </Typography>
+          ) : selected.failure != null ? (
+            // The mission could not be worked on at all: the desktop
+            // says what is missing and who has to make it right.
+            <Alert severity="error">{selected.failure}</Alert>
           ) : selected.conversationId == null ? (
             <Typography color="text.secondary">
               {t("agentMission.conversation.notStarted")}

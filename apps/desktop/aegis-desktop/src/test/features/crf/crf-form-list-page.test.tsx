@@ -736,6 +736,46 @@ describe("the agent missions control", () => {
     });
   });
 
+  it("covers the forms of the project's other versions too", async () => {
+    // The mission is the project's, and it is named by a form's code: the
+    // second version's form has a mission of its own to have.
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => USER,
+      list_crf_versions: () => ({
+        versions: [
+          { id: 7, projectCode: "abc", name: "v1" },
+          { id: 8, projectCode: "abc", name: "v2" },
+        ],
+      }),
+      list_crf_forms_by_version: (args) => ({
+        forms:
+          Number(args?.versionId) === 8
+            ? [form(21, "LB", "Lab Results in v2")]
+            : [form(11, "AE", "Adverse Events")],
+      }),
+      list_missions_by_project: () => [],
+      get_project_by_code: () => PROJECT,
+      batch_create_missions: () => [],
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
+        projectCode: "abc",
+        missionKind: "crf",
+        missionCodes: ["AE", "LB"],
+      });
+    });
+  });
+
   it("shows a dialog that reports how many missions were made", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],

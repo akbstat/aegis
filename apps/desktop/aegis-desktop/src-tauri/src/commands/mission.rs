@@ -23,7 +23,12 @@ pub struct CreateMissionAssigneeArg {
     pub role: String,
 }
 
-fn parse_kind(s: &str) -> Result<crate::http::mission::MissionKind, ApiError> {
+/// The mission kind a command's payload names.
+///
+/// The kind is re-parsed via serde's JSON deserialize so the call sites
+/// get validation errors back as `ApiError::Parse` instead of an opaque
+/// Tauri decode error.
+pub fn parse_kind(s: &str) -> Result<crate::http::mission::MissionKind, ApiError> {
     serde_json::from_value(serde_json::Value::String(s.to_string())).map_err(|e| ApiError::Parse {
         message: e.to_string(),
     })
@@ -633,6 +638,7 @@ mod tests {
     //!   patch_issue_state:        { issueId, state: "opened"|"closed" }
     //!   update_issue_description: { issueId, body: { description } }
     //!   append_comment:           { issueId, body: { content } }
+    //!   batch_create_missions:    { projectCode, missionKind, missionCodes }
     //!   list_agent_notes_by_mission: { missionId }
     //!   create_agent_note:        { missionId, body: { conversationId, content } }
     //!
@@ -642,7 +648,27 @@ mod tests {
     //! Rust and TS.
 
     use super::*;
+    use crate::commands::test_support::assert_invoke_keys;
     use serde_json::json;
+
+    /// The invoke payload keys each command expects.
+    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
+        (
+            "batch_create_missions",
+            &["projectCode", "missionKind", "missionCodes"],
+        ),
+        ("list_agent_notes_by_mission", &["missionId"]),
+        ("create_agent_note", &["missionId", "body"]),
+    ];
+
+    /// This test extracts the parameter names from the command signatures
+    /// in this very file and checks them against
+    /// [`EXPECTED_INVOKE_KEYS`], so renaming a Rust parameter breaks here
+    /// instead of at runtime.
+    #[test]
+    fn invoke_keys_match_the_documented_shape() {
+        assert_invoke_keys(include_str!("mission.rs"), EXPECTED_INVOKE_KEYS);
+    }
 
     #[test]
     fn create_mission_assignee_arg_deserializes_camel_case_payload() {

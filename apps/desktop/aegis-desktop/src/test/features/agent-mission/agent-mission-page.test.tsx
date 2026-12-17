@@ -30,7 +30,13 @@ const missions = [
   { id: 11, missionCode: "AE", state: "queued", conversationId: null },
   { id: 12, missionCode: "VS", state: "running", conversationId: null },
   { id: 13, missionCode: "LAB", state: "done", conversationId: "conv-1" },
-  { id: 14, missionCode: "MH", state: "failed", conversationId: "conv-2" },
+  {
+    id: 14,
+    missionCode: "MH",
+    state: "failed",
+    conversationId: "conv-2",
+    note: "crf-annotator: I annotated the medical history form.",
+  },
 ];
 
 /** The conversation the agent had about the mission it worked on. */
@@ -347,5 +353,73 @@ describe("AgentMissionPage", () => {
         screen.getByText("The agent mission has not started yet."),
       ).toBeInTheDocument();
     });
+  });
+
+  it("says which kind of mission it is showing", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    // The kind is told by the chip beside the title. MUI renders the
+    // chip's label as an element with the `.MuiChip-label` class.
+    const kind = document.querySelector(".MuiChip-label");
+    expect(kind).toHaveTextContent("CRF");
+  });
+
+  it("shows the agent's own account of what it did", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+    });
+
+    await renderPage();
+
+    // The note is read in the list: the reader sees what the agent said
+    // without opening the conversation.
+    await waitFor(() => {
+      expect(
+        screen.getByText("crf-annotator: I annotated the medical history form."),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("tells why a mission could not be worked on at all", async () => {
+    mockSignedIn({
+      list_agent_missions: () => [
+        {
+          id: 10,
+          missionCode: "DEMOG",
+          state: "failed",
+          conversationId: null,
+          failure:
+            "the custom agent crf-annotator is missing, and an administrator has to create it",
+        },
+      ],
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("DEMOG"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "the custom agent crf-annotator is missing, and an administrator has to create it",
+        ),
+      ).toBeInTheDocument();
+    });
+    // And it is not told the mission has not started: it did not get that
+    // far.
+    expect(
+      screen.queryByText("The agent mission has not started yet."),
+    ).not.toBeInTheDocument();
   });
 });

@@ -211,6 +211,10 @@ export const zhCN = {
   'user.search.placeholder': '按姓名或账号搜索',
 
   'agentMission.title': '智能体任务',
+  'agentMission.kind.crf': 'CRF',
+  'agentMission.kind.sdtm': 'SDTM',
+  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': '暂无任务',
   'agentMission.list.loadFailed': '加载任务失败：{message}',
   'agentMission.state.notStarted': '未开始',

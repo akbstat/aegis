@@ -30,6 +30,7 @@ import {
 } from "../components";
 import {
   useCreateCrfForm,
+  useCrfFormCodesByProject,
   useDeleteCrfForm,
   useListCrfForms,
   useListCrfVersions,
@@ -223,8 +224,16 @@ export function CrfFormListPage() {
 
   const batchCreate = useBatchCreateMissions(projectCode, "crf");
 
+  // The codes of the project's forms, across its versions: a mission is
+  // the project's, and it is named by a form's code.
+  const projectFormCodes = useCrfFormCodesByProject(projectCode);
+
   /**
-   * Create the agent missions for the forms on this page.
+   * Create the agent missions for the project's forms.
+   *
+   * A mission belongs to the project and is named by a form's code, so
+   * the control covers the forms of every version of the project — not
+   * only the ones the page is showing.
    *
    * Only the forms that have no mission yet are created: the server's
    * batch create is atomic and refuses a code that is already taken, so
@@ -232,16 +241,14 @@ export function CrfFormListPage() {
    */
   const handleCreateAgentMissions = useCallback(() => {
     const taken = new Set(missions.map((mission) => mission.missionCode));
-    const codes = allRows
-      .map((row) => row.code)
-      .filter((code) => !taken.has(code));
+    const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
     setCreatedMissions(undefined);
-    setExistingMissions(allRows.length - codes.length);
+    setExistingMissions(projectFormCodes.codes.length - codes.length);
     setAgentMissionsOpen(true);
     batchCreate.mutate(codes, {
       onSuccess: (created) => setCreatedMissions(created.length),
     });
-  }, [allRows, missions, batchCreate]);
+  }, [projectFormCodes, missions, batchCreate]);
 
   const createMutation = useCreateCrfForm();
   const updateMutation = useUpdateCrfForm();
@@ -313,6 +320,9 @@ export function CrfFormListPage() {
         <IconButton
           size="small"
           aria-label={t("crf.toolbar.agentMissions")}
+          // The control cannot know which codes to create until the
+          // project's forms are read.
+          disabled={projectFormCodes.loading}
           onClick={handleCreateAgentMissions}
         >
           <SmartToyIcon />

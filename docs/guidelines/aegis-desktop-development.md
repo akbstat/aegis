@@ -72,11 +72,15 @@ src-tauri/src/
   commands.rs         ← `pub mod auth; pub mod …;` barrel
   commands/
     auth.rs           ← one #[tauri::command] per public function
+    agent.rs          ← `pub mod chat; pub mod conversation; pub mod custom_agent; pub mod mission; …` barrel
+    agent/
+      mission.rs      ← the agent missions: list, start, interrupt, stop
     healthz.rs
     identity.rs
     user.rs
     user_credential.rs
     project.rs
+    mission.rs        ← the missions, their agent notes and their issues
     terminology.rs    ← `pub mod version; pub mod code_list; pub mod code_item; pub mod import;`
     domain_model.rs   ← `pub mod version; pub mod domain; pub mod variable;`
   http.rs             ← `pub mod auth; pub mod …;` barrel
@@ -87,11 +91,13 @@ src-tauri/src/
     auth.rs           ← pure-async functions over &HttpClient
     healthz.rs
     project.rs
+    mission.rs        ← the missions, the agent notes, the issues
     …
-  agent.rs            ← `pub mod history; pub mod running; pub mod tools; pub mod turn; pub mod view;` barrel
+  agent.rs            ← `pub mod history; pub mod mission; pub mod running; pub mod tools; pub mod turn; pub mod view;` barrel
   agent/              ← the desktop's one orchestrating module
     view.rs           ← the agent's view: the cut, and the turns after it
     history.rs        ← the model history, assembled from the wire mirror
+    mission.rs        ← the agent mission controller: the queue, and the run
     tools.rs          ← the general tool wrapper, and the two tools
     turn.rs           ← the turn: persist, fetch, assemble, run, persist
     running.rs        ← the registry of the turns that are running

@@ -8,6 +8,7 @@
 use tracing::Instrument;
 
 use crate::agent::mission::{self, AgentMissionController, AgentMissionView};
+use crate::commands::mission::parse_kind;
 use crate::http::client::TRACE_ID;
 use crate::http::dto::ApiError;
 use crate::http::mission::MissionKind;
@@ -58,12 +59,7 @@ pub async fn list_agent_missions_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                let kind: MissionKind = serde_json::from_value(serde_json::Value::String(
-                    mission_kind,
-                ))
-                .map_err(|e| ApiError::Parse {
-                    message: e.to_string(),
-                })?;
+                let kind: MissionKind = parse_kind(&mission_kind)?;
                 mission::list(app_state, controller, &project_code, kind).await
             })
             .await;
@@ -166,12 +162,7 @@ pub async fn start_agent_missions_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                let kind: MissionKind = serde_json::from_value(serde_json::Value::String(
-                    mission_kind,
-                ))
-                .map_err(|e| ApiError::Parse {
-                    message: e.to_string(),
-                })?;
+                let kind: MissionKind = parse_kind(&mission_kind)?;
                 mission::start_unstarted(app_state, controller, &project_code, kind).await
             })
             .await;

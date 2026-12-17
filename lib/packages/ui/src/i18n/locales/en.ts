@@ -219,6 +219,10 @@ export const en = {
   'user.search.placeholder': 'Search by name or code',
 
   'agentMission.title': 'Agent missions',
+  'agentMission.kind.crf': 'CRF',
+  'agentMission.kind.sdtm': 'SDTM',
+  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': 'No missions yet',
   'agentMission.list.loadFailed': 'Failed to load the missions: {message}',
   'agentMission.state.notStarted': 'Not started',

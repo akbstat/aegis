@@ -806,6 +806,8 @@ export interface CreateMissionInput {
  *
  * The note names the conversation the agent worked in, so a mission's
  * conversation is found by asking once rather than once per note.
+ *
+ * Mirrors `http::mission::AgentNoteSummaryViewResponse`.
  */
 export interface AgentNoteSummaryViewResponse {
   id: number;
@@ -815,7 +817,11 @@ export interface AgentNoteSummaryViewResponse {
   updatedAt: string;
 }
 
-/** A note an agent left on a mission, with its content. */
+/**
+ * A note an agent left on a mission, with its content.
+ *
+ * Mirrors `http::mission::AgentNoteViewResponse`.
+ */
 export interface AgentNoteViewResponse {
   id: number;
   missionId: number;
@@ -825,7 +831,11 @@ export interface AgentNoteViewResponse {
   updatedAt: string;
 }
 
-/** The body of a new agent note. */
+/**
+ * The body of a new agent note.
+ *
+ * Mirrors `http::mission::CreateAgentNoteRequest`.
+ */
 export interface CreateAgentNoteInput {
   conversationId: string;
   content: string;
@@ -838,6 +848,8 @@ export interface CreateAgentNoteInput {
  *
  * The state is read by the desktop: it knows what the controller is
  * working on, and it reads the wording of the notes the missions carry.
+ *
+ * Mirrors `agent::mission::AgentMissionState`.
  */
 export type AgentMissionState =
   | "notStarted"
@@ -846,13 +858,21 @@ export type AgentMissionState =
   | "done"
   | "failed";
 
-/** One mission in the agent mission list. */
+/**
+ * One mission in the agent mission list.
+ *
+ * Mirrors `agent::mission::AgentMissionView`.
+ */
 export interface AgentMissionView {
   id: number;
   missionCode: string;
   state: AgentMissionState;
   /** The conversation the agent worked in, when the mission has one. */
   conversationId?: string | null;
+  /** Why the mission could not be worked on, when it could not be run. */
+  failure?: string | null;
+  /** The agent's own account of what it did, when the mission has one. */
+  note?: string | null;
 }
 
 // Mission issue

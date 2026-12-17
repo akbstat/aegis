@@ -37,7 +37,9 @@ export interface AgentMissionListProps {
  * The list of the agent missions of a project and a kind.
  *
  * Each row shows the mission's code and how its work stands: not started,
- * queued, running, done or failed. A mission the agent is working on, or
+ * queued, running, done or failed. A mission the agent worked on is left
+ * with the agent's own account of what it did, so the reader sees it
+ * without opening the conversation. A mission the agent is working on, or
  * waiting to work on, offers no way to start it again; the one it is
  * working on offers a way to stop it.
  *
@@ -81,7 +83,25 @@ export function AgentMissionList({
             selected={selectedId === row.id}
             onClick={onSelect ? () => onSelect(row) : undefined}
           >
-            <ListItemText primary={row.missionCode} />
+            <ListItemText
+              primary={row.missionCode}
+              secondary={
+                row.note ? (
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{
+                      overflow: "hidden",
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                    }}
+                  >
+                    {row.note}
+                  </Typography>
+                ) : undefined
+              }
+            />
             <AgentMissionStateChip state={row.state} />
             {onStart && !inFlight && (
               <Tooltip title={t("agentMission.start")}>
