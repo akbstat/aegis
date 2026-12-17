@@ -8,7 +8,10 @@ import {
   Tooltip,
   Typography,
 } from "@aegis/ui/mui";
-import { PlayArrow as PlayArrowIcon } from "@aegis/ui/icons";
+import {
+  PlayArrow as PlayArrowIcon,
+  Stop as StopIcon,
+} from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 
 import type { AgentMissionView } from "../../../shared/api";
@@ -26,6 +29,8 @@ export interface AgentMissionListProps {
   onSelect?: (mission: AgentMissionView) => void;
   /** The mission is to be started. */
   onStart?: (mission: AgentMissionView) => void;
+  /** The mission is to be interrupted. */
+  onInterrupt?: (mission: AgentMissionView) => void;
 }
 
 /**
@@ -33,7 +38,8 @@ export interface AgentMissionListProps {
  *
  * Each row shows the mission's code and how its work stands: not started,
  * queued, running, done or failed. A mission the agent is working on, or
- * waiting to work on, offers no way to start it again.
+ * waiting to work on, offers no way to start it again; the one it is
+ * working on offers a way to stop it.
  *
  * The absence of rows is never the answer to a failed read — a spinner
  * holds the place until the list arrives.
@@ -44,6 +50,7 @@ export function AgentMissionList({
   selectedId,
   onSelect,
   onStart,
+  onInterrupt,
 }: AgentMissionListProps) {
   const { t } = useI18n();
 
@@ -66,7 +73,8 @@ export function AgentMissionList({
   return (
     <List dense disablePadding>
       {rows.map((row) => {
-        const inFlight = row.state === "queued" || row.state === "running";
+        const running = row.state === "running";
+        const inFlight = running || row.state === "queued";
         return (
           <ListItemButton
             key={row.id}
@@ -88,6 +96,20 @@ export function AgentMissionList({
                   }}
                 >
                   <PlayArrowIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onInterrupt && running && (
+              <Tooltip title={t("agentMission.interrupt")}>
+                <IconButton
+                  size="small"
+                  aria-label={t("agentMission.interrupt")}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onInterrupt(row);
+                  }}
+                >
+                  <StopIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}

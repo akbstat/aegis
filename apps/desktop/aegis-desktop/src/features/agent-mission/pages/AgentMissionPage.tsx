@@ -11,6 +11,7 @@ import { AgentMissionConversation, AgentMissionList } from "../components";
 import {
   useAgentMissionConversation,
   useAgentMissions,
+  useInterruptAgentMission,
   useStartAgentMission,
   useStartAgentMissions,
 } from "../data";
@@ -47,8 +48,13 @@ export function AgentMissionPage() {
 
   const startMission = useStartAgentMission(projectCode, kind);
   const startMissions = useStartAgentMissions(projectCode, kind);
+  const interruptMission = useInterruptAgentMission(projectCode, kind);
 
-  const startError = startMission.error ?? startMissions.error ?? null;
+  const startError =
+    startMission.error ??
+    startMissions.error ??
+    interruptMission.error ??
+    null;
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -86,6 +92,7 @@ export function AgentMissionPage() {
             selectedId={selectedId}
             onSelect={(mission) => setSelectedId(mission.id)}
             onStart={(mission) => startMission.mutate(mission.id)}
+            onInterrupt={(mission) => interruptMission.mutate(mission.id)}
           />
         </Paper>
 

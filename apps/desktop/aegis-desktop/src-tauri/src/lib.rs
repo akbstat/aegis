@@ -55,6 +55,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::agent::mission::list_agent_missions,
             commands::agent::mission::start_agent_mission,
             commands::agent::mission::start_agent_missions,
+            commands::agent::mission::interrupt_agent_mission,
             // auth
             commands::auth::login,
             commands::auth::login_domain,

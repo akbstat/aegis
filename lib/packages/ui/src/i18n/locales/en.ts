@@ -227,6 +227,7 @@ export const en = {
   'agentMission.state.failed': 'Failed',
   'agentMission.start': 'Start',
   'agentMission.startAll': 'Start all',
+  'agentMission.interrupt': 'Stop',
   'agentMission.conversation.noMission':
     'Select a mission to read the conversation the agent had about it.',
   'agentMission.conversation.notStarted':

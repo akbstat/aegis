@@ -253,6 +253,41 @@ describe("AgentMissionPage", () => {
     });
   });
 
+  it("interrupts the mission the agent is working on", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      interrupt_agent_mission: () => true,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("VS")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("interrupt_agent_mission", {
+        missionId: 12,
+      });
+    });
+  });
+
+  it("offers no way to stop a mission the agent is not working on", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    // Only the running mission offers a stop.
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+  });
+
   it("shows the conversation the agent had about the selected mission", async () => {
     mockSignedIn({
       list_agent_missions: () => missions,

@@ -185,6 +185,54 @@ pub async fn start_agent_missions_impl(
     .await
 }
 
+/// Interrupt the mission that is running.
+///
+/// The mission is dropped: it leaves no note, and the next mission in the
+/// queue starts. The command answers with whether there was anything to
+/// interrupt.
+#[tauri::command]
+pub async fn interrupt_agent_mission(
+    app_state: tauri::State<'_, SharedAppState>,
+    controller: tauri::State<'_, AgentMissionController>,
+    mission_id: i64,
+) -> Result<bool, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    interrupt_agent_mission_impl(app_state.inner(), controller.inner(), &req_ctx, mission_id).await
+}
+
+/// The interrupt, without the command's shell around it.
+pub async fn interrupt_agent_mission_impl(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+) -> Result<bool, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "interrupt_agent_mission"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                Ok(controller.interrupt(mission_id))
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::commands::test_support::assert_invoke_keys;
@@ -194,6 +242,7 @@ mod tests {
         ("list_agent_missions", &["projectCode", "missionKind"]),
         ("start_agent_mission", &["missionId"]),
         ("start_agent_missions", &["projectCode", "missionKind"]),
+        ("interrupt_agent_mission", &["missionId"]),
     ];
 
     /// This test extracts the parameter names from the command signatures

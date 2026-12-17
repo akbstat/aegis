@@ -121,8 +121,11 @@ pub enum MissionEnding {
 pub struct MissionRun {
     /// The conversation the agent worked in.
     pub conversation_id: Uuid,
-    /// The note the mission was left with, when one was written.
-    pub note: Option<AgentNoteViewResponse>,
+    /// The note the mission is to be left with.
+    ///
+    /// `None` when the mission was stopped: a dropped mission leaves
+    /// nothing behind.
+    pub note: Option<String>,
     /// How the turn ended.
     pub ending: MissionEnding,
 }
@@ -148,6 +151,10 @@ pub enum MissionPhase {
 pub struct MissionRecord {
     /// The conversation the agent worked in, once it is known.
     pub conversation_id: Option<Uuid>,
+    /// The turn the mission is running in, once it has begun. The turn is
+    /// named by the id of the message that began it, and a stop is routed
+    /// by that id.
+    pub turn_id: Option<Uuid>,
     /// How the work stands.
     pub phase: MissionPhase,
 }
@@ -318,6 +325,7 @@ fn note_failed(content: &str) -> bool {
 pub async fn run(
     app_state: &SharedAppState,
     mission: &MissionViewResponse,
+    turn_id: Uuid,
 ) -> Result<MissionRun, ApiError> {
     let agent = agent_of(mission.mission_kind).ok_or_else(|| ApiError::Http {
         status: 0,
@@ -337,7 +345,7 @@ pub async fn run(
         app_state,
         &TurnRequest {
             conversation_id: None,
-            turn_id: Uuid::new_v4(),
+            turn_id,
             text: prompt,
             custom_agent: Some(custom_agent.clone()),
         },
@@ -368,11 +376,10 @@ pub async fn run(
         MissionEnding::Failed(message) => failure_note(&custom_agent.code, message),
         _ => note(&custom_agent.code, &words),
     };
-    let note = write_note(app_state, mission.id, outcome.conversation_id, content).await;
 
     Ok(MissionRun {
         conversation_id: outcome.conversation_id,
-        note,
+        note: Some(content),
         ending,
     })
 }
@@ -407,7 +414,7 @@ fn failure_note(custom_agent_code: &str, reason: &str) -> String {
 /// may write one, and the missions the CRF control creates carry no
 /// assignee. A refused note is logged and the work still counts — the
 /// conversation holds the record of what was done.
-async fn write_note(
+pub async fn write_note(
     app_state: &SharedAppState,
     mission_id: i64,
     conversation_id: Uuid,
@@ -609,6 +616,7 @@ impl AgentMissionController {
                 mission.id,
                 MissionRecord {
                     conversation_id: None,
+                    turn_id: None,
                     phase: MissionPhase::Queued,
                 },
             );
@@ -624,6 +632,35 @@ impl AgentMissionController {
     pub fn record_of(&self, mission_id: i64) -> Option<MissionRecord> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.records.get(&mission_id).cloned()
+    }
+
+    /// Interrupt the mission that is running.
+    ///
+    /// The interrupt is the desktop's own stop: it names the turn the
+    /// mission is running in, and the turn ends as cancelled rather than
+    /// as failed — the user asked for it. The mission is dropped: it
+    /// leaves no note, and the next mission in the queue starts.
+    ///
+    /// The answer says whether there was anything to interrupt.
+    pub fn interrupt(&self, mission_id: i64) -> bool {
+        let turn_id = {
+            let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            let Some(record) = queue.records.get_mut(&mission_id) else {
+                return false;
+            };
+            // The mission is dropped whatever the turn does: a mission
+            // the user interrupted leaves no note, even if the turn had
+            // already finished by the time the interrupt arrived.
+            record.phase = MissionPhase::Cancelled;
+            record.turn_id
+        };
+        let Some(turn_id) = turn_id else {
+            // The mission has not begun its turn yet: it is dropped, and
+            // there is nothing to stop.
+            return true;
+        };
+        self.inner.state.turns().stop(turn_id);
+        true
     }
 
     /// The missions waiting to run, in the order they will run.
@@ -684,28 +721,61 @@ impl AgentMissionController {
     /// Run one mission, and mark it done.
     async fn run_mission(&self, mission: MissionViewResponse) {
         let mission_id = mission.id;
-        let outcome = run(&self.inner.state, &mission).await;
-        let outstanding = {
+        // The turn is named by the id of the message that began it, and
+        // a stop is routed by that id — so the controller keeps it, and
+        // the interrupt names the mission rather than the turn.
+        let turn_id = Uuid::new_v4();
+        {
+            let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            if let Some(record) = queue.records.get_mut(&mission_id) {
+                record.turn_id = Some(turn_id);
+            }
+        }
+        let outcome = run(&self.inner.state, &mission, turn_id).await;
+        let (outstanding, dropped) = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
             queue.running.retain(|running| running.id != mission_id);
             queue.outstanding = queue.outstanding.saturating_sub(1);
+            let dropped = queue
+                .records
+                .get(&mission_id)
+                .map(|record| record.phase == MissionPhase::Cancelled)
+                .unwrap_or(false);
             if let Some(record) = queue.records.get_mut(&mission_id) {
-                record.phase = match &outcome {
-                    Ok(run) => match run.ending {
-                        MissionEnding::Completed => MissionPhase::Completed,
-                        MissionEnding::Failed(_) => MissionPhase::Failed,
-                        MissionEnding::Cancelled => MissionPhase::Cancelled,
-                    },
-                    // The mission could not be run at all: the agent
-                    // never got to it.
-                    Err(_) => MissionPhase::Failed,
-                };
+                // A mission the user interrupted is dropped: it keeps the
+                // phase the interrupt gave it, whatever the turn said.
+                if !dropped {
+                    record.phase = match &outcome {
+                        Ok(run) => match run.ending {
+                            MissionEnding::Completed => MissionPhase::Completed,
+                            MissionEnding::Failed(_) => MissionPhase::Failed,
+                            MissionEnding::Cancelled => MissionPhase::Cancelled,
+                        },
+                        // The mission could not be run at all: the agent
+                        // never got to it.
+                        Err(_) => MissionPhase::Failed,
+                    };
+                }
                 if let Ok(run) = &outcome {
                     record.conversation_id = Some(run.conversation_id);
                 }
             }
-            queue.outstanding
+            (queue.outstanding, dropped)
         };
+        // The note is written here rather than in the run: a mission the
+        // user interrupted is dropped, and the note is what a mission
+        // keeps.
+        if let (Ok(run), false) = (&outcome, dropped) {
+            if let Some(content) = &run.note {
+                write_note(
+                    &self.inner.state,
+                    mission_id,
+                    run.conversation_id,
+                    content.clone(),
+                )
+                .await;
+            }
+        }
         match outcome {
             Ok(run) => {
                 tracing::info!(
@@ -1043,7 +1113,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let state = app_state(&server.uri(), &temp);
 
-        let run = super::run(&state, &mission())
+        let run = super::run(&state, &mission(), Uuid::new_v4())
             .await
             .expect("the mission runs");
 
@@ -1053,7 +1123,15 @@ mod tests {
             CONVERSATION,
             "the mission ran in another conversation"
         );
-        assert!(run.note.is_some(), "the mission was left with no note");
+        // The note the mission is to be left with: the agent's own
+        // closing words, prefixed with the custom agent's code. The
+        // controller writes it — a mission the user interrupted is
+        // dropped, and only the controller knows that.
+        assert_eq!(
+            run.note.as_deref(),
+            Some(format!("{CRF_ANNOTATOR}: {ANSWER}").as_str()),
+            "the mission was left with the wrong note"
+        );
 
         // The custom agent was created with the desktop's seed: the
         // preamble, and the tools that annotate a form and nothing else.
@@ -1128,16 +1206,6 @@ mod tests {
                 .to_vec(),
             "the model was offered the wrong tools: {body}"
         );
-
-        // The mission was left with the agent's own account of what it
-        // did, naming the conversation it came from.
-        let note = requests
-            .iter()
-            .find(|request| request.url.path().ends_with("/agent-notes"))
-            .expect("the note was written");
-        let body = body_of(note).expect("the body is json");
-        assert_eq!(body["conversationId"], CONVERSATION);
-        assert_eq!(body["content"], format!("{CRF_ANNOTATOR}: {ANSWER}"));
     }
 
     /// A mission whose custom agent the application does not hold and the
@@ -1164,7 +1232,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let state = app_state(&server.uri(), &temp);
 
-        let error = super::run(&state, &mission())
+        let error = super::run(&state, &mission(), Uuid::new_v4())
             .await
             .expect_err("the mission does not run");
 
@@ -1234,6 +1302,15 @@ mod tests {
             ],
             "the missions did not run in order: {paths:?}"
         );
+
+        // And the note carries the agent's own account of what it did.
+        let note = requests
+            .iter()
+            .find(|request| request.url.path().ends_with("/agent-notes"))
+            .expect("a note was written");
+        let body = body_of(note).expect("the body is json");
+        assert_eq!(body["conversationId"], CONVERSATION);
+        assert_eq!(body["content"], format!("{CRF_ANNOTATOR}: {ANSWER}"));
 
         // And only one ran at a time: the next conversation was created
         // only after the mission before it had left its note.
@@ -1480,6 +1557,77 @@ mod tests {
         assert_eq!(started, 2, "the worked-on mission was started again");
         let queued: Vec<i64> = controller.queued().iter().map(|m| m.id).collect();
         assert_eq!(queued, vec![10, 12]);
+    }
+
+    /// Wait until the mission's turn has begun.
+    async fn wait_for_turn(controller: &AgentMissionController, mission_id: i64) -> Uuid {
+        for _ in 0..2000 {
+            if let Some(record) = controller.record_of(mission_id) {
+                if let Some(turn_id) = record.turn_id {
+                    return turn_id;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        panic!("the mission's turn never began");
+    }
+
+    /// An interrupted mission is dropped: it leaves no note, and the next
+    /// mission in the queue starts.
+    #[tokio::test]
+    async fn an_interrupted_mission_is_dropped_and_the_next_one_starts() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            // The model takes a moment, so the interrupt lands while the
+            // mission is still working.
+            .respond_with(streamed_answer(ANSWER).set_delay(std::time::Duration::from_millis(300)))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/by-mission/11/agent-notes"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(11)))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission_with_id(11));
+
+        // Wait until the first mission's turn has begun, and interrupt it.
+        wait_for_turn(&controller, 10).await;
+        assert!(
+            controller.interrupt(10),
+            "the running mission was not interrupted"
+        );
+        controller.idle().await;
+
+        // The interrupted mission left no note; the next one ran.
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let notes: Vec<&str> = requests
+            .iter()
+            .map(|request| request.url.path())
+            .filter(|path| path.ends_with("/agent-notes"))
+            .collect();
+        assert_eq!(
+            notes,
+            vec!["/api/mission/by-mission/11/agent-notes"],
+            "the interrupted mission left a note: {notes:?}"
+        );
+
+        // And the interrupted mission reads as dropped.
+        let record = controller.record_of(10).expect("the mission is known");
+        assert_eq!(record.phase, MissionPhase::Cancelled);
     }
 
     /// A turn that produced no words still leaves a note.
