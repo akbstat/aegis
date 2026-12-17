@@ -83,6 +83,25 @@ export function useInterruptAgentMission(projectCode: string, kind: MissionKind)
 }
 
 /**
+ * Stop the run: the mission that is working is stopped, and the queue is
+ * emptied.
+ *
+ * This is not a pause — what was waiting is dropped, so nothing else
+ * starts behind the user's back.
+ */
+export function useStopAgentMissions(projectCode: string, kind: MissionKind) {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, void>({
+    mutationFn: () => api.stopAgentMissions(),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: queryKeys.agentMission.list(projectCode, kind),
+      });
+    },
+  });
+}
+
+/**
  * Start every mission of the project and the kind that has not been
  * started.
  *

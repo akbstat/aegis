@@ -604,6 +604,43 @@ impl AgentMissionController {
         }
     }
 
+    /// Stop the run: the mission that is running is stopped, and the
+    /// queue is emptied.
+    ///
+    /// This is not a pause. What was waiting is dropped — it never
+    /// began — so nothing else starts behind the user's back.
+    pub fn stop(&self) {
+        let (turn_ids, outstanding) = {
+            let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            let running: Vec<i64> = queue.running.iter().map(|mission| mission.id).collect();
+            let turn_ids: Vec<Uuid> = running
+                .iter()
+                .filter_map(|id| queue.records.get(id).and_then(|record| record.turn_id))
+                .collect();
+            // The mission that is running is dropped too: it leaves no
+            // note, whatever its turn goes on to say.
+            for mission_id in &running {
+                if let Some(record) = queue.records.get_mut(mission_id) {
+                    record.phase = MissionPhase::Cancelled;
+                }
+            }
+            // The queue is emptied, and what was waiting is dropped.
+            let dropped = queue.waiting.len();
+            let waiting: Vec<i64> = queue.waiting.drain(..).map(|mission| mission.id).collect();
+            for mission_id in waiting {
+                if let Some(record) = queue.records.get_mut(&mission_id) {
+                    record.phase = MissionPhase::Cancelled;
+                }
+            }
+            queue.outstanding = queue.outstanding.saturating_sub(dropped);
+            (turn_ids, queue.outstanding)
+        };
+        for turn_id in turn_ids {
+            self.inner.state.turns().stop(turn_id);
+        }
+        self.inner.outstanding.send_replace(outstanding);
+    }
+
     /// Put a mission in the queue.
     ///
     /// The mission runs when the controller reaches it: the queue is first
@@ -1628,6 +1665,64 @@ mod tests {
         // And the interrupted mission reads as dropped.
         let record = controller.record_of(10).expect("the mission is known");
         assert_eq!(record.phase, MissionPhase::Cancelled);
+    }
+
+    /// Stopping the run stops the mission that is working and empties
+    /// the queue: nothing else starts.
+    #[tokio::test]
+    async fn stopping_the_run_stops_the_work_and_empties_the_queue() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed_answer(ANSWER).set_delay(std::time::Duration::from_millis(300)))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/by-mission/11/agent-notes"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(11)))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/by-mission/12/agent-notes"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(12)))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission_with_id(11));
+        controller.enqueue(mission_with_id(12));
+
+        // Wait until the first mission's turn has begun, and stop the
+        // run.
+        wait_for_turn(&controller, 10).await;
+        controller.stop();
+        controller.idle().await;
+
+        // The queue was emptied, so the second and the third mission
+        // never began: they left no note.
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let notes: Vec<&str> = requests
+            .iter()
+            .map(|request| request.url.path())
+            .filter(|path| path.ends_with("/agent-notes"))
+            .collect();
+        assert!(
+            notes.is_empty(),
+            "a mission ran after the run was stopped: {notes:?}"
+        );
+        assert!(controller.queued().is_empty());
+        assert!(controller.running().is_empty());
     }
 
     /// A turn that produced no words still leaves a note.

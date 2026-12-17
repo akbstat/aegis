@@ -205,7 +205,7 @@ pub async fn interrupt_agent_mission(
 
 /// The interrupt, without the command's shell around it.
 pub async fn interrupt_agent_mission_impl(
-    app_state: &SharedAppState,
+    _app_state: &SharedAppState,
     controller: &AgentMissionController,
     req_ctx: &RequestContext,
     mission_id: i64,
@@ -233,6 +233,53 @@ pub async fn interrupt_agent_mission_impl(
     .await
 }
 
+/// Stop the run: the mission that is running is stopped, and the queue is
+/// emptied.
+///
+/// This is not a pause: what was waiting is dropped, so nothing else
+/// starts behind the user's back.
+#[tauri::command]
+pub async fn stop_agent_missions(
+    app_state: tauri::State<'_, SharedAppState>,
+    controller: tauri::State<'_, AgentMissionController>,
+) -> Result<(), ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    stop_agent_missions_impl(app_state.inner(), controller.inner(), &req_ctx).await
+}
+
+/// The stop, without the command's shell around it.
+pub async fn stop_agent_missions_impl(
+    _app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    req_ctx: &RequestContext,
+) -> Result<(), ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "stop_agent_missions"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                controller.stop();
+                Ok(())
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::commands::test_support::assert_invoke_keys;
@@ -243,6 +290,7 @@ mod tests {
         ("start_agent_mission", &["missionId"]),
         ("start_agent_missions", &["projectCode", "missionKind"]),
         ("interrupt_agent_mission", &["missionId"]),
+        ("stop_agent_missions", &[]),
     ];
 
     /// This test extracts the parameter names from the command signatures

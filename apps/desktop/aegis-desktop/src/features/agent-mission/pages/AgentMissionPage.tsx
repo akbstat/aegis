@@ -14,6 +14,7 @@ import {
   useInterruptAgentMission,
   useStartAgentMission,
   useStartAgentMissions,
+  useStopAgentMissions,
 } from "../data";
 
 /**
@@ -49,11 +50,13 @@ export function AgentMissionPage() {
   const startMission = useStartAgentMission(projectCode, kind);
   const startMissions = useStartAgentMissions(projectCode, kind);
   const interruptMission = useInterruptAgentMission(projectCode, kind);
+  const stopMissions = useStopAgentMissions(projectCode, kind);
 
   const startError =
     startMission.error ??
     startMissions.error ??
     interruptMission.error ??
+    stopMissions.error ??
     null;
 
   return (
@@ -76,6 +79,15 @@ export function AgentMissionPage() {
           onClick={() => startMissions.mutate()}
         >
           {t("agentMission.startAll")}
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          color="error"
+          disabled={stopMissions.isPending}
+          onClick={() => stopMissions.mutate()}
+        >
+          {t("agentMission.stopAll")}
         </Button>
       </Box>
 

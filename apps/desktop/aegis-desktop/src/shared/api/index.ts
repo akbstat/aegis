@@ -788,6 +788,7 @@ export const api = {
     }),
   interruptAgentMission: (missionId: number): Promise<boolean> =>
     call<boolean>("interrupt_agent_mission", { missionId }),
+  stopAgentMissions: (): Promise<void> => call<void>("stop_agent_missions"),
 
   // mission issues
   listIssuesByMission: (

@@ -288,6 +288,24 @@ describe("AgentMissionPage", () => {
     expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
   });
 
+  it("stops the whole run", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      stop_agent_missions: () => undefined,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Stop all" }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("stop_agent_missions");
+    });
+  });
+
   it("shows the conversation the agent had about the selected mission", async () => {
     mockSignedIn({
       list_agent_missions: () => missions,
