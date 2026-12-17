@@ -33,6 +33,72 @@ const missions = [
   { id: 14, missionCode: "MH", state: "failed", conversationId: "conv-2" },
 ];
 
+/** The conversation the agent had about the mission it worked on. */
+const conversation = {
+  id: "conv-1",
+  ownerCode: "u",
+  title: "New conversation",
+  currentLeafTurnId: "turn-2",
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:01:00Z",
+  turns: [
+    {
+      id: "turn-1",
+      parentTurnId: null,
+      role: "user",
+      createdAt: "2026-01-01T00:00:00Z",
+      parts: [
+        {
+          id: "part-1",
+          ordinal: 0,
+          kind: "text",
+          text: "Please annotate crf form with form id 7",
+          data: null,
+        },
+      ],
+    },
+    {
+      id: "turn-2",
+      parentTurnId: "turn-1",
+      role: "agent",
+      createdAt: "2026-01-01T00:01:00Z",
+      parts: [
+        {
+          id: "part-2",
+          ordinal: 0,
+          kind: "tool_call",
+          text: null,
+          data: {
+            callId: "call-1",
+            name: "get_crf_form_details",
+            arguments: { id: 7 },
+          },
+        },
+        {
+          id: "part-3",
+          ordinal: 1,
+          kind: "tool_result",
+          text: null,
+          data: {
+            callId: "call-1",
+            name: "get_crf_form_details",
+            output: "the form's details",
+          },
+        },
+        {
+          id: "part-4",
+          ordinal: 2,
+          kind: "text",
+          text: "I annotated the form.",
+          data: null,
+        },
+      ],
+    },
+  ],
+  activePath: ["turn-1", "turn-2"],
+  summaries: [],
+};
+
 /** The signed-in user. */
 const user = {
   id: 1,
@@ -184,6 +250,49 @@ describe("AgentMissionPage", () => {
         projectCode: "AEGIS-1",
         missionKind: "crf",
       });
+    });
+  });
+
+  it("shows the conversation the agent had about the selected mission", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("LAB")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("LAB"));
+
+    // The agent's words are shown, and the tool it called with what the
+    // tool answered.
+    await waitFor(() => {
+      expect(screen.getByText("I annotated the form.")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Tool: get_crf_form_details")).toBeInTheDocument();
+    expect(screen.getByText("the form's details")).toBeInTheDocument();
+    // The panel is a reader: it offers no way to send anything.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("says that a mission which has not started has no conversation", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("DEMOG"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("The agent mission has not started yet."),
+      ).toBeInTheDocument();
     });
   });
 });

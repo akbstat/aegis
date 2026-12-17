@@ -219,6 +219,13 @@ export const zhCN = {
   'agentMission.state.failed': '失败',
   'agentMission.start': '开始',
   'agentMission.startAll': '全部开始',
+  'agentMission.conversation.noMission': '选择一个任务，查看智能体与它对话的记录。',
+  'agentMission.conversation.notStarted': '该智能体任务尚未开始。',
+  'agentMission.conversation.empty': '对话为空。',
+  'agentMission.conversation.you': '你',
+  'agentMission.conversation.agent': '智能体',
+  'agentMission.conversation.tool': '工具：{name}',
+  'agentMission.conversation.reasoning': '查看推理过程',
 
   'agent.credential.title': '智能体凭据',
   'agent.credential.empty': '暂无凭据',

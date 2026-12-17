@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { toChatMessages, type ChatMessage } from "../../agent";
+
 import {
   api,
   type AgentMissionView,
@@ -22,6 +24,25 @@ export function useAgentMissions(projectCode: string, kind: MissionKind) {
     // The work carries on in the desktop whether or not the page is
     // open, so the list is read again while the page is watched.
     refetchInterval: 2000,
+  });
+}
+
+/**
+ * The conversation the agent had about a mission.
+ *
+ * The conversation is the agent's record of what it did, and it is read
+ * as the transcript the chat surface renders — the same turns, the same
+ * reasoning, the same tool calls. It is read only: the mission's
+ * conversation is the agent's, and the page does not extend it.
+ */
+export function useAgentMissionConversation(conversationId?: string | null) {
+  return useQuery<ChatMessage[], ApiError>({
+    queryKey: queryKeys.agentMission.conversation(conversationId ?? ""),
+    queryFn: async () => {
+      const conversation = await api.getAgentConversation(conversationId!);
+      return toChatMessages(conversation);
+    },
+    enabled: conversationId != null && conversationId !== "",
   });
 }
 

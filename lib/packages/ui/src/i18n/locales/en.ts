@@ -227,6 +227,15 @@ export const en = {
   'agentMission.state.failed': 'Failed',
   'agentMission.start': 'Start',
   'agentMission.startAll': 'Start all',
+  'agentMission.conversation.noMission':
+    'Select a mission to read the conversation the agent had about it.',
+  'agentMission.conversation.notStarted':
+    'The agent mission has not started yet.',
+  'agentMission.conversation.empty': 'The conversation is empty.',
+  'agentMission.conversation.you': 'You',
+  'agentMission.conversation.agent': 'Agent',
+  'agentMission.conversation.tool': 'Tool: {name}',
+  'agentMission.conversation.reasoning': 'Show the reasoning',
 
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',
