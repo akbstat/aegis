@@ -239,6 +239,26 @@ impl ToolRepository {
         self.tools.get(code).map(|entry| &entry.spec)
     }
 
+    /// The tools the codes name.
+    ///
+    /// A code the repository does not hold is **ignored**, and the miss is
+    /// logged. The custom agent's names are not the server's to
+    /// validate — the server holds no catalogue it could check them
+    /// against — and one stale name must not cost the whole run.
+    pub fn for_codes(&self, codes: &[String]) -> Vec<ToolSpec> {
+        let mut tools = Vec::with_capacity(codes.len());
+        for code in codes {
+            match self.get(code) {
+                Some(spec) => tools.push(spec.clone()),
+                None => tracing::warn!(
+                    tool = %code,
+                    "the custom agent names a tool this build does not have"
+                ),
+            }
+        }
+        tools
+    }
+
     /// The codes and descriptions the application shows an administrator.
     pub fn catalogue(&self) -> Vec<ToolDescriptor> {
         self.order

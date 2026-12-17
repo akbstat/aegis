@@ -99,6 +99,9 @@ where
                         conversation_id,
                         turn_id,
                         text,
+                        // The ordinary chat runs under no custom agent: it
+                        // applies no preamble and is offered every tool.
+                        custom_agent: None,
                     },
                     sink,
                 )
