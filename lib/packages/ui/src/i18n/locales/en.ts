@@ -217,6 +217,15 @@ export const en = {
   'user.role.general': 'General',
   'user.search.placeholder': 'Search by name or code',
 
+  'agentMission.title': 'Agent missions',
+  'agentMission.list.empty': 'No missions yet',
+  'agentMission.list.loadFailed': 'Failed to load the missions: {message}',
+  'agentMission.state.notStarted': 'Not started',
+  'agentMission.state.queued': 'Queued',
+  'agentMission.state.running': 'Running',
+  'agentMission.state.done': 'Done',
+  'agentMission.state.failed': 'Failed',
+
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',
   'agent.credential.loadFailed': 'Failed to load credentials: {message}',

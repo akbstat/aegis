@@ -87,10 +87,11 @@ pub fn assert_invoke_keys(source: &str, expected: &[(&str, &[&str])]) {
 
         let keys: Vec<String> = split_params(params)
             .iter()
-            .filter_map(|p| p.split_once(':').map(|(name, _)| name.trim()))
-            // `app_state` is the injected Tauri state, not an argument.
-            .filter(|name| *name != "app_state")
-            .map(to_lower_camel)
+            .filter_map(|p| p.split_once(':').map(|(name, ty)| (name.trim(), ty.trim())))
+            // A `tauri::State` parameter is the injected state, not an
+            // argument the frontend sends.
+            .filter(|(_, ty)| !ty.starts_with("tauri::State"))
+            .map(|(name, _)| to_lower_camel(name))
             .collect();
 
         let expected_keys: Vec<String> = expected.iter().map(|k| k.to_string()).collect();

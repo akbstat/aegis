@@ -209,6 +209,15 @@ export const zhCN = {
   'user.role.general': '普通用户',
   'user.search.placeholder': '按姓名或账号搜索',
 
+  'agentMission.title': '智能体任务',
+  'agentMission.list.empty': '暂无任务',
+  'agentMission.list.loadFailed': '加载任务失败：{message}',
+  'agentMission.state.notStarted': '未开始',
+  'agentMission.state.queued': '排队中',
+  'agentMission.state.running': '进行中',
+  'agentMission.state.done': '已完成',
+  'agentMission.state.failed': '失败',
+
   'agent.credential.title': '智能体凭据',
   'agent.credential.empty': '暂无凭据',
   'agent.credential.loadFailed': '加载凭据失败：{message}',

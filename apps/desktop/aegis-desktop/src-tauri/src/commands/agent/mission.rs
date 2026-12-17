@@ -1,0 +1,96 @@
+//! Tauri command shims for the agent mission controller.
+//!
+//! The shims reach the agent module rather than the `http` layer: the
+//! controller is the desktop's own, and the list of missions it answers
+//! with is read from both the server and the controller. The command is
+//! still a shim — it builds the request context and delegates.
+
+use tracing::Instrument;
+
+use crate::agent::mission::{self, AgentMissionController, AgentMissionView};
+use crate::http::client::TRACE_ID;
+use crate::http::dto::ApiError;
+use crate::http::mission::MissionKind;
+use crate::state::{Caller, RequestContext, SharedAppState};
+
+/// The missions of a project and a kind, with the state of each.
+///
+/// The state is read from what the controller knows and from the notes
+/// the missions carry, so the list tells the user which missions the
+/// agent has worked on, which it is working on, and which it has yet to
+/// reach.
+#[tauri::command]
+pub async fn list_agent_missions(
+    app_state: tauri::State<'_, SharedAppState>,
+    controller: tauri::State<'_, AgentMissionController>,
+    project_code: String,
+    mission_kind: String,
+) -> Result<Vec<AgentMissionView>, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    list_agent_missions_impl(
+        app_state.inner(),
+        controller.inner(),
+        &req_ctx,
+        project_code,
+        mission_kind,
+    )
+    .await
+}
+
+/// The list, without the command's shell around it.
+pub async fn list_agent_missions_impl(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    req_ctx: &RequestContext,
+    project_code: String,
+    mission_kind: String,
+) -> Result<Vec<AgentMissionView>, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "list_agent_missions"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                let kind: MissionKind = serde_json::from_value(serde_json::Value::String(
+                    mission_kind,
+                ))
+                .map_err(|e| ApiError::Parse {
+                    message: e.to_string(),
+                })?;
+                mission::list(app_state, controller, &project_code, kind).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::test_support::assert_invoke_keys;
+
+    /// The invoke payload keys each command expects.
+    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] =
+        &[("list_agent_missions", &["projectCode", "missionKind"])];
+
+    /// This test extracts the parameter names from the command signatures
+    /// in this very file and checks them against
+    /// [`EXPECTED_INVOKE_KEYS`], so renaming a Rust parameter breaks here
+    /// instead of at runtime.
+    #[test]
+    fn invoke_keys_match_the_documented_shape() {
+        assert_invoke_keys(include_str!("mission.rs"), EXPECTED_INVOKE_KEYS);
+    }
+}

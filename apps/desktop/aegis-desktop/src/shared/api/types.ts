@@ -831,6 +831,30 @@ export interface CreateAgentNoteInput {
   content: string;
 }
 
+// Agent mission
+
+/**
+ * How a mission's work stands.
+ *
+ * The state is read by the desktop: it knows what the controller is
+ * working on, and it reads the wording of the notes the missions carry.
+ */
+export type AgentMissionState =
+  | "notStarted"
+  | "queued"
+  | "running"
+  | "done"
+  | "failed";
+
+/** One mission in the agent mission list. */
+export interface AgentMissionView {
+  id: number;
+  missionCode: string;
+  state: AgentMissionState;
+  /** The conversation the agent worked in, when the mission has one. */
+  conversationId?: string | null;
+}
+
 // Mission issue
 
 export type IssueState = "opened" | "closed";

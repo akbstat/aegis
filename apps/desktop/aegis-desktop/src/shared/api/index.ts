@@ -4,6 +4,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   AgentChatInput,
   AgentChatResult,
+  AgentMissionView,
   AgentNoteSummaryViewResponse,
   AgentNoteViewResponse,
   AgentSubscriptionEvent,
@@ -766,6 +767,16 @@ export const api = {
       body: { ...body },
     }),
 
+  // agent missions
+  listAgentMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+  ): Promise<AgentMissionView[]> =>
+    call<AgentMissionView[]>("list_agent_missions", {
+      projectCode,
+      missionKind,
+    }),
+
   // mission issues
   listIssuesByMission: (
     missionId: number,
@@ -854,6 +865,8 @@ export type {
   AgentChatEvent,
   AgentChatInput,
   AgentChatResult,
+  AgentMissionState,
+  AgentMissionView,
   AgentNoteSummaryViewResponse,
   AgentNoteViewResponse,
   AgentSubscriptionEvent,

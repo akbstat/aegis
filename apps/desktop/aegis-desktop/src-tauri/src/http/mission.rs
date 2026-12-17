@@ -368,6 +368,23 @@ pub async fn create_agent_note(
     .await
 }
 
+/// `GET /api/mission/agent-notes/{note_id}` — one note, with its
+/// content.
+///
+/// The list of a mission's notes leaves the content out: a note's text
+/// can be large. The content is read on its own, one note at a time.
+pub async fn get_agent_note_by_id(
+    c: &HttpClient,
+    note_id: i64,
+) -> Result<AgentNoteViewResponse, ApiError> {
+    c.request(
+        reqwest::Method::GET,
+        &format!("/api/mission/agent-notes/{note_id}"),
+        None::<&()>,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     //! Unit tests for serde shape only. The HTTP adapter round-trips

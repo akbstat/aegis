@@ -112,6 +112,12 @@ export const queryKeys = {
     issuesByMission: (missionId: number) =>
       ["mission", "issuesByMission", missionId] as const,
   },
+  agentMission: {
+    // The agent missions of a project and a kind, with the state of
+    // each. The state is read by the desktop.
+    list: (projectCode: string, kind: string) =>
+      ["agentMission", "list", projectCode, kind] as const,
+  },
   structures: {
     list: (level: StructureLevel) => ["structures", "list", level] as const,
     detail: (id: number) => ["structures", "detail", id] as const,
