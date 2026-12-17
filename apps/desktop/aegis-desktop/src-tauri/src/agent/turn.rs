@@ -203,12 +203,9 @@ where
     // The tools own a share of the state: their handlers live for the
     // length of the turn, so they cannot borrow it.
     let shared = Arc::new(app_state.clone());
-    let mut tools = vec![
-        tools::list_projects(Arc::clone(&shared)),
-        tools::list_missions_by_project(Arc::clone(&shared)),
-    ];
-    // The CRF's tools follow the two the desktop has always offered.
-    tools.extend(tools::crf::all(Arc::clone(&shared)));
+    // The repository is the desktop's own map of the tools the model may
+    // be offered. The ordinary chat offers every one of them.
+    let tools = tools::repository(Arc::clone(&shared)).all();
 
     // The runner's sink fails when the turn's own sink does, and a
     // failed delivery stops the run. A viewer that has gone away is

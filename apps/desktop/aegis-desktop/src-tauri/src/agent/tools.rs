@@ -1,5 +1,5 @@
 //! The general tool wrapper, the tools the agent ships with, and the
-//! catalogue of them.
+//! repository of them.
 //!
 //! The wrapper is general: it turns any function with the shape of a
 //! command implementation into a tool the model can call. It takes the
@@ -23,6 +23,7 @@
 
 pub mod crf;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -180,14 +181,94 @@ pub fn list_missions_by_project(app_state: Arc<SharedAppState>) -> ToolSpec {
 
 /// Every tool this build of the desktop implements.
 ///
-/// The catalogue is what the application shows: the codes a custom agent
-/// may name and the descriptions an administrator reads. It is built
-/// from the same descriptors the tools are built from, so it cannot
-/// drift from them.
-pub fn catalogue() -> Vec<ToolDescriptor> {
-    let mut all = vec![LIST_PROJECTS, LIST_MISSIONS_BY_PROJECT];
-    all.extend(crf::catalogue());
+/// The repository is what the application shows: the codes a custom agent
+/// may name and the descriptions an administrator reads. It is read from
+/// the tools themselves, so it cannot drift from them.
+pub fn entries(app_state: Arc<SharedAppState>) -> Vec<(ToolDescriptor, ToolSpec)> {
+    let mut all = vec![
+        (
+            LIST_PROJECTS,
+            list_projects(Arc::clone(&app_state)),
+        ),
+        (
+            LIST_MISSIONS_BY_PROJECT,
+            list_missions_by_project(Arc::clone(&app_state)),
+        ),
+    ];
+    all.extend(crf::entries(app_state));
     all
+}
+
+/// The desktop's tools: the map the model may be offered.
+///
+/// A tool's code names it, and its value is the tool itself. The
+/// catalogue — the codes and the descriptions the application shows an
+/// administrator — is read from this map, so the two cannot drift: a code
+/// the catalogue shows is a code the model may call.
+///
+/// The map is built from the state's tools, because a tool's body closes
+/// over the state it runs in.
+pub struct ToolRepository {
+    /// The tools, by the code the model calls each one by.
+    tools: HashMap<String, ToolEntry>,
+    /// The codes, in the order the desktop declares them.
+    order: Vec<String>,
+}
+
+/// One tool in the repository: what the application shows of it, and what
+/// the model calls.
+struct ToolEntry {
+    /// The tool's code and description, written once.
+    declaration: ToolDescriptor,
+    /// The tool itself.
+    spec: ToolSpec,
+}
+
+impl ToolRepository {
+    /// The tools this build implements, in the order they are declared.
+    pub fn all(&self) -> Vec<ToolSpec> {
+        self.order
+            .iter()
+            .filter_map(|code| self.tools.get(code))
+            .map(|entry| entry.spec.clone())
+            .collect()
+    }
+
+    /// The tool the code names, if the repository holds it.
+    pub fn get(&self, code: &str) -> Option<&ToolSpec> {
+        self.tools.get(code).map(|entry| &entry.spec)
+    }
+
+    /// The codes and descriptions the application shows an administrator.
+    pub fn catalogue(&self) -> Vec<ToolDescriptor> {
+        self.order
+            .iter()
+            .filter_map(|code| self.tools.get(code))
+            .map(|entry| entry.declaration)
+            .collect()
+    }
+}
+
+/// The desktop's tools, as a map the model may be offered.
+pub fn repository(app_state: Arc<SharedAppState>) -> ToolRepository {
+    let mut tools = HashMap::new();
+    let mut order = Vec::new();
+
+    for (declaration, spec) in entries(app_state) {
+        let code = declaration.code.to_owned();
+        if !tools.contains_key(&code) {
+            order.push(code.clone());
+        }
+        tools.insert(
+            code,
+            ToolEntry {
+                declaration,
+                spec,
+            },
+        );
+    }
+
+    ToolRepository { tools, order }
 }
 
 /// The message the model reads when a tool fails.
@@ -451,8 +532,14 @@ mod tests {
     }
 
     #[test]
-    fn the_catalogue_names_every_tool_the_desktop_implements() {
-        let codes: Vec<&str> = catalogue()
+    fn the_repository_holds_every_tool_the_desktop_implements() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        let repository = repository(Arc::clone(&state));
+
+        let codes: Vec<&str> = repository
+            .catalogue()
             .iter()
             .map(|descriptor| descriptor.code)
             .collect();
@@ -461,5 +548,43 @@ mod tests {
         assert!(codes.contains(&"list_projects"));
         assert!(codes.contains(&"list_missions_by_project"));
         assert!(codes.contains(&"get_crf_form_details"));
+    }
+
+    #[test]
+    fn the_catalogue_is_read_from_the_repository() {
+        // A code the catalogue shows is a code the repository holds, and
+        // the tool the repository holds under it is the tool the
+        // catalogue describes. The two are read from one place, so they
+        // cannot drift.
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        let repository = repository(Arc::clone(&state));
+
+        for descriptor in repository.catalogue() {
+            let tool = repository
+                .get(descriptor.code)
+                .unwrap_or_else(|| panic!("the repository holds {}", descriptor.code));
+            assert_eq!(tool.name, descriptor.code);
+            assert_eq!(tool.description, descriptor.description);
+        }
+    }
+
+    #[test]
+    fn the_repository_offers_the_tools_in_the_order_they_are_declared() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        let repository = repository(Arc::clone(&state));
+
+        let all = repository.all();
+        let offered: Vec<&str> = all.iter().map(|tool| tool.name.as_str()).collect();
+        let catalogued: Vec<&str> = repository
+            .catalogue()
+            .iter()
+            .map(|descriptor| descriptor.code)
+            .collect();
+
+        assert_eq!(offered, catalogued);
     }
 }
