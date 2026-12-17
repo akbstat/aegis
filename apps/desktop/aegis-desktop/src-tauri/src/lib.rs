@@ -306,6 +306,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 submitter,
                 log_guard,
             );
+
+            // The agent mission controller: the desktop's own queue of
+            // missions waiting to run. One serves the whole application,
+            // so the main shell and a project's workspace window share
+            // it, and the queue survives the user navigating away. The
+            // runner is a background task of the desktop's own, for the
+            // same reason the model call is.
+            let controller = agent::mission::AgentMissionController::new(Arc::new(shared.clone()));
+            app.manage(controller.clone());
+            tauri::async_runtime::spawn(controller.run());
+
             app.manage(shared);
 
             // Legacy keep-alive for HttpClient so the out-of-scope

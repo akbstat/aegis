@@ -11,9 +11,13 @@
 //! hold it yet. The prompt that starts the work comes from the mission's
 //! kind — the CRF annotator is told which form to annotate.
 
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
 use uuid::Uuid;
 
 use agent_runner::AgentEvent;
+use tokio::sync::{watch, Notify};
 
 use crate::http::agent::custom_agent::{self, CreateCustomAgentRequest, CustomAgentViewResponse};
 use crate::http::client::HttpClient;
@@ -21,7 +25,8 @@ use crate::http::crf::form;
 use crate::http::crf::version;
 use crate::http::dto::ApiError;
 use crate::http::mission::{
-    self, AgentNoteViewResponse, CreateAgentNoteRequest, MissionKind, MissionViewResponse,
+    create_agent_note, AgentNoteViewResponse, CreateAgentNoteRequest, MissionKind,
+    MissionViewResponse,
 };
 use crate::state::SharedAppState;
 
@@ -225,7 +230,7 @@ async fn write_note(
     conversation_id: Uuid,
     content: String,
 ) -> Option<AgentNoteViewResponse> {
-    match mission::create_agent_note(
+    match create_agent_note(
         app_state.http_client(),
         mission_id,
         CreateAgentNoteRequest {
@@ -342,6 +347,163 @@ async fn crf_form_id(
     })
 }
 
+/// The controller's own state, behind one lock.
+#[derive(Default)]
+struct Queue {
+    /// The missions waiting to run, in the order they will run.
+    waiting: VecDeque<MissionViewResponse>,
+    /// The missions that are running.
+    running: Vec<MissionViewResponse>,
+    /// How many missions the controller still has to do: the ones waiting
+    /// and the ones running.
+    outstanding: usize,
+}
+
+/// The agent mission controller: the queue of missions waiting to run.
+///
+/// The controller is the desktop's own: one serves the whole application,
+/// so the main shell and a project's workspace window share it, and the
+/// queue survives the user navigating away from the page that started the
+/// work.
+///
+/// The queue is first in, first out, and the missions run one at a time by
+/// default. The concurrency is a field of the controller, and the ability
+/// to run more than one at a time is exercised by its own test.
+#[derive(Clone)]
+pub struct AgentMissionController {
+    inner: Arc<Controller>,
+}
+
+/// The controller's parts, behind one handle.
+struct Controller {
+    /// The state the missions run in.
+    state: Arc<SharedAppState>,
+    /// The queue, and the missions that are running.
+    queue: Mutex<Queue>,
+    /// The signal that wakes the runner when there is work.
+    wake: Notify,
+    /// How many missions the controller still has to do.
+    outstanding: watch::Sender<usize>,
+    /// How many missions may run at once.
+    concurrency: usize,
+}
+
+impl AgentMissionController {
+    /// The controller, running one mission at a time.
+    pub fn new(state: Arc<SharedAppState>) -> Self {
+        Self::with_concurrency(state, 1)
+    }
+
+    /// The controller, running as many missions at once as it is told to.
+    ///
+    /// A concurrency of none is one: the controller always runs at least
+    /// one mission.
+    pub fn with_concurrency(state: Arc<SharedAppState>, concurrency: usize) -> Self {
+        let (outstanding, _) = watch::channel(0);
+        Self {
+            inner: Arc::new(Controller {
+                state,
+                queue: Mutex::new(Queue::default()),
+                wake: Notify::new(),
+                outstanding,
+                concurrency: concurrency.max(1),
+            }),
+        }
+    }
+
+    /// Put a mission in the queue.
+    ///
+    /// The mission runs when the controller reaches it: the queue is first
+    /// in, first out.
+    pub fn enqueue(&self, mission: MissionViewResponse) {
+        let outstanding = {
+            let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            queue.waiting.push_back(mission);
+            queue.outstanding += 1;
+            queue.outstanding
+        };
+        self.inner.outstanding.send_replace(outstanding);
+        self.inner.wake.notify_one();
+    }
+
+    /// The missions waiting to run, in the order they will run.
+    pub fn queued(&self) -> Vec<MissionViewResponse> {
+        let queue = self.inner.queue.lock().expect("the queue is not poisoned");
+        queue.waiting.iter().cloned().collect()
+    }
+
+    /// The missions that are running.
+    pub fn running(&self) -> Vec<MissionViewResponse> {
+        let queue = self.inner.queue.lock().expect("the queue is not poisoned");
+        queue.running.clone()
+    }
+
+    /// Wait until the controller has nothing left to do.
+    ///
+    /// This is how a test knows the work is over without waiting on a
+    /// timer.
+    pub async fn idle(&self) {
+        let mut outstanding = self.inner.outstanding.subscribe();
+        outstanding
+            .wait_for(|count| *count == 0)
+            .await
+            .expect("the controller is alive");
+    }
+
+    /// Drain the queue. This is the runner's loop, and it never returns:
+    /// the controller waits for work, and takes it when it comes.
+    pub async fn run(self) {
+        loop {
+            let mission = loop {
+                if let Some(mission) = self.take_next() {
+                    break mission;
+                }
+                self.inner.wake.notified().await;
+            };
+            let controller = self.clone();
+            tokio::spawn(async move {
+                controller.run_mission(mission).await;
+            });
+        }
+    }
+
+    /// Take the next mission, if there is one and a slot is free.
+    fn take_next(&self) -> Option<MissionViewResponse> {
+        let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+        if queue.running.len() >= self.inner.concurrency {
+            return None;
+        }
+        let mission = queue.waiting.pop_front()?;
+        queue.running.push(mission.clone());
+        Some(mission)
+    }
+
+    /// Run one mission, and mark it done.
+    async fn run_mission(&self, mission: MissionViewResponse) {
+        let mission_id = mission.id;
+        match run(&self.inner.state, &mission).await {
+            Ok(run) => {
+                tracing::info!(
+                    mission_id,
+                    conversation_id = %run.conversation_id,
+                    "the mission was worked on"
+                );
+            }
+            Err(error) => {
+                tracing::error!(error = %error, mission_id, "the mission could not be run");
+            }
+        }
+        let outstanding = {
+            let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
+            queue.running.retain(|running| running.id != mission_id);
+            queue.outstanding = queue.outstanding.saturating_sub(1);
+            queue.outstanding
+        };
+        self.inner.outstanding.send_replace(outstanding);
+        self.inner.wake.notify_one();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -426,6 +588,11 @@ mod tests {
         }
     }
 
+    /// The mission with the given identifier.
+    fn mission_with_id(id: i64) -> MissionViewResponse {
+        MissionViewResponse { id, ..mission() }
+    }
+
     /// The custom agent, as the server sends it back.
     fn custom_agent_body() -> Value {
         json!({
@@ -499,10 +666,10 @@ mod tests {
     }
 
     /// The note, as the server sends it back.
-    fn note_body() -> Value {
+    fn note_body(mission_id: i64) -> Value {
         json!({
             "id": 3,
-            "missionId": 10,
+            "missionId": mission_id,
             "conversationId": CONVERSATION,
             "content": format!("{CRF_ANNOTATOR}: {ANSWER}"),
             "createdAt": "2026-01-01T00:03:00Z",
@@ -622,7 +789,7 @@ mod tests {
         // The mission's note.
         Mock::given(method("POST"))
             .and(path("/api/mission/by-mission/10/agent-notes"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(note_body()))
+            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(10)))
             .mount(server)
             .await;
     }
@@ -780,6 +947,126 @@ mod tests {
         assert!(
             message.contains("administrator"),
             "the error does not say who has to create it: {message}"
+        );
+    }
+
+    /// The missions run in the order they were enqueued, and one at a
+    /// time.
+    #[tokio::test]
+    async fn the_missions_run_in_order_one_at_a_time() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed_answer(ANSWER))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        for id in [11, 12] {
+            Mock::given(method("POST"))
+                .and(path(format!("/api/mission/by-mission/{id}/agent-notes")))
+                .respond_with(ResponseTemplate::new(201).set_body_json(note_body(id)))
+                .mount(&server)
+                .await;
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        for id in [10, 11, 12] {
+            controller.enqueue(mission_with_id(id));
+        }
+        controller.idle().await;
+
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let paths: Vec<&str> = requests.iter().map(|request| request.url.path()).collect();
+
+        // The notes were written in the order the missions were enqueued.
+        let notes: Vec<&str> = paths
+            .iter()
+            .filter(|path| path.ends_with("/agent-notes"))
+            .copied()
+            .collect();
+        assert_eq!(
+            notes,
+            vec![
+                "/api/mission/by-mission/10/agent-notes",
+                "/api/mission/by-mission/11/agent-notes",
+                "/api/mission/by-mission/12/agent-notes",
+            ],
+            "the missions did not run in order: {paths:?}"
+        );
+
+        // And only one ran at a time: the next conversation was created
+        // only after the mission before it had left its note.
+        let first_note = paths
+            .iter()
+            .position(|path| path.ends_with("/agent-notes"))
+            .expect("a note was written");
+        let conversations = paths[..first_note]
+            .iter()
+            .filter(|path| **path == "/api/agent/conversations")
+            .count();
+        assert_eq!(conversations, 1, "two missions ran at once: {paths:?}");
+    }
+
+    /// The controller can run more than one mission at a time.
+    #[tokio::test]
+    async fn the_controller_can_run_more_than_one_mission_at_a_time() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            // The model takes a moment, so the second mission is taken
+            // while the first is still working.
+            .respond_with(streamed_answer(ANSWER).set_delay(std::time::Duration::from_millis(150)))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        for id in [11, 12] {
+            Mock::given(method("POST"))
+                .and(path(format!("/api/mission/by-mission/{id}/agent-notes")))
+                .respond_with(ResponseTemplate::new(201).set_body_json(note_body(id)))
+                .mount(&server)
+                .await;
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::with_concurrency(Arc::clone(&state), 2);
+        tokio::spawn(controller.clone().run());
+
+        for id in [10, 11] {
+            controller.enqueue(mission_with_id(id));
+        }
+        controller.idle().await;
+
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let paths: Vec<&str> = requests.iter().map(|request| request.url.path()).collect();
+
+        // Two conversations were created before the first note was
+        // written: the two missions were in flight together.
+        let first_note = paths
+            .iter()
+            .position(|path| path.ends_with("/agent-notes"))
+            .expect("a note was written");
+        let conversations = paths[..first_note]
+            .iter()
+            .filter(|path| **path == "/api/agent/conversations")
+            .count();
+        assert_eq!(
+            conversations, 2,
+            "the missions did not run at once: {paths:?}"
         );
     }
 
