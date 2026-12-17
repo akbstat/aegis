@@ -750,6 +750,16 @@ export const api = {
     call<void>("remove_assignee", { missionId, assigneeId }),
   createMission: (input: CreateMissionInput): Promise<MissionViewResponse> =>
     call<MissionViewResponse>("create_mission", { ...input }),
+  batchCreateMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+    missionCodes: string[],
+  ): Promise<MissionViewResponse[]> =>
+    call<MissionViewResponse[]>("batch_create_missions", {
+      projectCode,
+      missionKind,
+      missionCodes,
+    }),
 
   // mission agent notes
   listAgentNotesByMission: (

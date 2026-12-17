@@ -81,6 +81,29 @@ export function useRemoveAssignee(
 }
 
 /**
+ * Create a batch of missions that share one project and one kind.
+ *
+ * The batch is atomic: either every code lands or none of them does, and
+ * a code that is already taken is refused. The project's kind-bearing
+ * mission list is invalidated afterwards, so the new missions are read.
+ */
+export function useBatchCreateMissions(
+  projectCode: string,
+  kind: MissionKind = "crf",
+) {
+  const qc = useQueryClient();
+  return useMutation<MissionViewResponse[], ApiError, string[]>({
+    mutationFn: (missionCodes: string[]) =>
+      api.batchCreateMissions(projectCode, kind, missionCodes),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: queryKeys.mission.byProject(projectCode, kind),
+      });
+    },
+  });
+}
+
+/**
  * Create a new mission with the first assignee baked in. The drawer
  * uses this when no mission exists yet for a CRF form: the picked
  * user becomes the first assignee on the brand-new mission. On

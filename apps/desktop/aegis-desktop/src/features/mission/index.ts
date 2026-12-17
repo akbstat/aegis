@@ -1,5 +1,6 @@
 export {
   useAddAssignee,
+  useBatchCreateMissions,
   useCreateMission,
   useListMissionsByProject,
   useRemoveAssignee,

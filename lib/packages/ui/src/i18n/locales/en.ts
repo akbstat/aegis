@@ -107,6 +107,7 @@ export const en = {
 
   'nav.projects': 'Projects',
   'common.cancel': 'Cancel',
+  'common.close': 'Close',
   'common.remove': 'Remove',
   'common.apply': 'Apply',
   'common.clear': 'Clear',
@@ -498,7 +499,6 @@ export const en = {
   'common.confirm': 'Confirm',
   'common.back': 'Back',
   'common.submit': 'Submit',
-  'common.close': 'Close',
   'common.open': 'Open',
   "domainModel.sdtm.heading": "SDTM Domains",
   "domainModel.sdtm.filter.placeholder": "Filter by name or description",
@@ -616,6 +616,12 @@ export const en = {
   "crf.toolbar.globalSearch": "Global Search",
   "crf.toolbar.toolsMenuHint": "Open CRF tools",
   "crf.toolbar.createVersion": "Create version",
+  "crf.toolbar.agentMissions": "Send the forms to the agent",
+  "crf.agentMissions.title": "Agent missions",
+  "crf.agentMissions.creating": "Creating the agent missions…",
+  "crf.agentMissions.done":
+    "{created} mission(s) created, {existing} already there.",
+  "crf.agentMissions.go": "Go to the agent missions",
   "crf.table.column.code": "Form Code",
   "crf.table.column.name": "Form Name",
   "crf.table.column.assignee": "Assignee",

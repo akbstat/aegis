@@ -462,6 +462,70 @@ pub async fn append_comment_impl(
     .await
 }
 
+/// `POST /api/mission/batch` — create several missions that share one
+/// project and one kind.
+///
+/// The batch is atomic: either every code lands or none of them does.
+#[tauri::command]
+pub async fn batch_create_missions(
+    app_state: tauri::State<'_, SharedAppState>,
+    project_code: String,
+    mission_kind: String,
+    mission_codes: Vec<String>,
+) -> Result<Vec<mission::MissionViewResponse>, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    batch_create_missions_impl(
+        app_state.inner(),
+        &req_ctx,
+        project_code,
+        mission_kind,
+        mission_codes,
+    )
+    .await
+}
+
+pub async fn batch_create_missions_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    project_code: String,
+    mission_kind: String,
+    mission_codes: Vec<String>,
+) -> Result<Vec<mission::MissionViewResponse>, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "batch_create_missions"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                let kind = parse_kind(&mission_kind)?;
+                mission::batch_create_missions(
+                    &app_state.http_client(),
+                    mission::BatchCreateMissionsRequest {
+                        project_code,
+                        mission_kind: kind,
+                        mission_codes,
+                    },
+                )
+                .await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 /// `GET /api/mission/by-mission/{mission_id}/agent-notes` — the notes an
 /// agent has left on a mission.
 ///

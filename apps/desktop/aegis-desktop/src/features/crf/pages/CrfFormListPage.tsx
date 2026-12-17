@@ -6,7 +6,10 @@ import {
   IconButton,
   Tooltip,
 } from "@aegis/ui/mui";
-import { NoteAdd as NoteAddIcon } from "@aegis/ui/icons";
+import {
+  NoteAdd as NoteAddIcon,
+  SmartToy as SmartToyIcon,
+} from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 import {
   useNavigate,
@@ -15,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 
 import {
+  CreateAgentMissionsDialog,
   CrfFormDrawer,
   CrfFormFilterDrawer,
   type CrfStatusFilter,
@@ -32,6 +36,7 @@ import {
   useUpdateCrfForm,
 } from "../data/list";
 import {
+  useBatchCreateMissions,
   useIsProjectLeader,
   useListMissionsByProject,
 } from "../../mission";
@@ -210,6 +215,33 @@ export function CrfFormListPage() {
   const [confirmDelete, setConfirmDelete] = useState<CrfForm | null>(null);
   const [assignTakersFor, setAssignTakersFor] = useState<CrfForm | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
+  const [createdMissions, setCreatedMissions] = useState<number | undefined>(
+    undefined,
+  );
+  const [existingMissions, setExistingMissions] = useState(0);
+
+  const batchCreate = useBatchCreateMissions(projectCode, "crf");
+
+  /**
+   * Create the agent missions for the forms on this page.
+   *
+   * Only the forms that have no mission yet are created: the server's
+   * batch create is atomic and refuses a code that is already taken, so
+   * the control is safe to press twice.
+   */
+  const handleCreateAgentMissions = useCallback(() => {
+    const taken = new Set(missions.map((mission) => mission.missionCode));
+    const codes = allRows
+      .map((row) => row.code)
+      .filter((code) => !taken.has(code));
+    setCreatedMissions(undefined);
+    setExistingMissions(allRows.length - codes.length);
+    setAgentMissionsOpen(true);
+    batchCreate.mutate(codes, {
+      onSuccess: (created) => setCreatedMissions(created.length),
+    });
+  }, [allRows, missions, batchCreate]);
 
   const createMutation = useCreateCrfForm();
   const updateMutation = useUpdateCrfForm();
@@ -277,6 +309,15 @@ export function CrfFormListPage() {
         disabled={versions.length === 0}
       />
       <Box sx={{ flexGrow: 1 }} />
+      <Tooltip title={t("crf.toolbar.agentMissions")}>
+        <IconButton
+          size="small"
+          aria-label={t("crf.toolbar.agentMissions")}
+          onClick={handleCreateAgentMissions}
+        >
+          <SmartToyIcon />
+        </IconButton>
+      </Tooltip>
       <CrfToolsMenu projectCode={projectCode} versionId={selectedVersionId} />
     </Box>
 
@@ -379,6 +420,23 @@ export function CrfFormListPage() {
           setStatusSelected([]);
         }}
         onClose={() => setFilterOpen(false)}
+      />
+
+      <CreateAgentMissionsDialog
+        open={agentMissionsOpen}
+        created={createdMissions}
+        existing={existingMissions}
+        mutationError={batchCreate.error ?? null}
+        mutationPending={batchCreate.isPending}
+        onClose={() => setAgentMissionsOpen(false)}
+        onGo={() => {
+          setAgentMissionsOpen(false);
+          navigate({
+            to: "/project/$projectCode/agent-missions",
+            params: { projectCode },
+            search: { kind: "crf" },
+          });
+        }}
       />
     </Box>
   );

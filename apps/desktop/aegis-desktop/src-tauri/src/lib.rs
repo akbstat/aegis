@@ -120,6 +120,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::mission::add_assignee,
             commands::mission::remove_assignee,
             commands::mission::create_mission,
+            commands::mission::batch_create_missions,
             commands::mission::list_issues_by_mission,
             commands::mission::create_issue,
             commands::mission::patch_issue_state,

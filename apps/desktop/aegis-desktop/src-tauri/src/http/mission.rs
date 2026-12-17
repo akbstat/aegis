@@ -68,6 +68,19 @@ pub struct CreateMissionRequest {
     pub assignees: Vec<AssigneeDataArg>,
 }
 
+/// The body of a batch mission create.
+///
+/// Every mission in the batch shares one project and one kind, and
+/// differs only in its mission code. A batch-created mission carries no
+/// assignee.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCreateMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: MissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 // ===========================================================================
 // Mission-issue wire DTOs — mirror `apps/server/aegis-server/src/transport/
 // http/dto.rs` lines 2112-2249. State is snake_case so the TS client can
@@ -253,6 +266,21 @@ pub async fn get_by_id(c: &HttpClient, id: i64) -> Result<MissionViewResponse, A
         None::<&()>,
     )
     .await
+}
+
+/// `POST /api/mission/batch` — create several missions that share one
+/// project and one kind.
+///
+/// The batch is atomic: either every code lands or none of them does, and
+/// a code that is already taken is refused.
+pub async fn batch_create_missions(
+    c: &HttpClient,
+    body: BatchCreateMissionsRequest,
+) -> Result<Vec<MissionViewResponse>, ApiError> {
+    let resp: MissionListResponse = c
+        .request(reqwest::Method::POST, "/api/mission/batch", Some(&body))
+        .await?;
+    Ok(resp.missions)
 }
 
 // ===========================================================================

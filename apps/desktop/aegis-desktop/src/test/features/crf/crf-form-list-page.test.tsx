@@ -698,6 +698,114 @@ describe("the search box", () => {
   });
 });
 
+describe("the agent missions control", () => {
+  it("asks the desktop to create only the missions that do not exist yet", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events"), form(12, "VS", "Vital Signs")],
+      // The project already has a mission for AE, but not for VS.
+      missions: [
+        {
+          id: 1,
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCode: "AE",
+          assignees: [],
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+      extra: {
+        batch_create_missions: () => [],
+      },
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
+        projectCode: "abc",
+        missionKind: "crf",
+        missionCodes: ["VS"],
+      });
+    });
+  });
+
+  it("shows a dialog that reports how many missions were made", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      extra: {
+        batch_create_missions: () => [
+          {
+            id: 1,
+            projectCode: "abc",
+            missionKind: "crf",
+            missionCode: "AE",
+            assignees: [],
+            createdAt: "",
+            updatedAt: "",
+          },
+        ],
+      },
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    expect(await screen.findByText("Agent missions")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/1 mission\(s\) created, 0 already there/i),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the agent mission page on the project's CRF missions", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      extra: {
+        batch_create_missions: () => [
+          {
+            id: 1,
+            projectCode: "abc",
+            missionKind: "crf",
+            missionCode: "AE",
+            assignees: [],
+            createdAt: "",
+            updatedAt: "",
+          },
+        ],
+        list_agent_missions: () => [],
+      },
+    });
+
+    const { router } = await renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /go to the agent missions/i }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/project/abc/agent-missions");
+    });
+    expect(router.state.location.search).toEqual({ kind: "crf" });
+  });
+});
+
 describe("matchesStatusFilter", () => {
   const approved = form(11, "AE", "Adverse Events", true);
   const pending = form(12, "VS", "Vital Signs", false);

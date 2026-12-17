@@ -3,6 +3,7 @@ export * from "./AnnotationChip";
 export * from "./AnnotationDialog";
 export * from "./annotationOrder";
 export * from "./CrfAnnotationArea";
+export * from "./CreateAgentMissionsDialog";
 export * from "./CrfFormDrawer";
 export * from "./CrfFormFilterDrawer";
 export * from "./CrfFormTable";
