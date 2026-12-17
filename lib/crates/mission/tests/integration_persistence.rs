@@ -127,6 +127,109 @@ async fn mission_create_duplicate_rejects() {
 
 #[tokio::test]
 #[ignore = "requires AEGIS_TEST_DATABASE_URL pointing at a live PostgreSQL"]
+async fn mission_bulk_create_lands_the_whole_batch() {
+    with_pool(|pool| async move {
+        let missions = MissionRepo::new(pool.clone());
+        let first = unique_code("bulk-a");
+        let second = unique_code("bulk-b");
+
+        let created = missions
+            .bulk_create("prj1", MissionKind::Crf, &[first.clone(), second.clone()])
+            .await
+            .expect("bulk create");
+        assert_eq!(created.len(), 2);
+        assert!(created.iter().all(|m| m.project_code == "prj1"));
+        assert!(created.iter().all(|m| m.mission_kind == MissionKind::Crf));
+        assert!(created.iter().all(|m| m.assignees.is_empty()));
+
+        let fetched = missions
+            .find_by_id(created[0].id)
+            .await
+            .expect("find_by_id mission");
+        assert_eq!(fetched.mission_code, first);
+        assert!(fetched.assignees.is_empty());
+
+        let listed = missions
+            .list_by_project("prj1", Some(MissionKind::Crf))
+            .await
+            .expect("list by project");
+        assert_eq!(listed.len(), 2);
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires AEGIS_TEST_DATABASE_URL pointing at a live PostgreSQL"]
+async fn mission_bulk_create_duplicate_fails_the_whole_batch_and_names_the_code() {
+    with_pool(|pool| async move {
+        let missions = MissionRepo::new(pool.clone());
+        let taken = unique_code("bulk-taken");
+        let _first = missions
+            .create(MissionNew {
+                project_code: "prj1".into(),
+                mission_kind: MissionKind::Crf,
+                mission_code: taken.clone(),
+                assignees: vec![],
+            })
+            .await
+            .expect("first create");
+
+        let free = unique_code("bulk-free");
+        let err = missions
+            .bulk_create("prj1", MissionKind::Crf, &[free.clone(), taken.clone()])
+            .await
+            .expect_err("duplicate rejected");
+        match err {
+            DomainError::DuplicateMission { mission_code, .. } => {
+                assert_eq!(mission_code, taken, "the offending code must be named");
+            }
+            other => panic!("expected DuplicateMission, got {other:?}"),
+        }
+
+        // The batch is atomic: the code that was free was not written.
+        let listed = missions
+            .list_by_project("prj1", Some(MissionKind::Crf))
+            .await
+            .expect("list by project");
+        assert_eq!(listed.len(), 1, "the batch must not land in part");
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires AEGIS_TEST_DATABASE_URL pointing at a live PostgreSQL"]
+async fn mission_bulk_create_repeated_code_fails_the_whole_batch() {
+    with_pool(|pool| async move {
+        let missions = MissionRepo::new(pool.clone());
+        let other = unique_code("bulk-other");
+        let code = unique_code("bulk-repeat");
+
+        let err = missions
+            .bulk_create(
+                "prj1",
+                MissionKind::Crf,
+                &[other.clone(), code.clone(), code.clone()],
+            )
+            .await
+            .expect_err("repeated code rejected");
+        match err {
+            DomainError::DuplicateMission { mission_code, .. } => {
+                assert_eq!(mission_code, code, "the repeated code must be named");
+            }
+            other => panic!("expected DuplicateMission, got {other:?}"),
+        }
+
+        let listed = missions
+            .list_by_project("prj1", Some(MissionKind::Crf))
+            .await
+            .expect("list by project");
+        assert!(listed.is_empty(), "the batch must not land in part");
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires AEGIS_TEST_DATABASE_URL pointing at a live PostgreSQL"]
 async fn mission_delete_cascades_to_assignees() {
     with_pool(|pool| async move {
         let missions = MissionRepo::new(pool.clone());

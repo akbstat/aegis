@@ -16,6 +16,16 @@ pub struct AssigneeData {
     pub role: MissionRole,
 }
 
+/// Input to `MissionUsecase::batch_create_missions`. Every mission
+/// in the batch shares one project and one kind, and differs only in
+/// its mission code. A batch-created mission carries no assignee.
+#[derive(Debug, Clone)]
+pub struct BatchCreateMissions {
+    pub project_code: String,
+    pub mission_kind: MissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 /// Input to `MissionIssueUsecase::create_issue`. The
 /// `description` is the only mutable text field after creation;
 /// `target_item` is caller-supplied at creation and immutable

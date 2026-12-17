@@ -53,6 +53,25 @@ pub fn assignees_within_mission_are_unique(assignees: &[AssigneeNew]) -> Result<
 pub trait MissionRepository: Send + Sync {
     async fn create(&self, input: MissionNew) -> Result<Mission, DomainError>;
 
+    /// Create several missions that share one project and one kind,
+    /// differing only in their mission code. Every mission is created
+    /// without an assignee.
+    ///
+    /// The project's code and the kind are stated once, for the whole
+    /// batch, so the port itself cannot vary them from one mission to
+    /// the next.
+    ///
+    /// The write is atomic: a code that is already taken — against the
+    /// stored missions or against another code in the same batch —
+    /// fails the whole batch with [`DomainError::DuplicateMission`],
+    /// naming the offending code.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: MissionKind,
+        mission_codes: &[String],
+    ) -> Result<Vec<Mission>, DomainError>;
+
     async fn find_by_id(&self, id: i64) -> Result<Mission, DomainError>;
 
     async fn list_by_project(

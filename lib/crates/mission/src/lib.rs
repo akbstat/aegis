@@ -43,7 +43,8 @@ pub use domain::{
     MissionIssueRepository, MissionKind, MissionRepository, MissionRole, ProjectLookup, UserLookup,
 };
 pub use usecase::{
-    AgentNoteSummaryView, AgentNoteView, CreateAgentNote, CreateIssue, IssueCommentView, IssueView,
-    MissionAgentNoteUsecase, MissionAgentNoteUsecaseConfig, MissionIssueUsecase,
-    MissionIssueUsecaseConfig, MissionUsecase, MissionUsecaseConfig, UsecaseError,
+    AgentNoteSummaryView, AgentNoteView, BatchCreateMissions, CreateAgentNote, CreateIssue,
+    IssueCommentView, IssueView, MissionAgentNoteUsecase, MissionAgentNoteUsecaseConfig,
+    MissionIssueUsecase, MissionIssueUsecaseConfig, MissionUsecase, MissionUsecaseConfig,
+    UsecaseError,
 };

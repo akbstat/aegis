@@ -270,6 +270,18 @@ pub struct AssigneeData {
     pub role: MissionRole,
 }
 
+/// Input DTO for [`MissionService::batch_create_missions`].
+///
+/// Every mission in the batch shares one project and one kind, and
+/// differs only in its mission code. A batch-created mission carries
+/// no assignee — people are added afterwards, one mission at a time.
+#[derive(Debug, Clone)]
+pub struct BatchCreateMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: MissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 /// Query for [`MissionService::list_missions_by_project`].
 #[derive(Debug, Clone)]
 pub struct ListMissionsByProjectRequest {
@@ -308,6 +320,18 @@ pub trait MissionService: Send + Sync {
         actor: &Actor,
         req: CreateMissionRequest,
     ) -> Result<MissionView, MissionApiError>;
+
+    /// Create several missions that share one project and one kind,
+    /// differing only in their mission code. The batch is atomic:
+    /// either every code lands or none of them does. A code that is
+    /// already taken — against a stored mission or against another
+    /// code in the same batch — fails the whole batch and names the
+    /// offending code.
+    async fn batch_create_missions(
+        &self,
+        actor: &Actor,
+        req: BatchCreateMissionsRequest,
+    ) -> Result<Vec<MissionView>, MissionApiError>;
 
     async fn get_mission_by_id(&self, id: i64) -> Result<MissionView, MissionApiError>;
 

@@ -66,6 +66,72 @@ impl MissionRepository for MissionRepo {
         self.find_by_id(mission_id).await
     }
 
+    /// The whole batch is one statement inside one transaction.
+    ///
+    /// The insert does not fail on a code that is already taken — it
+    /// skips the conflicting row and returns the rows it did insert.
+    /// Comparing what came back against what was asked for tells the
+    /// adapter which code was taken, so the failure names it; the
+    /// transaction is rolled back, so the batch lands whole or not at
+    /// all.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: MissionKind,
+        mission_codes: &[String],
+    ) -> Result<Vec<Mission>, DomainError> {
+        if mission_codes.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let mut tx = self.pool.begin().await.map_err(map_db_error)?;
+
+        let mut qb = sqlx::QueryBuilder::new(
+            "INSERT INTO missions (project_code, mission_kind, mission_code) ",
+        );
+        qb.push_values(mission_codes, |mut b, code| {
+            b.push_bind(project_code)
+                .push_bind(mission_kind.as_str())
+                .push_bind(code);
+        });
+        qb.push(
+            " ON CONFLICT (project_code, mission_kind, mission_code) DO NOTHING \
+             RETURNING id, project_code, mission_kind, mission_code, created_at, updated_at",
+        );
+
+        let rows: Vec<MissionRow> = qb
+            .build_query_as::<MissionRow>()
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(map_db_error)?;
+
+        if rows.len() != mission_codes.len() {
+            let duplicate = first_skipped_code(mission_codes, &rows).map(str::to_string);
+            tx.rollback().await.map_err(map_db_error)?;
+            return Err(match duplicate {
+                Some(mission_code) => DomainError::DuplicateMission {
+                    project_code: project_code.to_string(),
+                    mission_kind,
+                    mission_code,
+                },
+                // Unreachable: the insert returned fewer rows than were
+                // asked for, so some code was made fewer times than it
+                // was asked for. Naming a code that may not be the
+                // taken one would be a lie, so report the adapter's
+                // own broken invariant instead.
+                None => DomainError::Repository(
+                    "bulk create returned fewer rows than it was asked for".into(),
+                ),
+            });
+        }
+
+        tx.commit().await.map_err(map_db_error)?;
+
+        rows.into_iter()
+            .map(|row| Mission::try_from((row, vec![])))
+            .collect()
+    }
+
     async fn find_by_id(&self, id: i64) -> Result<Mission, DomainError> {
         let row: MissionRow = sqlx::QueryBuilder::new(
             "SELECT id, project_code, mission_kind, mission_code, created_at, updated_at \
@@ -151,6 +217,38 @@ impl MissionRepository for MissionRepo {
         }
         Ok(())
     }
+}
+
+/// The code the batch asked for that the insert did not make.
+///
+/// Counts occurrences rather than presence: a code that appears twice
+/// in the batch is inserted once and skipped once, and is still the
+/// code to report. The first such code in the order the caller asked
+/// for is the one named.
+///
+/// `None` means every requested code was made — which the caller has
+/// already ruled out, since it asks this only when the insert
+/// returned fewer rows than it was asked for.
+pub(crate) fn first_skipped_code<'a>(
+    requested: &'a [String],
+    inserted: &[MissionRow],
+) -> Option<&'a str> {
+    let mut wanted: HashMap<&str, usize> = HashMap::new();
+    for code in requested {
+        *wanted.entry(code.as_str()).or_default() += 1;
+    }
+    let mut made: HashMap<&str, usize> = HashMap::new();
+    for row in inserted {
+        *made.entry(row.mission_code.as_str()).or_default() += 1;
+    }
+
+    requested
+        .iter()
+        .find(|code| {
+            wanted.get(code.as_str()).copied().unwrap_or(0)
+                > made.get(code.as_str()).copied().unwrap_or(0)
+        })
+        .map(|code| code.as_str())
 }
 
 async fn insert_assignee(

@@ -8,6 +8,16 @@ pub enum DomainError {
     #[error("mission code must not be empty")]
     EmptyMissionCode,
 
+    /// The mission code at this position in a batch is blank. The
+    /// position is the only thing that can identify the offending
+    /// entry — a blank code names nothing.
+    #[error("mission code at position {0} must not be empty")]
+    EmptyMissionCodeAtPosition(usize),
+
+    /// A batch was asked for with no mission codes at all.
+    #[error("mission batch must not be empty")]
+    EmptyMissionBatch,
+
     #[error("user code must not be empty")]
     EmptyUserCode,
 

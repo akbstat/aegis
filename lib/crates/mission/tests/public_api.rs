@@ -6,9 +6,9 @@
 
 use apis::mission::{
     Actor, AgentNoteSummaryView as ApiAgentNoteSummaryView, AgentNoteView as ApiAgentNoteView,
-    AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView, CloseIssueRequest,
-    CreateAgentNoteRequest, CreateIssueRequest, CreateMissionRequest,
-    IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
+    AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView,
+    BatchCreateMissionsRequest, CloseIssueRequest, CreateAgentNoteRequest, CreateIssueRequest,
+    CreateMissionRequest, IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
     IssueView as ApiIssueView, ListAgentNotesByMissionRequest, ListIssuesByMissionRequest,
     MissionApiError, MissionKind as ApiMissionKind, MissionRole as ApiMissionRole, MissionService,
     MissionView as ApiMissionView, ReopenIssueRequest, UpdateAgentNoteRequest,
@@ -17,12 +17,12 @@ use apis::mission::{
 use chrono::{TimeZone, Utc};
 use mission::{
     AgentNoteRepo, AgentNoteSummaryView, AgentNoteView, Assignee, AssigneeRepo, AssigneeRepository,
-    CreateAgentNote, CreateIssue, DomainError, IssueComment, IssueRepo, IssueState, Mission,
-    MissionAgentNote, MissionAgentNoteNew, MissionAgentNoteRepository, MissionAgentNoteUsecase,
-    MissionAgentNoteUsecaseConfig, MissionIssue, MissionIssueRepository, MissionIssueUsecase,
-    MissionIssueUsecaseConfig, MissionKind, MissionRepo, MissionRepository, MissionRole,
-    MissionServiceImpl, MissionUsecase, MissionUsecaseConfig, ProjectLookup, ProjectLookupImpl,
-    UsecaseError, UserLookup, UserLookupImpl,
+    BatchCreateMissions, CreateAgentNote, CreateIssue, DomainError, IssueComment, IssueRepo,
+    IssueState, Mission, MissionAgentNote, MissionAgentNoteNew, MissionAgentNoteRepository,
+    MissionAgentNoteUsecase, MissionAgentNoteUsecaseConfig, MissionIssue, MissionIssueRepository,
+    MissionIssueUsecase, MissionIssueUsecaseConfig, MissionKind, MissionRepo, MissionRepository,
+    MissionRole, MissionServiceImpl, MissionUsecase, MissionUsecaseConfig, ProjectLookup,
+    ProjectLookupImpl, UsecaseError, UserLookup, UserLookupImpl,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -57,6 +57,8 @@ fn domain_types_are_nameable_from_crate_root() {
 fn domain_error_variants_are_nameable() {
     fn assert_dom(_: DomainError) {}
     assert_dom(DomainError::EmptyMissionCode);
+    assert_dom(DomainError::EmptyMissionCodeAtPosition(0));
+    assert_dom(DomainError::EmptyMissionBatch);
     assert_dom(DomainError::EmptyUserCode);
     assert_dom(DomainError::UnknownMissionKind("crf".into()));
     assert_dom(DomainError::UnknownMissionRole("dev".into()));
@@ -293,6 +295,45 @@ fn mission_service_impl_is_object_safe() {
             AgentNoteRepo,
         >,
     ) -> Box<dyn MissionService> = |s| Box::new(s);
+}
+
+#[test]
+fn the_port_declares_a_batch_method_that_takes_the_actor_and_returns_the_missions() {
+    // The batch method takes the actor — the authority rule travels
+    // with the operation — and returns the missions it created rather
+    // than a count. Never called; it exists to pin the signature.
+    async fn call(
+        service: &dyn MissionService,
+        actor: Actor,
+        req: BatchCreateMissionsRequest,
+    ) -> Result<Vec<ApiMissionView>, MissionApiError> {
+        service.batch_create_missions(&actor, req).await
+    }
+    let _ = call;
+}
+
+#[test]
+fn the_batch_request_has_its_documented_shape() {
+    let req = BatchCreateMissionsRequest {
+        project_code: "p1".into(),
+        mission_kind: ApiMissionKind::Crf,
+        mission_codes: vec!["m1".into(), "m2".into()],
+    };
+    assert_eq!(req.project_code, "p1");
+    assert_eq!(req.mission_kind, ApiMissionKind::Crf);
+    assert_eq!(req.mission_codes, vec!["m1".to_string(), "m2".to_string()]);
+}
+
+#[test]
+fn the_batch_command_has_its_documented_shape() {
+    let cmd = BatchCreateMissions {
+        project_code: "p1".into(),
+        mission_kind: MissionKind::Crf,
+        mission_codes: vec!["m1".into()],
+    };
+    assert_eq!(cmd.project_code, "p1");
+    assert_eq!(cmd.mission_kind, MissionKind::Crf);
+    assert_eq!(cmd.mission_codes, vec!["m1".to_string()]);
 }
 
 #[test]

@@ -1598,6 +1598,13 @@ impl apis::mission::MissionService for NullMissionService {
     ) -> Result<apis::mission::MissionView, apis::mission::MissionApiError> {
         unimplemented!()
     }
+    async fn batch_create_missions(
+        &self,
+        _actor: &apis::mission::Actor,
+        _req: apis::mission::BatchCreateMissionsRequest,
+    ) -> Result<Vec<apis::mission::MissionView>, apis::mission::MissionApiError> {
+        unimplemented!()
+    }
     async fn get_mission_by_id(
         &self,
         _id: i64,

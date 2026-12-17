@@ -5,6 +5,7 @@
 //! URL map (mounted at `/api/mission`):
 //!
 //! - `POST   /`                                  create_mission
+//! - `POST   /batch`                             batch_create_missions
 //! - `GET    /{id}`                              get_mission_by_id
 //! - `GET    /by-project/{project_code}`         list_missions_by_project (?kind= filter)
 //! - `GET    /by-user/{user_code}`               list_missions_by_user
@@ -34,6 +35,7 @@ use crate::transport::http::mission::handlers;
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(handlers::create_mission))
+        .routes(routes!(handlers::batch_create_missions))
         .routes(routes!(handlers::get_mission_by_id))
         .routes(routes!(handlers::list_missions_by_project))
         .routes(routes!(handlers::list_missions_by_user))

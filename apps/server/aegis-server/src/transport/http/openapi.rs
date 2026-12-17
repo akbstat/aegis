@@ -195,6 +195,7 @@ use crate::transport::http::error::ErrorBody;
         dto::MissionRole,
         dto::AssigneeDataRequest,
         dto::CreateMissionRequest,
+        dto::BatchCreateMissionsRequest,
         dto::AssigneeViewResponse,
         dto::MissionViewResponse,
         dto::MissionListResponse,

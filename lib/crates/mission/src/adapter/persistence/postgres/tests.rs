@@ -10,6 +10,7 @@ use crate::domain::{
     MissionRole,
 };
 
+use super::mission_repo::first_skipped_code;
 use super::row::{AgentNoteRow, AssigneeRow, IssueRow, MissionRow};
 
 #[test]
@@ -176,6 +177,41 @@ fn mission_agent_notes_migration_has_checks_and_trigger() {
     // The conversation lives in another crate, so the reference
     // carries no foreign key.
     assert!(!sql.contains("REFERENCES agent_conversations"));
+}
+
+#[test]
+fn first_skipped_code_names_the_code_the_insert_did_not_make() {
+    let row = |code: &str| MissionRow {
+        id: 1,
+        project_code: "p1".into(),
+        mission_kind: "crf".into(),
+        mission_code: code.into(),
+        created_at: DateTime::<Utc>::from_timestamp(0, 0).unwrap(),
+        updated_at: DateTime::<Utc>::from_timestamp(0, 0).unwrap(),
+    };
+
+    // A code that was already taken was made fewer times than it was
+    // asked for.
+    let requested = vec!["c1".to_string(), "c2".to_string()];
+    let inserted = vec![row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c1"));
+
+    // The same, with the taken code last: the code that was NOT taken
+    // is not the one named.
+    let requested = vec!["c1".to_string(), "c2".to_string()];
+    let inserted = vec![row("c1")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c2"));
+
+    // A code that appears twice in the batch is made once and skipped
+    // once — it is still the code to report.
+    let requested = vec!["c1".to_string(), "c2".to_string(), "c1".to_string()];
+    let inserted = vec![row("c1"), row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c1"));
+
+    // Every requested code was made: nothing was skipped.
+    let requested = vec!["c1".to_string(), "c2".to_string()];
+    let inserted = vec![row("c1"), row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), None);
 }
 
 fn read_migration(name: &str) -> String {
