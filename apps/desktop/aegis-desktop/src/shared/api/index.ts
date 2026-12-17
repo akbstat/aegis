@@ -776,6 +776,16 @@ export const api = {
       projectCode,
       missionKind,
     }),
+  startAgentMission: (missionId: number): Promise<void> =>
+    call<void>("start_agent_mission", { missionId }),
+  startAgentMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+  ): Promise<number> =>
+    call<number>("start_agent_missions", {
+      projectCode,
+      missionKind,
+    }),
 
   // mission issues
   listIssuesByMission: (

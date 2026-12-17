@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
@@ -121,6 +122,68 @@ describe("AgentMissionPage", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    });
+  });
+
+  it("starts one mission from its row", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_mission: () => undefined,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    const start = screen.getAllByRole("button", { name: "Start" });
+    await userEvent.click(start[0]);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_agent_mission", {
+        missionId: 10,
+      });
+    });
+  });
+
+  it("offers no way to start a mission the agent is already working on", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_mission: () => undefined,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("VS")).toBeInTheDocument();
+    });
+
+    // The queued and the running missions offer no start; the other
+    // three do.
+    const starts = screen.getAllByRole("button", { name: "Start" });
+    expect(starts).toHaveLength(3);
+  });
+
+  it("starts every mission that has not been started at once", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_missions: () => 1,
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Start all" }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_agent_missions", {
+        projectCode: "AEGIS-1",
+        missionKind: "crf",
+      });
     });
   });
 });

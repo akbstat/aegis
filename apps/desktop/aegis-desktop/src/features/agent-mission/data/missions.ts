@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
@@ -22,5 +22,41 @@ export function useAgentMissions(projectCode: string, kind: MissionKind) {
     // The work carries on in the desktop whether or not the page is
     // open, so the list is read again while the page is watched.
     refetchInterval: 2000,
+  });
+}
+
+/**
+ * Start one mission: put it in the controller's queue.
+ *
+ * The mission runs when the controller reaches it. The list is read again
+ * afterwards, so the mission reads as queued straight away.
+ */
+export function useStartAgentMission(projectCode: string, kind: MissionKind) {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, number>({
+    mutationFn: (missionId: number) => api.startAgentMission(missionId),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: queryKeys.agentMission.list(projectCode, kind),
+      });
+    },
+  });
+}
+
+/**
+ * Start every mission of the project and the kind that has not been
+ * started.
+ *
+ * The command answers with how many missions it started.
+ */
+export function useStartAgentMissions(projectCode: string, kind: MissionKind) {
+  const qc = useQueryClient();
+  return useMutation<number, ApiError, void>({
+    mutationFn: () => api.startAgentMissions(projectCode, kind),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: queryKeys.agentMission.list(projectCode, kind),
+      });
+    },
   });
 }

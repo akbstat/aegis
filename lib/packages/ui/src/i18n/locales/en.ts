@@ -225,6 +225,8 @@ export const en = {
   'agentMission.state.running': 'Running',
   'agentMission.state.done': 'Done',
   'agentMission.state.failed': 'Failed',
+  'agentMission.start': 'Start',
+  'agentMission.startAll': 'Start all',
 
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',

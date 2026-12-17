@@ -26,9 +26,9 @@ use crate::http::crf::form;
 use crate::http::crf::version;
 use crate::http::dto::ApiError;
 use crate::http::mission::{
-    create_agent_note, get_agent_note_by_id, list_agent_notes_by_mission, list_by_project,
-    AgentNoteSummaryViewResponse, AgentNoteViewResponse, CreateAgentNoteRequest, MissionKind,
-    MissionViewResponse,
+    create_agent_note, get_agent_note_by_id, get_by_id, list_agent_notes_by_mission,
+    list_by_project, AgentNoteSummaryViewResponse, AgentNoteViewResponse, CreateAgentNoteRequest,
+    MissionKind, MissionViewResponse,
 };
 use crate::state::SharedAppState;
 
@@ -225,6 +225,48 @@ pub async fn list(
 /// is read from its notes: no note means the agent never worked on it,
 /// and a note means it did — and the note's own wording tells a finished
 /// mission from a failed one.
+/// Put one mission into the controller's queue.
+///
+/// The mission is read from the server first: the controller runs the
+/// mission, and it needs the whole of it — its project, its kind and its
+/// code — not only its identifier.
+pub async fn start(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    mission_id: i64,
+) -> Result<(), ApiError> {
+    let mission = get_by_id(app_state.http_client(), mission_id).await?;
+    controller.enqueue(mission);
+    Ok(())
+}
+
+/// Put every mission of a project and a kind that has not been started
+/// into the controller's queue, and say how many there were.
+///
+/// A mission the agent has not worked on is one it has left no note on:
+/// the note is the record that it worked on the mission. A mission that
+/// was stopped was dropped — it left nothing behind — so it is started
+/// again rather than left for the user to start by hand.
+pub async fn start_unstarted(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    project_code: &str,
+    kind: MissionKind,
+) -> Result<usize, ApiError> {
+    let client = app_state.http_client();
+    let missions = list_by_project(client, project_code, Some(kind)).await?;
+    let mut started = 0;
+    for mission in missions {
+        let notes = list_agent_notes_by_mission(client, mission.id).await?;
+        if !notes.is_empty() {
+            continue;
+        }
+        controller.enqueue(mission);
+        started += 1;
+    }
+    Ok(started)
+}
+
 async fn state_of(
     controller: &AgentMissionController,
     client: &HttpClient,
@@ -1365,6 +1407,79 @@ mod tests {
             .conversation_id
             .clone();
         assert_eq!(conversation.as_deref(), Some(CONVERSATION));
+    }
+
+    /// One mission is put in the controller's queue, read from the server
+    /// first: the controller runs the whole mission, not only its id.
+    #[tokio::test]
+    async fn one_mission_is_put_in_the_queue() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/mission/10"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(mission_body(10)))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        super::start(&state, &controller, 10)
+            .await
+            .expect("the mission is started");
+
+        let queued = controller.queued();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].id, 10);
+        assert_eq!(queued[0].project_code, "AEGIS-1");
+    }
+
+    /// The bulk start puts every mission the agent has not worked on into
+    /// the queue, and leaves the ones it has worked on alone.
+    #[tokio::test]
+    async fn the_bulk_start_leaves_the_worked_on_missions_alone() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/mission/by-project/AEGIS-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "missions": [mission_body(10), mission_body(11), mission_body(12)]
+            })))
+            .mount(&server)
+            .await;
+        for (mission_id, notes) in [
+            (10, json!({ "agentNotes": [] })),
+            (
+                11,
+                json!({
+                    "agentNotes": [{
+                        "id": 3, "missionId": 11, "conversationId": CONVERSATION,
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-01-01T00:00:00Z"
+                    }]
+                }),
+            ),
+            (12, json!({ "agentNotes": [] })),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/api/mission/by-mission/{mission_id}/agent-notes"
+                )))
+                .respond_with(ResponseTemplate::new(200).set_body_json(notes))
+                .mount(&server)
+                .await;
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let started = super::start_unstarted(&state, &controller, "AEGIS-1", MissionKind::Crf)
+            .await
+            .expect("the missions are started");
+
+        assert_eq!(started, 2, "the worked-on mission was started again");
+        let queued: Vec<i64> = controller.queued().iter().map(|m| m.id).collect();
+        assert_eq!(queued, vec![10, 12]);
     }
 
     /// A turn that produced no words still leaves a note.

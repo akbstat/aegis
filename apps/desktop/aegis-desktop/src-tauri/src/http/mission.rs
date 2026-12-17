@@ -245,6 +245,16 @@ pub async fn create_mission(
         .await
 }
 
+/// `GET /api/mission/{id}` — one mission.
+pub async fn get_by_id(c: &HttpClient, id: i64) -> Result<MissionViewResponse, ApiError> {
+    c.request(
+        reqwest::Method::GET,
+        &format!("/api/mission/{id}"),
+        None::<&()>,
+    )
+    .await
+}
+
 // ===========================================================================
 // Mission-issue HTTP adapters. Server endpoints (mounted at /api/mission):
 //   GET    /by-mission/{mission_id}/issues?state=opened|closed

@@ -53,6 +53,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::agent::registered_tool::delete_agent_registered_tool,
             commands::agent::local_tool::list_local_agent_tools,
             commands::agent::mission::list_agent_missions,
+            commands::agent::mission::start_agent_mission,
+            commands::agent::mission::start_agent_missions,
             // auth
             commands::auth::login,
             commands::auth::login_domain,

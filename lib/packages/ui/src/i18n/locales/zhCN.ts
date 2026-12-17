@@ -217,6 +217,8 @@ export const zhCN = {
   'agentMission.state.running': '进行中',
   'agentMission.state.done': '已完成',
   'agentMission.state.failed': '失败',
+  'agentMission.start': '开始',
+  'agentMission.startAll': '全部开始',
 
   'agent.credential.title': '智能体凭据',
   'agent.credential.empty': '暂无凭据',

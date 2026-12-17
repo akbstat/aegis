@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Alert, Box, Paper, Typography } from "@aegis/ui/mui";
+import { Alert, Box, Button, Paper, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
@@ -8,7 +8,11 @@ import { errorMessage } from "../../../shared/api/error";
 import type { MissionKind } from "../../../shared/api";
 
 import { AgentMissionList } from "../components";
-import { useAgentMissions } from "../data";
+import {
+  useAgentMissions,
+  useStartAgentMission,
+  useStartAgentMissions,
+} from "../data";
 
 /**
  * The agent mission page.
@@ -32,6 +36,11 @@ export function AgentMissionPage() {
     [missionsQuery.data],
   );
 
+  const startMission = useStartAgentMission(projectCode, kind);
+  const startMissions = useStartAgentMissions(projectCode, kind);
+
+  const startError = startMission.error ?? startMissions.error ?? null;
+
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
@@ -44,14 +53,28 @@ export function AgentMissionPage() {
           }
         />
         <Typography variant="h6">{t("agentMission.title")}</Typography>
+        <Box sx={{ flexGrow: 1 }} />
+        <Button
+          variant="contained"
+          size="small"
+          disabled={startMissions.isPending}
+          onClick={() => startMissions.mutate()}
+        >
+          {t("agentMission.startAll")}
+        </Button>
       </Box>
 
       {missionsQuery.isError && (
         <Alert severity="error">{errorMessage(missionsQuery.error)}</Alert>
       )}
+      {startError && <Alert severity="error">{errorMessage(startError)}</Alert>}
 
       <Paper variant="outlined" sx={{ p: 1 }}>
-        <AgentMissionList rows={missions} loading={missionsQuery.isFetching} />
+        <AgentMissionList
+          rows={missions}
+          loading={missionsQuery.isFetching}
+          onStart={(mission) => startMission.mutate(mission.id)}
+        />
       </Paper>
     </Box>
   );

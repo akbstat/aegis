@@ -77,13 +77,124 @@ pub async fn list_agent_missions_impl(
     .await
 }
 
+/// Start one mission: put it in the controller's queue.
+///
+/// The mission runs when the controller reaches it. The queue is first in,
+/// first out, and the missions run one at a time by default.
+#[tauri::command]
+pub async fn start_agent_mission(
+    app_state: tauri::State<'_, SharedAppState>,
+    controller: tauri::State<'_, AgentMissionController>,
+    mission_id: i64,
+) -> Result<(), ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    start_agent_mission_impl(app_state.inner(), controller.inner(), &req_ctx, mission_id).await
+}
+
+/// The start, without the command's shell around it.
+pub async fn start_agent_mission_impl(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+) -> Result<(), ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "start_agent_mission"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::start(app_state, controller, mission_id).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// Start every mission of a project and a kind that has not been started.
+///
+/// The command answers with how many missions it started.
+#[tauri::command]
+pub async fn start_agent_missions(
+    app_state: tauri::State<'_, SharedAppState>,
+    controller: tauri::State<'_, AgentMissionController>,
+    project_code: String,
+    mission_kind: String,
+) -> Result<usize, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    start_agent_missions_impl(
+        app_state.inner(),
+        controller.inner(),
+        &req_ctx,
+        project_code,
+        mission_kind,
+    )
+    .await
+}
+
+/// The bulk start, without the command's shell around it.
+pub async fn start_agent_missions_impl(
+    app_state: &SharedAppState,
+    controller: &AgentMissionController,
+    req_ctx: &RequestContext,
+    project_code: String,
+    mission_kind: String,
+) -> Result<usize, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "start_agent_missions"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                let kind: MissionKind = serde_json::from_value(serde_json::Value::String(
+                    mission_kind,
+                ))
+                .map_err(|e| ApiError::Parse {
+                    message: e.to_string(),
+                })?;
+                mission::start_unstarted(app_state, controller, &project_code, kind).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::commands::test_support::assert_invoke_keys;
 
     /// The invoke payload keys each command expects.
-    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] =
-        &[("list_agent_missions", &["projectCode", "missionKind"])];
+    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
+        ("list_agent_missions", &["projectCode", "missionKind"]),
+        ("start_agent_mission", &["missionId"]),
+        ("start_agent_missions", &["projectCode", "missionKind"]),
+    ];
 
     /// This test extracts the parameter names from the command signatures
     /// in this very file and checks them against
