@@ -775,45 +775,70 @@ fn not_submitted_schema(id_description: &str) -> Value {
     })
 }
 
-// ---- the catalogue ----
+// ---- the tools this module holds ----
 
-/// Every tool this module holds, in the order they are described.
-pub fn catalogue() -> Vec<ToolDescriptor> {
+/// Every tool this module holds: its declaration beside its body.
+///
+/// The two are written side by side, so the code the model calls a tool
+/// by and the code the catalogue shows are the same code.
+pub fn entries(app_state: Arc<SharedAppState>) -> Vec<(ToolDescriptor, ToolSpec)> {
     vec![
-        CREATE_CRF_DOMAIN_ANNOTATION,
-        LIST_CRF_DOMAIN_ANNOTATIONS_BY_FORM,
-        UPDATE_CRF_DOMAIN_ANNOTATION,
-        DELETE_CRF_DOMAIN_ANNOTATION,
-        CREATE_CRF_ANNOTATION,
-        UPDATE_CRF_ANNOTATION,
-        DELETE_CRF_ANNOTATION,
-        LIST_CRF_FORMS_BY_VERSION,
-        LIST_CRF_REFERENCE_FORMS,
-        GET_CRF_FORM_DETAILS,
-        SET_CRF_FORM_NOT_SUBMITTED,
-        SET_CRF_ITEM_NOT_SUBMITTED,
-        SET_CRF_OPTION_NOT_SUBMITTED,
-        SET_CRF_UNIT_NOT_SUBMITTED,
-    ]
-}
-
-/// Every tool this module holds, ready to be handed to the runner.
-pub fn all(app_state: Arc<SharedAppState>) -> Vec<ToolSpec> {
-    vec![
-        create_crf_domain_annotation(Arc::clone(&app_state)),
-        list_crf_domain_annotations_by_form(Arc::clone(&app_state)),
-        update_crf_domain_annotation(Arc::clone(&app_state)),
-        delete_crf_domain_annotation(Arc::clone(&app_state)),
-        create_crf_annotation(Arc::clone(&app_state)),
-        update_crf_annotation(Arc::clone(&app_state)),
-        delete_crf_annotation(Arc::clone(&app_state)),
-        list_crf_forms_by_version(Arc::clone(&app_state)),
-        list_crf_reference_forms(Arc::clone(&app_state)),
-        get_crf_form_details(Arc::clone(&app_state)),
-        set_crf_form_not_submitted(Arc::clone(&app_state)),
-        set_crf_item_not_submitted(Arc::clone(&app_state)),
-        set_crf_option_not_submitted(Arc::clone(&app_state)),
-        set_crf_unit_not_submitted(app_state),
+        (
+            CREATE_CRF_DOMAIN_ANNOTATION,
+            create_crf_domain_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            LIST_CRF_DOMAIN_ANNOTATIONS_BY_FORM,
+            list_crf_domain_annotations_by_form(Arc::clone(&app_state)),
+        ),
+        (
+            UPDATE_CRF_DOMAIN_ANNOTATION,
+            update_crf_domain_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            DELETE_CRF_DOMAIN_ANNOTATION,
+            delete_crf_domain_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            CREATE_CRF_ANNOTATION,
+            create_crf_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            UPDATE_CRF_ANNOTATION,
+            update_crf_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            DELETE_CRF_ANNOTATION,
+            delete_crf_annotation(Arc::clone(&app_state)),
+        ),
+        (
+            LIST_CRF_FORMS_BY_VERSION,
+            list_crf_forms_by_version(Arc::clone(&app_state)),
+        ),
+        (
+            LIST_CRF_REFERENCE_FORMS,
+            list_crf_reference_forms(Arc::clone(&app_state)),
+        ),
+        (
+            GET_CRF_FORM_DETAILS,
+            get_crf_form_details(Arc::clone(&app_state)),
+        ),
+        (
+            SET_CRF_FORM_NOT_SUBMITTED,
+            set_crf_form_not_submitted(Arc::clone(&app_state)),
+        ),
+        (
+            SET_CRF_ITEM_NOT_SUBMITTED,
+            set_crf_item_not_submitted(Arc::clone(&app_state)),
+        ),
+        (
+            SET_CRF_OPTION_NOT_SUBMITTED,
+            set_crf_option_not_submitted(Arc::clone(&app_state)),
+        ),
+        (
+            SET_CRF_UNIT_NOT_SUBMITTED,
+            set_crf_unit_not_submitted(app_state),
+        ),
     ]
 }
 
@@ -879,16 +904,29 @@ mod tests {
             .unwrap_or_else(|| panic!("the tool {code} is offered"))
     }
 
+    /// The tools this module holds.
+    fn all(state: Arc<SharedAppState>) -> Vec<ToolSpec> {
+        entries(state).into_iter().map(|(_, spec)| spec).collect()
+    }
+
+    /// The declarations this module holds.
+    fn declarations(state: Arc<SharedAppState>) -> Vec<ToolDescriptor> {
+        entries(state)
+            .into_iter()
+            .map(|(declaration, _)| declaration)
+            .collect()
+    }
+
     #[test]
     fn the_module_offers_the_fourteen_tools_it_describes() {
         let temp = tempfile::tempdir().unwrap();
         let state = Arc::new(app_state("http://localhost:1", &temp));
 
-        let tools = all(state);
+        let tools = all(Arc::clone(&state));
 
         assert_eq!(tools.len(), 14);
-        assert_eq!(catalogue().len(), 14);
-        for descriptor in catalogue() {
+        assert_eq!(declarations(Arc::clone(&state)).len(), 14);
+        for descriptor in declarations(Arc::clone(&state)) {
             assert!(
                 tools.iter().any(|tool| tool.name == descriptor.code),
                 "the catalogue names {}, which the tools do not offer",
@@ -899,7 +937,10 @@ mod tests {
 
     #[test]
     fn every_tool_code_is_the_command_it_wraps() {
-        let codes: Vec<&str> = catalogue().iter().map(|d| d.code).collect();
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        let codes: Vec<&str> = declarations(state).iter().map(|d| d.code).collect();
 
         assert!(codes.contains(&"create_crf_domain_annotation"));
         assert!(codes.contains(&"list_crf_domain_annotations_by_form"));
@@ -915,7 +956,10 @@ mod tests {
 
     #[test]
     fn every_tool_says_plainly_whether_it_changes_anything() {
-        for descriptor in catalogue() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        for descriptor in declarations(state) {
             let read_only = descriptor.description.contains("Read-only");
             let writes = descriptor.description.contains("It changes");
             assert!(
@@ -929,7 +973,10 @@ mod tests {
 
     #[test]
     fn the_tools_that_mark_something_not_submitted_say_they_change_nothing_else() {
-        for descriptor in catalogue() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        for descriptor in declarations(state) {
             if !descriptor.code.starts_with("set_crf_") {
                 continue;
             }

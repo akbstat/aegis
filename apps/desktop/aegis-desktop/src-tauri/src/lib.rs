@@ -52,6 +52,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::agent::registered_tool::update_agent_registered_tool,
             commands::agent::registered_tool::delete_agent_registered_tool,
             commands::agent::local_tool::list_local_agent_tools,
+            commands::agent::mission::list_agent_missions,
+            commands::agent::mission::start_agent_mission,
+            commands::agent::mission::start_agent_missions,
+            commands::agent::mission::interrupt_agent_mission,
+            commands::agent::mission::stop_agent_missions,
             // auth
             commands::auth::login,
             commands::auth::login_domain,
@@ -115,11 +120,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::mission::add_assignee,
             commands::mission::remove_assignee,
             commands::mission::create_mission,
+            commands::mission::batch_create_missions,
             commands::mission::list_issues_by_mission,
             commands::mission::create_issue,
             commands::mission::patch_issue_state,
             commands::mission::update_issue_description,
             commands::mission::append_comment,
+            commands::mission::list_agent_notes_by_mission,
+            commands::mission::create_agent_note,
             // crf
             commands::crf::version::list_crf_versions,
             commands::crf::version::import_als,
@@ -304,6 +312,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 submitter,
                 log_guard,
             );
+
+            // The agent mission controller: the desktop's own queue of
+            // missions waiting to run. One serves the whole application,
+            // so the main shell and a project's workspace window share
+            // it, and the queue survives the user navigating away. The
+            // runner is a background task of the desktop's own, for the
+            // same reason the model call is.
+            let controller = agent::mission::AgentMissionController::new(Arc::new(shared.clone()));
+            app.manage(controller.clone());
+            tauri::async_runtime::spawn(controller.run());
+
             app.manage(shared);
 
             // Legacy keep-alive for HttpClient so the out-of-scope

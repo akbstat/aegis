@@ -6,7 +6,10 @@ import {
   IconButton,
   Tooltip,
 } from "@aegis/ui/mui";
-import { NoteAdd as NoteAddIcon } from "@aegis/ui/icons";
+import {
+  NoteAdd as NoteAddIcon,
+  SmartToy as SmartToyIcon,
+} from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 import {
   useNavigate,
@@ -15,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 
 import {
+  CreateAgentMissionsDialog,
   CrfFormDrawer,
   CrfFormFilterDrawer,
   type CrfStatusFilter,
@@ -26,12 +30,14 @@ import {
 } from "../components";
 import {
   useCreateCrfForm,
+  useCrfFormCodesByProject,
   useDeleteCrfForm,
   useListCrfForms,
   useListCrfVersions,
   useUpdateCrfForm,
 } from "../data/list";
 import {
+  useBatchCreateMissions,
   useIsProjectLeader,
   useListMissionsByProject,
 } from "../../mission";
@@ -210,6 +216,56 @@ export function CrfFormListPage() {
   const [confirmDelete, setConfirmDelete] = useState<CrfForm | null>(null);
   const [assignTakersFor, setAssignTakersFor] = useState<CrfForm | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
+
+  const batchCreate = useBatchCreateMissions(projectCode, "crf");
+
+  // The codes of the project's forms, across its versions: a mission is
+  // the project's, and it is named by a form's code.
+  const projectFormCodes = useCrfFormCodesByProject(projectCode);
+
+  /**
+   * Go to the project's agent missions — where the work is watched.
+   */
+  const goToAgentMissions = useCallback(() => {
+    navigate({
+      to: "/project/$projectCode/agent-missions",
+      params: { projectCode },
+      search: { kind: "crf" },
+    });
+  }, [navigate, projectCode]);
+
+  /**
+   * Create the agent missions for the project's forms.
+   *
+   * A mission belongs to the project and is named by a form's code, so
+   * the control covers the forms of every version of the project — not
+   * only the ones the page is showing.
+   *
+   * Only the forms that have no mission yet are created: the server's
+   * batch create is atomic and refuses a code that is already taken, so
+   * the control is safe to press twice.
+   *
+   * When the missions are made the page goes to them: that is where the
+   * work is watched. When every form already has its mission there is
+   * nothing to create, and the page goes there all the same. A failure
+   * leaves the dialog open, so the user can read what went wrong.
+   */
+  const handleCreateAgentMissions = useCallback(() => {
+    const taken = new Set(missions.map((mission) => mission.missionCode));
+    const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
+    if (codes.length === 0) {
+      goToAgentMissions();
+      return;
+    }
+    setAgentMissionsOpen(true);
+    batchCreate.mutate(codes, {
+      onSuccess: () => {
+        setAgentMissionsOpen(false);
+        goToAgentMissions();
+      },
+    });
+  }, [projectFormCodes, missions, batchCreate, goToAgentMissions]);
 
   const createMutation = useCreateCrfForm();
   const updateMutation = useUpdateCrfForm();
@@ -277,6 +333,18 @@ export function CrfFormListPage() {
         disabled={versions.length === 0}
       />
       <Box sx={{ flexGrow: 1 }} />
+      <Tooltip title={t("crf.toolbar.agentMissions")}>
+        <IconButton
+          size="small"
+          aria-label={t("crf.toolbar.agentMissions")}
+          // The control cannot know which codes to create until the
+          // project's forms are read.
+          disabled={projectFormCodes.loading}
+          onClick={handleCreateAgentMissions}
+        >
+          <SmartToyIcon />
+        </IconButton>
+      </Tooltip>
       <CrfToolsMenu projectCode={projectCode} versionId={selectedVersionId} />
     </Box>
 
@@ -379,6 +447,13 @@ export function CrfFormListPage() {
           setStatusSelected([]);
         }}
         onClose={() => setFilterOpen(false)}
+      />
+
+      <CreateAgentMissionsDialog
+        open={agentMissionsOpen}
+        mutationError={batchCreate.error ?? null}
+        mutationPending={batchCreate.isPending}
+        onClose={() => setAgentMissionsOpen(false)}
       />
     </Box>
   );

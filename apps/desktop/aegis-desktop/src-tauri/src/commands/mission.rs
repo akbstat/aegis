@@ -23,7 +23,12 @@ pub struct CreateMissionAssigneeArg {
     pub role: String,
 }
 
-fn parse_kind(s: &str) -> Result<crate::http::mission::MissionKind, ApiError> {
+/// The mission kind a command's payload names.
+///
+/// The kind is re-parsed via serde's JSON deserialize so the call sites
+/// get validation errors back as `ApiError::Parse` instead of an opaque
+/// Tauri decode error.
+pub fn parse_kind(s: &str) -> Result<crate::http::mission::MissionKind, ApiError> {
     serde_json::from_value(serde_json::Value::String(s.to_string())).map_err(|e| ApiError::Parse {
         message: e.to_string(),
     })
@@ -462,6 +467,162 @@ pub async fn append_comment_impl(
     .await
 }
 
+/// `POST /api/mission/batch` — create several missions that share one
+/// project and one kind.
+///
+/// The batch is atomic: either every code lands or none of them does.
+#[tauri::command]
+pub async fn batch_create_missions(
+    app_state: tauri::State<'_, SharedAppState>,
+    project_code: String,
+    mission_kind: String,
+    mission_codes: Vec<String>,
+) -> Result<Vec<mission::MissionViewResponse>, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    batch_create_missions_impl(
+        app_state.inner(),
+        &req_ctx,
+        project_code,
+        mission_kind,
+        mission_codes,
+    )
+    .await
+}
+
+pub async fn batch_create_missions_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    project_code: String,
+    mission_kind: String,
+    mission_codes: Vec<String>,
+) -> Result<Vec<mission::MissionViewResponse>, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "batch_create_missions"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                let kind = parse_kind(&mission_kind)?;
+                mission::batch_create_missions(
+                    &app_state.http_client(),
+                    mission::BatchCreateMissionsRequest {
+                        project_code,
+                        mission_kind: kind,
+                        mission_codes,
+                    },
+                )
+                .await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// `GET /api/mission/by-mission/{mission_id}/agent-notes` — the notes an
+/// agent has left on a mission.
+///
+/// The list carries the conversation each note names, so the agent
+/// mission page finds a mission's conversation by asking once.
+#[tauri::command]
+pub async fn list_agent_notes_by_mission(
+    app_state: tauri::State<'_, SharedAppState>,
+    mission_id: i64,
+) -> Result<Vec<mission::AgentNoteSummaryViewResponse>, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    list_agent_notes_by_mission_impl(app_state.inner(), &req_ctx, mission_id).await
+}
+
+pub async fn list_agent_notes_by_mission_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+) -> Result<Vec<mission::AgentNoteSummaryViewResponse>, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "list_agent_notes_by_mission"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::list_agent_notes_by_mission(&app_state.http_client(), mission_id).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// `POST /api/mission/by-mission/{mission_id}/agent-notes` — record an
+/// agent's working note on a mission.
+///
+/// The note names the conversation the agent worked in, and carries the
+/// agent's own account of what it did.
+#[tauri::command]
+pub async fn create_agent_note(
+    app_state: tauri::State<'_, SharedAppState>,
+    mission_id: i64,
+    body: mission::CreateAgentNoteRequest,
+) -> Result<mission::AgentNoteViewResponse, ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    create_agent_note_impl(app_state.inner(), &req_ctx, mission_id, body).await
+}
+
+pub async fn create_agent_note_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    mission_id: i64,
+    body: mission::CreateAgentNoteRequest,
+) -> Result<mission::AgentNoteViewResponse, ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "create_agent_note"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::create_agent_note(&app_state.http_client(), mission_id, body).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     //! Wire-shape tests. Tauri routes JSON keys to function parameters
@@ -477,6 +638,9 @@ mod tests {
     //!   patch_issue_state:        { issueId, state: "opened"|"closed" }
     //!   update_issue_description: { issueId, body: { description } }
     //!   append_comment:           { issueId, body: { content } }
+    //!   batch_create_missions:    { projectCode, missionKind, missionCodes }
+    //!   list_agent_notes_by_mission: { missionId }
+    //!   create_agent_note:        { missionId, body: { conversationId, content } }
     //!
     //! These tests pin the deserialization shape of the only nested
     //! struct (`CreateMissionAssigneeArg`) and assert the camelCase
@@ -484,7 +648,27 @@ mod tests {
     //! Rust and TS.
 
     use super::*;
+    use crate::commands::test_support::assert_invoke_keys;
     use serde_json::json;
+
+    /// The invoke payload keys each command expects.
+    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
+        (
+            "batch_create_missions",
+            &["projectCode", "missionKind", "missionCodes"],
+        ),
+        ("list_agent_notes_by_mission", &["missionId"]),
+        ("create_agent_note", &["missionId", "body"]),
+    ];
+
+    /// This test extracts the parameter names from the command signatures
+    /// in this very file and checks them against
+    /// [`EXPECTED_INVOKE_KEYS`], so renaming a Rust parameter breaks here
+    /// instead of at runtime.
+    #[test]
+    fn invoke_keys_match_the_documented_shape() {
+        assert_invoke_keys(include_str!("mission.rs"), EXPECTED_INVOKE_KEYS);
+    }
 
     #[test]
     fn create_mission_assignee_arg_deserializes_camel_case_payload() {

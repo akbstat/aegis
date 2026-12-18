@@ -3,6 +3,7 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::client::HttpClient;
 use super::dto::ApiError;
@@ -65,6 +66,19 @@ pub struct CreateMissionRequest {
     pub mission_kind: MissionKind,
     pub mission_code: String,
     pub assignees: Vec<AssigneeDataArg>,
+}
+
+/// The body of a batch mission create.
+///
+/// Every mission in the batch shares one project and one kind, and
+/// differs only in its mission code. A batch-created mission carries no
+/// assignee.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCreateMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: MissionKind,
+    pub mission_codes: Vec<String>,
 }
 
 // ===========================================================================
@@ -134,6 +148,50 @@ pub struct AppendCommentRequest {
     pub content: String,
 }
 
+// ===========================================================================
+// Mission agent-note wire DTOs — mirror `apps/server/aegis-server/src/
+// transport/http/dto.rs` lines 2760-2846. A note's content can be large,
+// so the list projection deliberately omits it; the content is fetched on
+// its own, one note at a time.
+// ===========================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentNoteSummaryViewResponse {
+    pub id: i64,
+    pub mission_id: i64,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentNoteViewResponse {
+    pub id: i64,
+    pub mission_id: i64,
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
+    pub content: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentNoteListResponse {
+    pub agent_notes: Vec<AgentNoteSummaryViewResponse>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAgentNoteRequest {
+    /// The id of the conversation the agent worked in.
+    pub conversation_id: Uuid,
+    pub content: String,
+}
+
 pub async fn list_by_project(
     c: &HttpClient,
     project_code: &str,
@@ -198,6 +256,31 @@ pub async fn create_mission(
 ) -> Result<MissionViewResponse, ApiError> {
     c.request(reqwest::Method::POST, "/api/mission", Some(&body))
         .await
+}
+
+/// `GET /api/mission/{id}` — one mission.
+pub async fn get_by_id(c: &HttpClient, id: i64) -> Result<MissionViewResponse, ApiError> {
+    c.request(
+        reqwest::Method::GET,
+        &format!("/api/mission/{id}"),
+        None::<&()>,
+    )
+    .await
+}
+
+/// `POST /api/mission/batch` — create several missions that share one
+/// project and one kind.
+///
+/// The batch is atomic: either every code lands or none of them does, and
+/// a code that is already taken is refused.
+pub async fn batch_create_missions(
+    c: &HttpClient,
+    body: BatchCreateMissionsRequest,
+) -> Result<Vec<MissionViewResponse>, ApiError> {
+    let resp: MissionListResponse = c
+        .request(reqwest::Method::POST, "/api/mission/batch", Some(&body))
+        .await?;
+    Ok(resp.missions)
 }
 
 // ===========================================================================
@@ -289,6 +372,57 @@ pub async fn append_comment(
     .await
 }
 
+/// `GET /api/mission/by-mission/{mission_id}/agent-notes` — the notes an
+/// agent has left on a mission.
+///
+/// The list carries the conversation each note names, so a mission's
+/// conversation is found by asking once rather than once per note.
+pub async fn list_agent_notes_by_mission(
+    c: &HttpClient,
+    mission_id: i64,
+) -> Result<Vec<AgentNoteSummaryViewResponse>, ApiError> {
+    let resp: AgentNoteListResponse = c
+        .request(
+            reqwest::Method::GET,
+            &format!("/api/mission/by-mission/{mission_id}/agent-notes"),
+            None::<&()>,
+        )
+        .await?;
+    Ok(resp.agent_notes)
+}
+
+/// `POST /api/mission/by-mission/{mission_id}/agent-notes` — record an
+/// agent's working note on a mission.
+pub async fn create_agent_note(
+    c: &HttpClient,
+    mission_id: i64,
+    body: CreateAgentNoteRequest,
+) -> Result<AgentNoteViewResponse, ApiError> {
+    c.request(
+        reqwest::Method::POST,
+        &format!("/api/mission/by-mission/{mission_id}/agent-notes"),
+        Some(&body),
+    )
+    .await
+}
+
+/// `GET /api/mission/agent-notes/{note_id}` — one note, with its
+/// content.
+///
+/// The list of a mission's notes leaves the content out: a note's text
+/// can be large. The content is read on its own, one note at a time.
+pub async fn get_agent_note_by_id(
+    c: &HttpClient,
+    note_id: i64,
+) -> Result<AgentNoteViewResponse, ApiError> {
+    c.request(
+        reqwest::Method::GET,
+        &format!("/api/mission/agent-notes/{note_id}"),
+        None::<&()>,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     //! Unit tests for serde shape only. The HTTP adapter round-trips
@@ -302,8 +436,10 @@ mod tests {
 
     use super::*;
     use crate::http::client::{HttpClient, MemoryStore, TokenStore};
+    use serde_json::json;
     use std::sync::Arc;
-    use wiremock::matchers::{header, method, path};
+    use uuid::Uuid;
+    use wiremock::matchers::{body_json, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[tokio::test]
@@ -437,5 +573,72 @@ mod tests {
         assert_eq!(issue.target_item.as_deref(), Some("AE"));
         assert_eq!(issue.comments.len(), 1);
         assert_eq!(issue.comments[0].user, "bob");
+    }
+
+    /// The conversation the note names.
+    const CONVERSATION: &str = "6f0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11";
+
+    #[tokio::test]
+    async fn the_notes_of_a_mission_are_read_from_the_server() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/mission/by-mission/7/agent-notes"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "agentNotes": [{
+                    "id": 3,
+                    "missionId": 7,
+                    "conversationId": CONVERSATION,
+                    "createdAt": "2026-01-01T00:00:00Z",
+                    "updatedAt": "2026-01-01T00:00:00Z"
+                }]
+            })))
+            .mount(&server)
+            .await;
+        let c = HttpClient::new(server.uri(), Arc::new(MemoryStore::default()));
+
+        let notes = list_agent_notes_by_mission(&c, 7)
+            .await
+            .expect("the notes are read");
+
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].mission_id, 7);
+        assert_eq!(notes[0].conversation_id.to_string(), CONVERSATION);
+    }
+
+    #[tokio::test]
+    async fn a_note_is_written_with_the_mission_the_conversation_and_the_text() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/by-mission/7/agent-notes"))
+            .and(body_json(json!({
+                "conversationId": CONVERSATION,
+                "content": "crf-annotator: the form is annotated."
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "id": 3,
+                "missionId": 7,
+                "conversationId": CONVERSATION,
+                "content": "crf-annotator: the form is annotated.",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-01T00:00:00Z"
+            })))
+            .mount(&server)
+            .await;
+        let c = HttpClient::new(server.uri(), Arc::new(MemoryStore::default()));
+
+        let note = create_agent_note(
+            &c,
+            7,
+            CreateAgentNoteRequest {
+                conversation_id: Uuid::parse_str(CONVERSATION).unwrap(),
+                content: "crf-annotator: the form is annotated.".to_owned(),
+            },
+        )
+        .await
+        .expect("the note is written");
+
+        assert_eq!(note.mission_id, 7);
+        assert_eq!(note.conversation_id.to_string(), CONVERSATION);
+        assert_eq!(note.content, "crf-annotator: the form is annotated.");
     }
 }

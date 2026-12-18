@@ -125,6 +125,21 @@ change or remove it. Any authenticated user may read one.
 _Avoid_: Comment, Memo, Log, Journal entry
 _Defined in_: `lib/crates/mission/src/domain/mission_agent_note.rs`
 
+**Agent mission**:
+A **Mission** the agent is set to work on: the mission, the **Custom agent**
+that runs it, and the prompt that starts it. It is the desktop's own work
+item and is not stored — the **Mission** and the **Mission agent note** are
+what survive.
+_Avoid_: Agent task, Agent job, Queue item
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/mission.rs`
+
+**Agent mission controller**:
+The desktop's queue of **Agent mission**s: it holds the ones waiting to run,
+runs them one at a time by default, in the order they were enqueued, and
+drops the one the user interrupts.
+_Avoid_: Scheduler, Worker, Runner
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/mission.rs`
+
 ## CRF
 
 **CRF version**:
@@ -421,7 +436,8 @@ the server holds its state and the rules about who may read and write what.
 
 **Custom agent**:
 A named, reusable configuration of the agent: a description of what it is
-for, a **Custom agent preamble**, and the names of the **Tool**s it may call.
+for, a **Custom agent preamble**, and the names of the **Tool**s it may call —
+the names the **Tool repository** resolves.
 It is recorded so that a caller can initialise an agent from it. It is shared by
 the whole application — it belongs to no user — and writing one requires the
 admin or root role.
@@ -556,6 +572,15 @@ it. The client app keeps its own copy of the description until it reads the
 register.
 _Avoid_: Command, Function, Action
 _Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/`
+
+**Tool repository**:
+The **Client app**'s own map of the tools it implements, keyed by the code
+the model calls a tool by. A **Custom agent**'s tool list selects from it: a
+name the repository holds is a tool the agent may call, and a name it does
+not hold is ignored.
+_Avoid_: Tool catalogue — it is a map, not a list; Registered tool — that is
+the server's record of a tool's description
+_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/tools.rs`
 
 **Registered tool**:
 A record of a tool one **client app** registered: the code that names it,

@@ -56,6 +56,7 @@ use crate::http::agent::conversation::{
     RecordReplyRequest, SendMessageRequest,
 };
 use crate::http::agent::credential::{self, CredentialViewResponse};
+use crate::http::agent::custom_agent::CustomAgentViewResponse;
 use crate::http::dto::ApiError;
 use crate::state::SharedAppState;
 
@@ -74,6 +75,15 @@ pub struct TurnRequest {
     pub turn_id: Uuid,
     /// The user's text.
     pub text: String,
+    /// The custom agent the turn runs under, when it runs under one.
+    ///
+    /// The custom agent's preamble becomes the conversation's own prompt
+    /// — the copy is made when the conversation comes into being — and
+    /// its tool names are the tools the model may call.
+    ///
+    /// `None` is a turn with no custom agent: it applies no preamble and
+    /// is offered every tool the desktop implements.
+    pub custom_agent: Option<CustomAgentViewResponse>,
 }
 
 /// What a turn produced.
@@ -117,7 +127,16 @@ where
 
     let conversation_id = match request.conversation_id {
         Some(id) => id,
-        None => create_conversation(app_state).await?,
+        None => {
+            // The custom agent's preamble is copied into the
+            // conversation when the conversation comes into being: from
+            // that moment the conversation holds its own prompt.
+            let preamble = request
+                .custom_agent
+                .as_ref()
+                .map(|agent| agent.preamble.clone());
+            create_conversation(app_state, preamble).await?
+        }
     };
 
     // The user's turn comes first: the branch is what the model is
@@ -203,12 +222,15 @@ where
     // The tools own a share of the state: their handlers live for the
     // length of the turn, so they cannot borrow it.
     let shared = Arc::new(app_state.clone());
-    let mut tools = vec![
-        tools::list_projects(Arc::clone(&shared)),
-        tools::list_missions_by_project(Arc::clone(&shared)),
-    ];
-    // The CRF's tools follow the two the desktop has always offered.
-    tools.extend(tools::crf::all(Arc::clone(&shared)));
+    // The repository is the desktop's own map of the tools the model may
+    // be offered. A turn under a custom agent is offered the tools that
+    // custom agent names; a turn with no custom agent is offered every
+    // one of them.
+    let repository = tools::repository(Arc::clone(&shared));
+    let tools = match &request.custom_agent {
+        Some(agent) => repository.for_codes(&agent.tools),
+        None => repository.all(),
+    };
 
     // The runner's sink fails when the turn's own sink does, and a
     // failed delivery stops the run. A viewer that has gone away is
@@ -322,12 +344,17 @@ pub fn summary_turn(view: &AgentView, group_index: usize) -> Option<Uuid> {
 /// Create the conversation the turn answers in.
 ///
 /// A session that never sends a message creates nothing: the
-/// conversation is made when the first turn arrives.
-async fn create_conversation(app_state: &SharedAppState) -> Result<Uuid, ApiError> {
+/// conversation is made when the first turn arrives. The preamble is the
+/// conversation's own prompt — the custom agent's instructions, copied
+/// in — and a turn with no custom agent has none.
+async fn create_conversation(
+    app_state: &SharedAppState,
+    preamble: Option<String>,
+) -> Result<Uuid, ApiError> {
     let conversation = conversation::create(
         app_state.http_client(),
         CreateConversationRequest {
-            system_prompt: None,
+            system_prompt: preamble,
         },
     )
     .await?;
@@ -710,6 +737,12 @@ mod tests {
     /// The conversation the server sends back: the system turn that
     /// roots the tree and the user's turn that is being answered.
     fn conversation_body() -> Value {
+        conversation_body_with("Be brief.")
+    }
+
+    /// The same conversation, carrying the instructions the custom agent
+    /// brought.
+    fn conversation_body_with(instructions: &str) -> Value {
         json!({
             "id": CONVERSATION,
             "ownerCode": "u1",
@@ -725,7 +758,7 @@ mod tests {
                     "createdAt": "2026-01-01T00:00:00Z",
                     "parts": [{
                         "id": PART, "ordinal": 0, "kind": "text",
-                        "text": "Be brief.", "data": null
+                        "text": instructions, "data": null
                     }]
                 },
                 {
@@ -864,6 +897,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_1),
                 text: "hello".to_owned(),
+                custom_agent: None,
             },
             move |event| {
                 collected.lock().unwrap().push(event);
@@ -1242,6 +1276,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_2),
                 text: QUESTION.to_owned(),
+                custom_agent: None,
             },
             move |event| channel.send(event).map_err(|error| error.to_string()),
         )
@@ -1345,6 +1380,103 @@ mod tests {
         assert_eq!(events[3]["turnId"], outcome.turn_id.to_string());
     }
 
+    /// The custom agent a turn runs under.
+    fn custom_agent(code: &str, preamble: &str, tools: &[&str]) -> CustomAgentViewResponse {
+        CustomAgentViewResponse {
+            code: code.to_owned(),
+            description: "the annotator".to_owned(),
+            preamble: preamble.to_owned(),
+            tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
+            created_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+            updated_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        }
+    }
+
+    /// The turn runs under the custom agent it was given: the custom
+    /// agent's preamble is the conversation's instructions, and the model
+    /// is offered only the tools it named.
+    ///
+    /// The custom agent names a tool this build does not have. The name
+    /// is ignored — the run carries on with the tools that do exist —
+    /// because one stale name must not cost the whole mission.
+    #[tokio::test]
+    async fn a_turn_under_a_custom_agent_carries_its_preamble_and_its_tools() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed(text_frames("the form is annotated.")))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(
+            &server,
+            conversation_body_with("Be a careful annotator."),
+            credential_body(&provider.uri(), 32_000),
+            USER_1,
+            "annotate the form",
+        )
+        .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = app_state(&server.uri(), &temp);
+
+        super::run(
+            &state,
+            &TurnRequest {
+                conversation_id: None,
+                turn_id: uuid(USER_1),
+                text: "annotate the form".to_owned(),
+                custom_agent: Some(custom_agent(
+                    "crf-annotator",
+                    "Be a careful annotator.",
+                    &["get_crf_form_details", "a_tool_this_build_does_not_have"],
+                )),
+            },
+            |_event| Ok(()),
+        )
+        .await
+        .expect("the turn runs");
+
+        // The model was asked with the custom agent's preamble...
+        let requests = provider
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let body = body_of(&requests[0]).expect("the body is json");
+        assert_eq!(
+            body["system"],
+            json!([{ "type": "text", "text": "Be a careful annotator." }]),
+            "the custom agent's preamble did not reach the provider: {body}"
+        );
+        // ...and with only the tools it named. The name this build does
+        // not have is ignored.
+        let tools = body["tools"].as_array().expect("the tools are a list");
+        assert_eq!(
+            tools.len(),
+            1,
+            "the model was offered the wrong tools: {body}"
+        );
+        assert_eq!(tools[0]["name"], "get_crf_form_details");
+
+        // The conversation was created with the preamble as its own
+        // prompt: the copy is made when the conversation comes into
+        // being.
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let create = requests
+            .iter()
+            .find(|request| request.url.path() == "/api/agent/conversations")
+            .expect("the conversation was created");
+        let body: Value = serde_json::from_slice(&create.body).expect("the body is json");
+        assert_eq!(
+            body["systemPrompt"], "Be a careful annotator.",
+            "the preamble did not reach the conversation: {body}"
+        );
+    }
+
     /// A viewer that has gone away does not stop the turn.
     ///
     /// The sink fails to deliver every event, as it does when the
@@ -1382,6 +1514,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_2),
                 text: QUESTION.to_owned(),
+                custom_agent: None,
             },
             // Every delivery fails: the viewer is not there.
             |_event| Err::<(), String>("the viewer has gone away".to_owned()),
@@ -1455,6 +1588,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_2),
                 text: QUESTION.to_owned(),
+                custom_agent: None,
             },
             move |event| channel.send(event).map_err(|error| error.to_string()),
         )
@@ -1591,6 +1725,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_2),
                 text: QUESTION.to_owned(),
+                custom_agent: None,
             },
             move |event| channel.send(event).map_err(|error| error.to_string()),
         )
@@ -1794,6 +1929,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_1),
                 text: "hello".to_owned(),
+                custom_agent: None,
             },
             move |event| {
                 collected.lock().unwrap().push(event.clone());
@@ -1879,6 +2015,7 @@ mod tests {
                 conversation_id: None,
                 turn_id: uuid(USER_1),
                 text: "hello".to_owned(),
+                custom_agent: None,
             },
             move |event| {
                 collected.lock().unwrap().push(event.clone());

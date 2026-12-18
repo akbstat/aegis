@@ -4,6 +4,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   AgentChatInput,
   AgentChatResult,
+  AgentMissionView,
+  AgentNoteSummaryViewResponse,
+  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   Annotation,
   AnnotationListResponse,
@@ -26,6 +29,7 @@ import type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
+  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
@@ -746,6 +750,55 @@ export const api = {
     call<void>("remove_assignee", { missionId, assigneeId }),
   createMission: (input: CreateMissionInput): Promise<MissionViewResponse> =>
     call<MissionViewResponse>("create_mission", { ...input }),
+  batchCreateMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+    missionCodes: string[],
+  ): Promise<MissionViewResponse[]> =>
+    call<MissionViewResponse[]>("batch_create_missions", {
+      projectCode,
+      missionKind,
+      missionCodes,
+    }),
+
+  // mission agent notes
+  listAgentNotesByMission: (
+    missionId: number,
+  ): Promise<AgentNoteSummaryViewResponse[]> =>
+    call<AgentNoteSummaryViewResponse[]>("list_agent_notes_by_mission", {
+      missionId,
+    }),
+  createAgentNote: (
+    missionId: number,
+    body: CreateAgentNoteInput,
+  ): Promise<AgentNoteViewResponse> =>
+    call<AgentNoteViewResponse>("create_agent_note", {
+      missionId,
+      body: { ...body },
+    }),
+
+  // agent missions
+  listAgentMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+  ): Promise<AgentMissionView[]> =>
+    call<AgentMissionView[]>("list_agent_missions", {
+      projectCode,
+      missionKind,
+    }),
+  startAgentMission: (missionId: number): Promise<void> =>
+    call<void>("start_agent_mission", { missionId }),
+  startAgentMissions: (
+    projectCode: string,
+    missionKind: MissionKind,
+  ): Promise<number> =>
+    call<number>("start_agent_missions", {
+      projectCode,
+      missionKind,
+    }),
+  interruptAgentMission: (missionId: number): Promise<boolean> =>
+    call<boolean>("interrupt_agent_mission", { missionId }),
+  stopAgentMissions: (): Promise<void> => call<void>("stop_agent_missions"),
 
   // mission issues
   listIssuesByMission: (
@@ -835,6 +888,10 @@ export type {
   AgentChatEvent,
   AgentChatInput,
   AgentChatResult,
+  AgentMissionState,
+  AgentMissionView,
+  AgentNoteSummaryViewResponse,
+  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   PartData,
   RunningTurnView,
@@ -859,6 +916,7 @@ export type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
+  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,

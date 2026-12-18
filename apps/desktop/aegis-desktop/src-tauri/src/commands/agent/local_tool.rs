@@ -7,15 +7,21 @@
 //! implements, so that an administrator is not left typing the codes the
 //! desktop answers to from memory.
 //!
-//! The command is read-only in the strongest sense: it holds no client
-//! and takes no state, so there is nothing it could send. The desktop
-//! never registers a tool with the server — the register is filled in by
-//! hand.
+//! The codes are read from the desktop's own tool repository, so the list
+//! an administrator is shown and the list the model is offered cannot
+//! disagree.
+//!
+//! The command is read-only: it asks the repository for the catalogue and
+//! returns it, and nothing else. The desktop never registers a tool with
+//! the server — the register is filled in by hand.
+
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::agent::tools::{self, ToolDescriptor};
 use crate::http::dto::ApiError;
+use crate::state::SharedAppState;
 
 /// One tool this build of the desktop implements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,13 +36,18 @@ pub struct LocalAgentTool {
 
 /// Every tool this build of the desktop implements.
 #[tauri::command]
-pub async fn list_local_agent_tools() -> Result<Vec<LocalAgentTool>, ApiError> {
-    list_local_agent_tools_impl()
+pub async fn list_local_agent_tools(
+    app_state: tauri::State<'_, SharedAppState>,
+) -> Result<Vec<LocalAgentTool>, ApiError> {
+    list_local_agent_tools_impl(app_state.inner())
 }
 
 /// The catalogue, without the command's shell around it.
-pub fn list_local_agent_tools_impl() -> Result<Vec<LocalAgentTool>, ApiError> {
-    Ok(tools::catalogue().into_iter().map(tool).collect())
+pub fn list_local_agent_tools_impl(
+    app_state: &SharedAppState,
+) -> Result<Vec<LocalAgentTool>, ApiError> {
+    let repository = tools::repository(Arc::new(app_state.clone()));
+    Ok(repository.catalogue().into_iter().map(tool).collect())
 }
 
 /// One descriptor, as the frontend reads it.
@@ -49,8 +60,17 @@ fn tool(descriptor: ToolDescriptor) -> LocalAgentTool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use logging_utils::{
+        init_tracing, LogSender, LogSubmitter, LogSubmitterConfig, LoggingConfig, SubmitterError,
+        TraceIdGenerator,
+    };
+    use wiremock::MockServer;
+
     use super::*;
     use crate::commands::test_support::assert_invoke_keys;
+    use crate::http::client::{HttpClient, MemoryStore};
 
     /// The invoke payload keys each command expects.
     const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[("list_local_agent_tools", &[])];
@@ -64,9 +84,51 @@ mod tests {
         assert_invoke_keys(include_str!("local_tool.rs"), EXPECTED_INVOKE_KEYS);
     }
 
+    /// A sender that throws the batches away.
+    #[derive(Debug)]
+    struct NullSender;
+
+    #[async_trait::async_trait]
+    impl LogSender for NullSender {
+        async fn send(
+            &self,
+            _batch_id: &str,
+            _log_entries: Vec<String>,
+        ) -> Result<(), SubmitterError> {
+            Ok(())
+        }
+    }
+
+    /// The application state, wired to a base url.
+    fn app_state(base_url: &str, temp: &tempfile::TempDir) -> SharedAppState {
+        let submitter = LogSubmitter::new(LogSubmitterConfig::new(
+            "test".to_owned(),
+            Arc::new(NullSender),
+            temp.path().join("pending"),
+        ))
+        .expect("the submitter starts");
+        let guard = init_tracing(
+            &LoggingConfig {
+                log_dir: temp.path().join("logs"),
+                file_name_prefix: "aegis-desktop-test.log".to_owned(),
+            },
+            Vec::new(),
+        )
+        .expect("the tracing installs");
+        SharedAppState::new(
+            HttpClient::new(base_url.to_owned(), Arc::new(MemoryStore::default())),
+            TraceIdGenerator::new(None),
+            submitter,
+            guard,
+        )
+    }
+
     #[test]
     fn the_command_answers_with_the_sixteen_codes_the_desktop_implements() {
-        let tools = list_local_agent_tools_impl().expect("the catalogue is listed");
+        let temp = tempfile::tempdir().unwrap();
+        let state = app_state("http://localhost:1", &temp);
+
+        let tools = list_local_agent_tools_impl(&state).expect("the catalogue is listed");
 
         let codes: Vec<&str> = tools.iter().map(|tool| tool.code.as_str()).collect();
         assert_eq!(
@@ -94,7 +156,10 @@ mod tests {
 
     #[test]
     fn every_tool_carries_a_description() {
-        for tool in list_local_agent_tools_impl().expect("the catalogue is listed") {
+        let temp = tempfile::tempdir().unwrap();
+        let state = app_state("http://localhost:1", &temp);
+
+        for tool in list_local_agent_tools_impl(&state).expect("the catalogue is listed") {
             assert!(
                 !tool.description.trim().is_empty(),
                 "{} carries no description",
@@ -103,23 +168,25 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_command_writes_nothing_to_the_server() {
-        // The command holds no client and takes no state, so there is
-        // nothing it could send. The test reads the module's own source
-        // for the same reason the invoke-key test does. The names are
-        // built at run time so that the test's own text does not hold
-        // the very names it is looking for.
-        let source = include_str!("local_tool.rs");
-        let state_type = ["Shared", "AppState"].concat();
-        let client_type = ["Http", "Client"].concat();
+    #[tokio::test]
+    async fn the_command_writes_nothing_to_the_server() {
+        // The catalogue is the desktop's own: the command reads its own
+        // code and asks the server nothing. The mock server records the
+        // requests it was asked for, and there are none.
+        let server = MockServer::start().await;
+        let temp = tempfile::tempdir().unwrap();
+        let state = app_state(&server.uri(), &temp);
+
+        let tools = list_local_agent_tools_impl(&state).expect("the catalogue is listed");
+
+        assert_eq!(tools.len(), 16);
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
         assert!(
-            !source.contains(&state_type),
-            "the command takes the shared state"
-        );
-        assert!(
-            !source.contains(&client_type),
-            "the command reaches for the server"
+            requests.is_empty(),
+            "the command asked the server for something: {requests:?}"
         );
     }
 }

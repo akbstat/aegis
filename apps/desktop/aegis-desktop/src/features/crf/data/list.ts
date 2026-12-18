@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   api,
@@ -99,4 +104,38 @@ export function useSetCrfFormApproved() {
       });
     },
   });
+}
+
+/**
+ * The codes of the CRF forms the project holds, across its versions.
+ *
+ * A mission is named by a form's code, and the mission belongs to the
+ * project: the same code in two versions is one mission. So the codes of
+ * every version are the codes the project's missions are named by.
+ */
+export function useCrfFormCodesByProject(projectCode: string | null) {
+  const versionsQuery = useListCrfVersions(projectCode);
+  const versions = versionsQuery.data ?? [];
+  const queries = useQueries({
+    queries: versions.map((version) => ({
+      queryKey: queryKeys.crf.formsByVersion(version.id),
+      queryFn: () => api.listCrfFormsByVersion(version.id),
+    })),
+  });
+
+  const codes = new Set<string>();
+  for (const query of queries) {
+    for (const form of query.data ?? []) {
+      codes.add(form.code);
+    }
+  }
+
+  return {
+    /** The codes of the project's forms. */
+    codes: [...codes],
+    /** Whether the codes are still being read. */
+    loading:
+      versionsQuery.isLoading ||
+      queries.some((query) => query.isLoading),
+  };
 }
