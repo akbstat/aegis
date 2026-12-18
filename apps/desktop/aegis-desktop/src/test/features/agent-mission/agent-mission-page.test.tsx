@@ -389,6 +389,8 @@ describe("AgentMissionPage", () => {
   });
 
   it("tells why a mission could not be worked on at all", async () => {
+    const reason =
+      "the custom agent crf-annotator is not found, and a root or admin user has to configure it";
     mockSignedIn({
       list_agent_missions: () => [
         {
@@ -396,8 +398,7 @@ describe("AgentMissionPage", () => {
           missionCode: "DEMOG",
           state: "failed",
           conversationId: null,
-          failure:
-            "the custom agent crf-annotator is missing, and an administrator has to create it",
+          failure: reason,
         },
       ],
     });
@@ -407,14 +408,16 @@ describe("AgentMissionPage", () => {
     await waitFor(() => {
       expect(screen.getByText("DEMOG")).toBeInTheDocument();
     });
+
+    // The reason is in the list: the reader sees it without selecting
+    // the mission.
+    expect(screen.getByText(reason)).toBeInTheDocument();
+
     await userEvent.click(screen.getByText("DEMOG"));
 
+    // And the panel tells it too, for the mission that is selected.
     await waitFor(() => {
-      expect(
-        screen.getByText(
-          "the custom agent crf-annotator is missing, and an administrator has to create it",
-        ),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(reason);
     });
     // And it is not told the mission has not started: it did not get that
     // far.

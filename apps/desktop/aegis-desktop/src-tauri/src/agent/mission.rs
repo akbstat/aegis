@@ -7,9 +7,10 @@
 //! agent note that names the conversation the agent worked in.
 //!
 //! The custom agent that runs a mission is the server's record: it is
-//! fetched by its code, and it is created when the application does not
-//! hold it yet. The prompt that starts the work comes from the mission's
-//! kind — the CRF annotator is told which form to annotate.
+//! fetched by its code. The desktop never creates one — a custom agent
+//! is the admin's to configure — so a mission that needs one that is not
+//! there is told so. The prompt that starts the work comes from the
+//! mission's kind — the CRF annotator is told which form to annotate.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -20,7 +21,7 @@ use agent_runner::AgentEvent;
 use serde::Serialize;
 use tokio::sync::{watch, Notify};
 
-use crate::http::agent::custom_agent::{self, CreateCustomAgentRequest, CustomAgentViewResponse};
+use crate::http::agent::custom_agent::{self, CustomAgentViewResponse};
 use crate::http::client::HttpClient;
 use crate::http::crf::form;
 use crate::http::crf::version;
@@ -37,14 +38,6 @@ use super::turn::{self, TurnRequest};
 /// The custom agent that annotates a CRF form.
 pub const CRF_ANNOTATOR: &str = "crf-annotator";
 
-/// The instructions the CRF annotator carries.
-pub const CRF_ANNOTATOR_PREAMBLE: &str = "You annotate clinical CRF forms. Given the id of a \
-     form, read the form and then record what it captures: a domain annotation for each \
-     category of annotation the form carries, and an annotation on the items, options and \
-     units that need one. Keep every annotation short and specific to the data the item \
-     captures. Use the reference forms when the mapping is not obvious. Do not change a \
-     form's submitted flag.";
-
 /// The custom agent that runs a mission of a kind, and the prompt that
 /// starts the work.
 pub struct MissionAgent {
@@ -52,16 +45,6 @@ pub struct MissionAgent {
     pub custom_agent_code: &'static str,
     /// The prompt that starts the work. `{id}` is the CRF form's id.
     pub prompt: &'static str,
-}
-
-/// What the desktop holds about a custom agent it may have to create.
-pub struct CustomAgentSeed {
-    /// What the custom agent is for.
-    pub description: &'static str,
-    /// The instructions the custom agent carries.
-    pub preamble: &'static str,
-    /// The tools it may call.
-    pub tools: &'static [&'static str],
 }
 
 /// The agent of each mission kind.
@@ -88,34 +71,6 @@ pub fn no_agent_for_kind() -> ApiError {
         status: 0,
         code: "agent_mission_no_agent".into(),
         message: "the agent does not work on this kind of mission yet".into(),
-    }
-}
-
-/// The seed of a custom agent the desktop may have to create.
-///
-/// The CRF annotator's tools are the ones that annotate a form and
-/// nothing else. The tools that set a form, an item, an option or a
-/// unit's submitted flag are not among them — those are submission
-/// flags, not annotations — and neither are the tools that list
-/// projects or missions, which are not scoped to a form.
-pub fn seed_of(code: &str) -> Option<CustomAgentSeed> {
-    match code {
-        CRF_ANNOTATOR => Some(CustomAgentSeed {
-            description: "Annotates a clinical CRF form: what each of its items captures.",
-            preamble: CRF_ANNOTATOR_PREAMBLE,
-            tools: &[
-                "get_crf_form_details",
-                "list_crf_domain_annotations_by_form",
-                "create_crf_domain_annotation",
-                "update_crf_domain_annotation",
-                "delete_crf_domain_annotation",
-                "create_crf_annotation",
-                "update_crf_annotation",
-                "delete_crf_annotation",
-                "list_crf_reference_forms",
-            ],
-        }),
-        _ => None,
     }
 }
 
@@ -272,9 +227,11 @@ pub async fn start(
     mission_id: i64,
 ) -> Result<(), ApiError> {
     let mission = get_by_id(app_state.http_client(), mission_id).await?;
-    if agent_of(mission.mission_kind).is_none() {
-        return Err(no_agent_for_kind());
-    }
+    let agent = agent_of(mission.mission_kind).ok_or_else(no_agent_for_kind)?;
+    // The custom agent is checked before the mission is queued: the
+    // user is told at once that it is not there, rather than the
+    // mission failing in the background.
+    resolve_custom_agent(app_state, agent.custom_agent_code).await?;
     controller.enqueue(mission);
     Ok(())
 }
@@ -289,15 +246,18 @@ pub async fn start(
 ///
 /// A mission the controller is already working on is left alone: it has
 /// been started, and queueing it again would run it twice.
+///
+/// The custom agent is checked once for the kind: a run that could not
+/// work at all is refused whole, rather than every mission failing the
+/// same way.
 pub async fn start_unstarted(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     project_code: &str,
     kind: MissionKind,
 ) -> Result<usize, ApiError> {
-    if agent_of(kind).is_none() {
-        return Err(no_agent_for_kind());
-    }
+    let agent = agent_of(kind).ok_or_else(no_agent_for_kind)?;
+    resolve_custom_agent(app_state, agent.custom_agent_code).await?;
     let client = app_state.http_client();
     let missions = list_by_project(client, project_code, Some(kind)).await?;
     let mut started = 0;
@@ -505,51 +465,31 @@ pub async fn write_note(
 
 /// The custom agent that does the work.
 ///
-/// The custom agent is the server's record: it is fetched by its code,
-/// and it is created when the application does not hold it yet.
+/// The custom agent is the server's record: it is fetched by its code.
+/// The desktop never creates one — a custom agent is the admin's to
+/// configure — so a mission that needs one that is not there is told
+/// so, and told who has to configure it.
 async fn resolve_custom_agent(
     app_state: &SharedAppState,
     code: &str,
 ) -> Result<CustomAgentViewResponse, ApiError> {
-    let client = app_state.http_client();
-    match custom_agent::get_by_code(client, code).await {
+    match custom_agent::get_by_code(app_state.http_client(), code).await {
         Ok(agent) => Ok(agent),
-        Err(ApiError::Http { status: 404, .. }) => create_custom_agent(client, code).await,
+        Err(ApiError::Http { status: 404, .. }) => Err(missing_custom_agent(code)),
         Err(error) => Err(error),
     }
 }
 
-/// Create the custom agent the desktop holds a seed for.
+/// The error a custom agent that is not there is reported with.
 ///
-/// Writing a custom agent is reserved to the admin and root roles, so a
-/// user who is neither is told what is missing rather than refused.
-async fn create_custom_agent(
-    client: &HttpClient,
-    code: &str,
-) -> Result<CustomAgentViewResponse, ApiError> {
-    let seed = seed_of(code).ok_or_else(|| missing_custom_agent(code))?;
-    let body = CreateCustomAgentRequest {
-        code: code.to_owned(),
-        description: seed.description.to_owned(),
-        preamble: seed.preamble.to_owned(),
-        tools: seed.tools.iter().map(|tool| (*tool).to_owned()).collect(),
-    };
-    match custom_agent::create(client, body).await {
-        Ok(agent) => Ok(agent),
-        Err(error) => {
-            tracing::error!(error = %error, "the custom agent could not be created");
-            Err(missing_custom_agent(code))
-        }
-    }
-}
-
-/// The error a missing custom agent is reported with.
+/// The custom agent is the admin's to configure, and the root's: the
+/// desktop does not write one, so the user is told who has to.
 fn missing_custom_agent(code: &str) -> ApiError {
     ApiError::Http {
         status: 0,
         code: "agent_mission_custom_agent_missing".into(),
         message: format!(
-            "the custom agent {code} is missing, and an administrator has to create it"
+            "the custom agent {code} is not found, and a root or admin user has to configure it"
         ),
     }
 }
@@ -969,6 +909,16 @@ mod tests {
     /// The answer the agent gives.
     const ANSWER: &str = "I annotated the demographics form.";
 
+    /// The preamble the custom agent carries.
+    ///
+    /// The custom agent is the admin's own record: the desktop reads it
+    /// and never writes it, so the wording here is the test's, not the
+    /// application's.
+    const PREAMBLE: &str = "You annotate clinical CRF forms.";
+
+    /// The tools the custom agent may call.
+    const TOOLS: &[&str] = &["get_crf_form_details", "create_crf_annotation"];
+
     /// A sender that throws the batches away.
     #[derive(Debug)]
     struct NullSender;
@@ -1048,11 +998,9 @@ mod tests {
     fn custom_agent_body() -> Value {
         json!({
             "code": CRF_ANNOTATOR,
-            "description": "Annotates a clinical CRF form: what each of its items captures.",
-            "preamble": CRF_ANNOTATOR_PREAMBLE,
-            "tools": seed_of(CRF_ANNOTATOR)
-                .expect("the annotator has a seed")
-                .tools,
+            "description": "Annotates a clinical CRF form.",
+            "preamble": PREAMBLE,
+            "tools": TOOLS,
             "createdAt": "2026-01-01T00:00:00Z",
             "updatedAt": "2026-01-01T00:00:00Z"
         })
@@ -1074,7 +1022,7 @@ mod tests {
                     "createdAt": "2026-01-01T00:00:00Z",
                     "parts": [{
                         "id": PART, "ordinal": 0, "kind": "text",
-                        "text": CRF_ANNOTATOR_PREAMBLE, "data": null
+                        "text": PREAMBLE, "data": null
                     }]
                 },
                 {
@@ -1167,21 +1115,20 @@ mod tests {
         ResponseTemplate::new(200).set_body_raw(body.into_bytes(), "text/event-stream")
     }
 
-    /// Mount the server the mission runs against.
-    async fn mount_server(server: &MockServer, provider: &str) {
-        // The custom agent is not there yet, so it is created.
+    /// Mount the custom agent the admin configured.
+    async fn mount_custom_agent(server: &MockServer) {
         Mock::given(method("GET"))
             .and(path("/api/agent/custom-agents/crf-annotator"))
-            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
-                "code": "not_found", "message": "no such custom agent"
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(custom_agent_body()))
             .mount(server)
             .await;
-        Mock::given(method("POST"))
-            .and(path("/api/agent/custom-agents"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(custom_agent_body()))
-            .mount(server)
-            .await;
+    }
+
+    /// Mount the server the mission runs against.
+    async fn mount_server(server: &MockServer, provider: &str) {
+        // The custom agent is there: the admin configured it. The
+        // desktop only ever reads it.
+        mount_custom_agent(server).await;
         // The project's CRF versions, and the forms of the version.
         Mock::given(method("GET"))
             .and(path("/api/crf/projects/AEGIS-1/versions"))
@@ -1282,35 +1229,18 @@ mod tests {
             "the mission was left with the wrong note"
         );
 
-        // The custom agent was created with the desktop's seed: the
-        // preamble, and the tools that annotate a form and nothing else.
+        // The custom agent was read, not written: the desktop does not
+        // create one, so nothing was posted to the server.
         let requests = server
             .received_requests()
             .await
             .expect("the requests are recorded");
-        let created = requests
-            .iter()
-            .find(|request| {
+        assert!(
+            !requests.iter().any(|request| {
                 request.url.path() == "/api/agent/custom-agents"
                     && request.method == reqwest::Method::POST
-            })
-            .expect("the custom agent was created");
-        let body = body_of(created).expect("the body is json");
-        assert_eq!(body["code"], CRF_ANNOTATOR);
-        assert_eq!(body["preamble"], CRF_ANNOTATOR_PREAMBLE);
-        let tools: Vec<&str> = body["tools"]
-            .as_array()
-            .expect("the tools are a list")
-            .iter()
-            .map(|tool| tool.as_str().expect("a name"))
-            .collect();
-        assert_eq!(
-            tools,
-            seed_of(CRF_ANNOTATOR)
-                .expect("the annotator has a seed")
-                .tools
-                .to_vec(),
-            "the custom agent was created with the wrong tools: {body}"
+            }),
+            "the desktop wrote a custom agent"
         );
 
         // The conversation was created with the preamble as its own
@@ -1320,7 +1250,7 @@ mod tests {
             .find(|request| request.url.path() == "/api/agent/conversations")
             .expect("the conversation was created");
         let body = body_of(create).expect("the body is json");
-        assert_eq!(body["systemPrompt"], CRF_ANNOTATOR_PREAMBLE);
+        assert_eq!(body["systemPrompt"], PREAMBLE);
 
         let message = requests
             .iter()
@@ -1338,7 +1268,7 @@ mod tests {
         let body = body_of(&asked[0]).expect("the body is json");
         assert_eq!(
             body["system"],
-            json!([{ "type": "text", "text": CRF_ANNOTATOR_PREAMBLE }]),
+            json!([{ "type": "text", "text": PREAMBLE }]),
             "the preamble did not reach the provider: {body}"
         );
         let offered: Vec<&str> = body["tools"]
@@ -1349,31 +1279,20 @@ mod tests {
             .collect();
         assert_eq!(
             offered,
-            seed_of(CRF_ANNOTATOR)
-                .expect("the annotator has a seed")
-                .tools
-                .to_vec(),
+            TOOLS.to_vec(),
             "the model was offered the wrong tools: {body}"
         );
     }
 
-    /// A mission whose custom agent the application does not hold and the
-    /// desktop may not create is reported as missing, and the message
-    /// says an administrator has to create it.
+    /// A mission whose custom agent is not there is refused: the desktop
+    /// does not create one, and the message says who has to configure it.
     #[tokio::test]
-    async fn a_custom_agent_that_cannot_be_created_is_reported_as_missing() {
+    async fn a_custom_agent_that_is_not_there_is_refused() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/api/agent/custom-agents/crf-annotator"))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
-            })))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/api/agent/custom-agents"))
-            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
-                "code": "forbidden", "message": "only an admin may write a custom agent"
             })))
             .mount(&server)
             .await;
@@ -1394,8 +1313,22 @@ mod tests {
             "the error does not name the custom agent: {message}"
         );
         assert!(
-            message.contains("administrator"),
-            "the error does not say who has to create it: {message}"
+            message.contains("root or admin"),
+            "the error does not say who has to configure it: {message}"
+        );
+
+        // And nothing was created: the custom agent is the admin's to
+        // write.
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        assert!(
+            !requests.iter().any(|request| {
+                request.url.path() == "/api/agent/custom-agents"
+                    && request.method == reqwest::Method::POST
+            }),
+            "the desktop created a custom agent"
         );
     }
 
@@ -1659,6 +1592,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(mission_body(10)))
             .mount(&server)
             .await;
+        mount_custom_agent(&server).await;
 
         let temp = tempfile::tempdir().unwrap();
         let state = Arc::new(app_state(&server.uri(), &temp));
@@ -1674,11 +1608,48 @@ mod tests {
         assert_eq!(queued[0].project_code, "AEGIS-1");
     }
 
+    /// A mission is not queued when the custom agent it needs is not
+    /// there: the user is told at once, and the mission waits.
+    #[tokio::test]
+    async fn starting_a_mission_refuses_it_when_the_custom_agent_is_not_there() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/mission/10"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(mission_body(10)))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "code": "not_found", "message": "no such custom agent"
+            })))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::start(&state, &controller, 10)
+            .await
+            .expect_err("the mission was not started");
+
+        let ApiError::Http { code, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_custom_agent_missing");
+        assert!(
+            controller.queued().is_empty(),
+            "the mission was queued without a custom agent to run it"
+        );
+    }
+
     /// The bulk start puts every mission the agent has not worked on into
     /// the queue, and leaves the ones it has worked on alone.
     #[tokio::test]
     async fn the_bulk_start_leaves_the_worked_on_missions_alone() {
         let server = MockServer::start().await;
+        mount_custom_agent(&server).await;
         Mock::given(method("GET"))
             .and(path("/api/mission/by-project/AEGIS-1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1720,6 +1691,38 @@ mod tests {
         assert_eq!(started, 2, "the worked-on mission was started again");
         let queued: Vec<i64> = controller.queued().iter().map(|m| m.id).collect();
         assert_eq!(queued, vec![10, 12]);
+    }
+
+    /// The bulk start refuses the whole run when the custom agent is not
+    /// there: twenty missions that cannot work are not queued to fail one
+    /// after another.
+    #[tokio::test]
+    async fn the_bulk_start_refuses_the_run_when_the_custom_agent_is_not_there() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "code": "not_found", "message": "no such custom agent"
+            })))
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::start_unstarted(&state, &controller, "AEGIS-1", MissionKind::Crf)
+            .await
+            .expect_err("the run was not started");
+
+        let ApiError::Http { code, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_custom_agent_missing");
+        assert!(
+            controller.queued().is_empty(),
+            "the run was started without a custom agent to run it"
+        );
     }
 
     /// Wait until the mission's turn has begun.
@@ -1991,7 +1994,7 @@ mod tests {
     }
 
     /// A mission that could not be run at all is told why: the custom
-    /// agent is missing, and an administrator has to create it.
+    /// agent is not there, and a root or admin user has to configure it.
     #[tokio::test]
     async fn a_mission_that_could_not_be_run_is_told_why() {
         let server = MockServer::start().await;
@@ -1999,13 +2002,6 @@ mod tests {
             .and(path("/api/agent/custom-agents/crf-annotator"))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
-            })))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/api/agent/custom-agents"))
-            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
-                "code": "forbidden", "message": "only an admin may write a custom agent"
             })))
             .mount(&server)
             .await;
@@ -2026,8 +2022,8 @@ mod tests {
             "the failure does not name the custom agent: {failure}"
         );
         assert!(
-            failure.contains("administrator"),
-            "the failure does not say who has to create it: {failure}"
+            failure.contains("root or admin"),
+            "the failure does not say who has to configure it: {failure}"
         );
     }
 

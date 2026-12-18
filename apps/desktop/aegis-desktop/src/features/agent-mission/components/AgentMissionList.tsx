@@ -38,7 +38,8 @@ export interface AgentMissionListProps {
  *
  * Each row shows the mission's code and how its work stands: not started,
  * queued, running, done or failed. A mission the agent worked on is left
- * with the agent's own account of what it did, so the reader sees it
+ * with the agent's own account of what it did, and a mission that could
+ * not be worked on at all says why — so the reader sees either of them
  * without opening the conversation. A mission the agent is working on, or
  * waiting to work on, offers no way to start it again; the one it is
  * working on offers a way to stop it.
@@ -77,6 +78,9 @@ export function AgentMissionList({
       {rows.map((row) => {
         const running = row.state === "running";
         const inFlight = running || row.state === "queued";
+        // The mission's account of what happened: the agent's own words
+        // when it worked on the mission, the reason when it could not.
+        const account = row.note ?? row.failure;
         return (
           <ListItemButton
             key={row.id}
@@ -86,7 +90,7 @@ export function AgentMissionList({
             <ListItemText
               primary={row.missionCode}
               secondary={
-                row.note ? (
+                account ? (
                   <Typography
                     variant="body2"
                     color="text.secondary"
@@ -97,7 +101,7 @@ export function AgentMissionList({
                       WebkitBoxOrient: "vertical",
                     }}
                   >
-                    {row.note}
+                    {account}
                   </Typography>
                 ) : undefined
               }
