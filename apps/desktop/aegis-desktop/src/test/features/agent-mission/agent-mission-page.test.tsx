@@ -204,12 +204,25 @@ describe("AgentMissionPage", () => {
       expect(screen.getByText(mission.missionCode)).toBeInTheDocument();
     }
 
-    // And the five states are told apart.
-    expect(screen.getByText("Not started")).toBeInTheDocument();
-    expect(screen.getByText("Queued")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByText("Failed")).toBeInTheDocument();
+    // And the five states are told apart: each carries a shape of its
+    // own, and names itself for anyone who cannot read the shape.
+    expect(
+      screen.getByRole("img", { name: "Not started" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Queued" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("progressbar", { name: "Running" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Failed" })).toBeInTheDocument();
+
+    // And the failure is told apart from the work the user can rely on:
+    // its indicator is red, and the others are not.
+    const failed = screen.getByRole("img", { name: "Failed" });
+    const done = screen.getByRole("img", { name: "Done" });
+    expect(window.getComputedStyle(failed).color).not.toBe(
+      window.getComputedStyle(done).color,
+    );
   });
 
   it("asks the desktop for the project's missions of the kind", async () => {

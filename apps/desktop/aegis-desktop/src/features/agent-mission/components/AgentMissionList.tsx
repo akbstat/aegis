@@ -16,7 +16,7 @@ import { useI18n } from "@aegis/ui/i18n";
 
 import type { AgentMissionView } from "../../../shared/api";
 
-import { AgentMissionStateChip } from "./AgentMissionStateChip";
+import { AgentMissionStateIndicator } from "./AgentMissionStateIndicator";
 
 export interface AgentMissionListProps {
   /** The missions to list. */
@@ -87,7 +87,7 @@ export function AgentMissionList({
             onClick={onSelect ? () => onSelect(row) : undefined}
           >
             <ListItemText primary={row.missionCode} />
-            <AgentMissionStateChip state={row.state} />
+            <AgentMissionStateIndicator state={row.state} />
             {onStart && !inFlight && (
               <Tooltip title={t("agentMission.start")}>
                 <IconButton

@@ -1,2 +1,2 @@
 export { AgentMissionList } from "./AgentMissionList";
-export { AgentMissionStateChip } from "./AgentMissionStateChip";
+export { AgentMissionStateIndicator } from "./AgentMissionStateIndicator";
