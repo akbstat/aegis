@@ -238,13 +238,22 @@ export function CrfFormListPage() {
    * Only the forms that have no mission yet are created: the server's
    * batch create is atomic and refuses a code that is already taken, so
    * the control is safe to press twice.
+   *
+   * When every form already has its mission there is nothing to create,
+   * and the desktop is not asked for a batch that would be empty. The
+   * dialog says so all the same.
    */
   const handleCreateAgentMissions = useCallback(() => {
     const taken = new Set(missions.map((mission) => mission.missionCode));
     const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
-    setCreatedMissions(undefined);
     setExistingMissions(projectFormCodes.codes.length - codes.length);
     setAgentMissionsOpen(true);
+    if (codes.length === 0) {
+      batchCreate.reset();
+      setCreatedMissions(0);
+      return;
+    }
+    setCreatedMissions(undefined);
     batchCreate.mutate(codes, {
       onSuccess: (created) => setCreatedMissions(created.length),
     });

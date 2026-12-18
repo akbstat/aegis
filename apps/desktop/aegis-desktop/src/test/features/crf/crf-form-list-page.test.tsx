@@ -776,6 +776,46 @@ describe("the agent missions control", () => {
     });
   });
 
+  it("asks for nothing when every form already has a mission", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      // The project already has a mission for AE.
+      missions: [
+        {
+          id: 1,
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCode: "AE",
+          assignees: [],
+          createdAt: "",
+          updatedAt: "",
+        },
+      ],
+      extra: {
+        batch_create_missions: () => [],
+      },
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    // The desktop is not asked to create a batch that would be empty.
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      "batch_create_missions",
+      expect.anything(),
+    );
+
+    // And the user is told what happened all the same.
+    expect(
+      await screen.findByText(/0 mission\(s\) created, 1 already there/i),
+    ).toBeInTheDocument();
+  });
+
   it("shows a dialog that reports how many missions were made", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
