@@ -16,7 +16,7 @@ import { useI18n } from "@aegis/ui/i18n";
 
 import type { AgentMissionView } from "../../../shared/api";
 
-import { AgentMissionStateChip } from "./AgentMissionStateChip";
+import { AgentMissionStateIndicator } from "./AgentMissionStateIndicator";
 
 export interface AgentMissionListProps {
   /** The missions to list. */
@@ -37,12 +37,14 @@ export interface AgentMissionListProps {
  * The list of the agent missions of a project and a kind.
  *
  * Each row shows the mission's code and how its work stands: not started,
- * queued, running, done or failed. A mission the agent worked on is left
- * with the agent's own account of what it did, and a mission that could
- * not be worked on at all says why — so the reader sees either of them
- * without opening the conversation. A mission the agent is working on, or
- * waiting to work on, offers no way to start it again; the one it is
- * working on offers a way to stop it.
+ * queued, running, done or failed. Nothing else: the agent's own account
+ * of what it did is prose, and prose in a list row is what makes a list
+ * tall and unscannable. The account is read from the conversation, and
+ * the reason a mission could not be worked on at all is read from the
+ * selected mission.
+ *
+ * A mission the agent is working on, or waiting to work on, offers no way
+ * to start it again; the one it is working on offers a way to stop it.
  *
  * The absence of rows is never the answer to a failed read — a spinner
  * holds the place until the list arrives.
@@ -78,43 +80,22 @@ export function AgentMissionList({
       {rows.map((row) => {
         const running = row.state === "running";
         const inFlight = running || row.state === "queued";
-        // The mission's account of what happened: the agent's own words
-        // when it worked on the mission, the reason when it could not.
-        const account = row.note ?? row.failure;
         return (
           <ListItemButton
             key={row.id}
             selected={selectedId === row.id}
             onClick={onSelect ? () => onSelect(row) : undefined}
           >
-            <ListItemText
-              primary={row.missionCode}
-              secondary={
-                account ? (
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{
-                      overflow: "hidden",
-                      display: "-webkit-box",
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical",
-                    }}
-                  >
-                    {account}
-                  </Typography>
-                ) : undefined
-              }
-            />
-            <AgentMissionStateChip state={row.state} />
+            <ListItemText primary={row.missionCode} />
+            <AgentMissionStateIndicator state={row.state} />
             {onStart && !inFlight && (
               <Tooltip title={t("agentMission.start")}>
                 <IconButton
                   size="small"
                   aria-label={t("agentMission.start")}
                   onClick={(event) => {
-                    // The row itself selects the mission — a start must
-                    // not also trigger that.
+                    // The control does the selecting itself — a start
+                    // brings the mission's conversation into view.
                     event.stopPropagation();
                     onStart(row);
                   }}

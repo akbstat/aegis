@@ -112,6 +112,10 @@ export function createAgentChatAdapter(
       const conversation = await options.queryClient.fetchQuery({
         queryKey: queryKeys.agent.conversation(conversationId),
         queryFn: () => api.getAgentConversation(conversationId),
+        // A conversation is read once and kept: the page that shows it
+        // and the runtime that renders it read the same one, and it
+        // would be read twice if the client's own staleness decided.
+        staleTime: Infinity,
       });
       const messages = toChatMessages(conversation);
       // A reply that is still arriving is not in the transcript yet: it

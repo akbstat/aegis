@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@aegis/ui/mui";
 import { useI18n, type TranslationKey } from "@aegis/ui/i18n";
 import { ChatBox, type ChatConversationListProps } from "@aegis/ui/chat";
@@ -43,6 +43,19 @@ const TOOL_STATE_LABEL: Record<string, TranslationKey> = {
   "output-denied": "agent.chat.toolState.denied",
 };
 
+/**
+ * The composer, withheld.
+ *
+ * The runtime renders its composer unconditionally, and it offers no flag
+ * and no mode that takes it away. But the slot that holds the composer's
+ * root takes a component — and a component that renders nothing is a
+ * component that renders nothing. So a panel that is a reader has no
+ * composer at all, rather than one that is there and out of the way.
+ */
+const NoComposer = forwardRef(function NoComposer() {
+  return null;
+});
+
 export interface AgentChatProps {
   /**
    * The conversation the page names, if it names one.
@@ -56,6 +69,21 @@ export interface AgentChatProps {
    * The conversation changed, and the page is to name it.
    */
   onConversationChange?: (conversationId: string | undefined) => void;
+  /**
+   * Whether the list of the user's conversations is shown beside the
+   * thread.
+   *
+   * The list is the user's own sidebar. A page that has a sidebar of its
+   * own does not want it beside the thread, and does not read it at all.
+   */
+  showConversationList?: boolean;
+  /**
+   * Whether the composer is offered.
+   *
+   * A panel that is a reader offers no composer: the conversation it
+   * shows is a record of what was said, not a thread the user writes in.
+   */
+  showComposer?: boolean;
 }
 
 /**
@@ -74,10 +102,12 @@ export interface AgentChatProps {
 export function AgentChat({
   conversationId,
   onConversationChange,
+  showConversationList = true,
+  showComposer = true,
 }: AgentChatProps = {}) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const { data: conversations } = useListConversations();
+  const { data: conversations } = useListConversations(showConversationList);
 
   // The conversation the runtime is showing. It is the server's own
   // conversation once one exists: the turn's first event names it, and
@@ -126,13 +156,16 @@ export function AgentChat({
   const openedRef = useRef(false);
   useEffect(() => {
     if (openedRef.current) return;
+    // The list is what chooses the conversation when nothing else names
+    // one. With no list, nothing names one.
+    if (!showConversationList) return;
     if (conversations === undefined) return;
     openedRef.current = true;
     // The address names the conversation: the user came back to it,
     // and it is not ours to choose.
     if (conversationId !== undefined) return;
     selectConversation(conversations[0]?.id);
-  }, [conversationId, conversations, selectConversation]);
+  }, [conversationId, conversations, selectConversation, showConversationList]);
 
   // The turns that are running, and the replies they are answering.
   //
@@ -267,8 +300,10 @@ export function AgentChat({
       // the desktop's own: it sends, and it stops while a reply is
       // streaming.
       composerSendButton: AgentSendButton,
+      // A panel that is a reader offers no composer at all.
+      ...(showComposer ? {} : { composerRoot: NoComposer }),
     }),
-    [conversationsPane],
+    [conversationsPane, showComposer],
   );
 
   return (
@@ -310,7 +345,9 @@ export function AgentChat({
               // The conversation list is the runtime's own: it holds the
               // conversations and selects one. The desktop's pane adds the
               // control that starts a new one and the one that removes it.
-              conversationList: true,
+              // A page with a sidebar of its own has no use for it, and the
+              // runtime omits the pane entirely when it is off.
+              conversationList: showConversationList,
               // This feature has no attachment pipeline.
               attachments: false,
               // The header titles the conversation, and the conversation does
@@ -331,9 +368,11 @@ export function AgentChat({
               composerLandmarkLabel: t("agent.chat.composer.landmark"),
               threadLandmarkLabel: t("agent.chat.thread.landmark"),
               threadNoMessagesLabel: t("agent.chat.thread.empty"),
-              threadNoMessagesHelperText: t(
-                "agent.chat.thread.emptyHelper",
-              ),
+              // The empty state points the reader at the composer — and a
+              // panel that is a reader has no composer to point at.
+              threadNoMessagesHelperText: showComposer
+                ? t("agent.chat.thread.emptyHelper")
+                : t("agent.chat.thread.emptyHelper.readOnly"),
               messageListLabel: t("agent.chat.message.listLabel"),
               messageLabel: t("agent.chat.message.label"),
               messageActionsLabel: t("agent.chat.message.actionsLabel"),

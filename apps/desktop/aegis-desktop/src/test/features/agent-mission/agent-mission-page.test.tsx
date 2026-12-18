@@ -5,11 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+// The real `Channel` asks the Tauri runtime to register a callback, so
+// the test stands one in.
+vi.mock("@tauri-apps/api/core", () => {
+  class Channel<T> {
+    onmessage: (response: T) => void = () => undefined;
+    constructor(onmessage?: (response: T) => void) {
+      if (onmessage) {
+        this.onmessage = onmessage;
+      }
+    }
+    toJSON(): string {
+      return "__CHANNEL__:1";
+    }
+  }
+  return { invoke: vi.fn(), Channel };
+});
 
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
-import { mockCommands, mockInvoke } from "../../helpers/tauri-mock";
+import { mockCommands, mockInvoke, theChannelFor } from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
+import type { AgentSubscriptionEvent } from "../../../shared/api";
 
 async function renderPage() {
   return renderWithFullRouter({
@@ -17,7 +33,7 @@ async function renderPage() {
     wrapper: ({ children }) => (
       <AegisThemeProvider>
         <TestQueryProvider>
-          < AegisI18nProvider>{children}</AegisI18nProvider>
+          <AegisI18nProvider>{children}</AegisI18nProvider>
         </TestQueryProvider>
       </AegisThemeProvider>
     ),
@@ -72,6 +88,13 @@ const conversation = {
         {
           id: "part-2",
           ordinal: 0,
+          kind: "reasoning",
+          text: "The form has a medical history section to annotate.",
+          data: null,
+        },
+        {
+          id: "part-3",
+          ordinal: 1,
           kind: "tool_call",
           text: null,
           data: {
@@ -81,8 +104,8 @@ const conversation = {
           },
         },
         {
-          id: "part-3",
-          ordinal: 1,
+          id: "part-4",
+          ordinal: 2,
           kind: "tool_result",
           text: null,
           data: {
@@ -92,8 +115,8 @@ const conversation = {
           },
         },
         {
-          id: "part-4",
-          ordinal: 2,
+          id: "part-5",
+          ordinal: 3,
           kind: "text",
           text: "I annotated the form.",
           data: null,
@@ -116,13 +139,41 @@ const user = {
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
+/**
+ * The subscription the desktop holds the running turns on.
+ *
+ * The store opens it once, and it outlives the page that opened it — so
+ * it is opened once for the whole file, and the test keeps hold of it
+ * across the tests that follow.
+ */
+function theSubscription():
+  | { onmessage: (event: AgentSubscriptionEvent) => void }
+  | undefined {
+  return theChannelFor<AgentSubscriptionEvent>("agent_subscribe_turns");
+}
+
 /** The commands every page behind the auth guard needs. */
 function mockSignedIn(handlers: Record<string, () => unknown>) {
   mockCommands({
     is_logged_in: () => true,
     current_user: () => user,
+    agent_subscribe_turns: () => undefined,
     ...handlers,
   });
+}
+
+/** Select the mission the agent has worked on, and wait for its conversation. */
+async function selectTheWorkedMission() {
+  await waitFor(() => {
+    expect(screen.getByText("LAB")).toBeInTheDocument();
+  });
+  await userEvent.click(screen.getByText("LAB"));
+  await waitFor(() => {
+    expect(screen.getByText("I annotated the form.")).toBeInTheDocument();
+  });
+  // The store opens its subscription when the chat mounts; take hold of
+  // it while the record of it is still there.
+  theSubscription();
 }
 
 beforeEach(() => {
@@ -131,6 +182,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   mockInvoke.mockReset();
+  // The store of running turns outlives the page: a reply that is still
+  // arriving in one test must not still be arriving in the next.
+  theSubscription()?.onmessage({ type: "snapshot", turns: [] });
 });
 
 describe("AgentMissionPage", () => {
@@ -150,12 +204,25 @@ describe("AgentMissionPage", () => {
       expect(screen.getByText(mission.missionCode)).toBeInTheDocument();
     }
 
-    // And the five states are told apart.
-    expect(screen.getByText("Not started")).toBeInTheDocument();
-    expect(screen.getByText("Queued")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByText("Failed")).toBeInTheDocument();
+    // And the five states are told apart: each carries a shape of its
+    // own, and names itself for anyone who cannot read the shape.
+    expect(
+      screen.getByRole("img", { name: "Not started" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Queued" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("progressbar", { name: "Running" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Failed" })).toBeInTheDocument();
+
+    // And the failure is told apart from the work the user can rely on:
+    // its indicator is red, and the others are not.
+    const failed = screen.getByRole("img", { name: "Failed" });
+    const done = screen.getByRole("img", { name: "Done" });
+    expect(window.getComputedStyle(failed).color).not.toBe(
+      window.getComputedStyle(done).color,
+    );
   });
 
   it("asks the desktop for the project's missions of the kind", async () => {
@@ -305,6 +372,7 @@ describe("AgentMissionPage", () => {
     await waitFor(() => {
       expect(screen.getByText("DEMOG")).toBeInTheDocument();
     });
+
     await userEvent.click(screen.getByRole("button", { name: "Stop all" }));
 
     await waitFor(() => {
@@ -320,20 +388,57 @@ describe("AgentMissionPage", () => {
 
     await renderPage();
 
-    await waitFor(() => {
-      expect(screen.getByText("LAB")).toBeInTheDocument();
-    });
-    await userEvent.click(screen.getByText("LAB"));
+    await selectTheWorkedMission();
 
-    // The agent's words are shown, and the tool it called with what the
-    // tool answered.
-    await waitFor(() => {
-      expect(screen.getByText("I annotated the form.")).toBeInTheDocument();
+    // The turns are shown, the way the chat surface shows them: what
+    // was asked, the agent's reasoning, the tool it called, and the
+    // answer it gave.
+    expect(
+      screen.getByText("Please annotate crf form with form id 7"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Reasoning")).toBeInTheDocument();
+    expect(screen.getByText("get_crf_form_details")).toBeInTheDocument();
+    expect(screen.getByText("I annotated the form.")).toBeInTheDocument();
+  });
+
+  it("offers no way to send anything to the agent", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
     });
-    expect(screen.getByText("Tool: get_crf_form_details")).toBeInTheDocument();
-    expect(screen.getByText("the form's details")).toBeInTheDocument();
-    // The panel is a reader: it offers no way to send anything.
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // The panel is a reader: the mission's conversation is the agent's
+    // record of what it did, and there is no way to write into it.
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /send message/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no list of the user's conversations", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // The mission list is the sidebar on this page.
+    expect(
+      screen.queryByRole("button", { name: /new conversation/i }),
+    ).not.toBeInTheDocument();
+    // And the user's own list is never even fetched.
+    expect(
+      mockInvoke.mock.calls.some(
+        ([command]) => command === "list_agent_conversations",
+      ),
+    ).toBe(false);
   });
 
   it("says that a mission which has not started has no conversation", async () => {
@@ -353,6 +458,9 @@ describe("AgentMissionPage", () => {
         screen.getByText("The agent mission has not started yet."),
       ).toBeInTheDocument();
     });
+    // The chat surface's own empty state would read as an empty
+    // transcript; a mission that has not been started is not that.
+    expect(screen.queryByText("No messages yet")).not.toBeInTheDocument();
   });
 
   it("says which kind of mission it is showing", async () => {
@@ -372,20 +480,24 @@ describe("AgentMissionPage", () => {
     expect(kind).toHaveTextContent("CRF");
   });
 
-  it("shows the agent's own account of what it did", async () => {
+  it("keeps the agent's own account of what it did out of the list", async () => {
     mockSignedIn({
       list_agent_missions: () => missions,
     });
 
     await renderPage();
 
-    // The note is read in the list: the reader sees what the agent said
-    // without opening the conversation.
     await waitFor(() => {
-      expect(
-        screen.getByText("crf-annotator: I annotated the medical history form."),
-      ).toBeInTheDocument();
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
     });
+
+    // The note is read from the conversation, one click away. The row
+    // carries the mission's code and its state, and nothing else.
+    expect(
+      screen.queryByText(
+        "crf-annotator: I annotated the medical history form.",
+      ),
+    ).not.toBeInTheDocument();
   });
 
   it("tells why a mission could not be worked on at all", async () => {
@@ -409,13 +521,13 @@ describe("AgentMissionPage", () => {
       expect(screen.getByText("DEMOG")).toBeInTheDocument();
     });
 
-    // The reason is in the list: the reader sees it without selecting
-    // the mission.
-    expect(screen.getByText(reason)).toBeInTheDocument();
+    // The reason is not in the row either: the row carries the code and
+    // the state, and nothing else.
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByText("DEMOG"));
 
-    // And the panel tells it too, for the mission that is selected.
+    // The selected mission tells it.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(reason);
     });
@@ -424,5 +536,115 @@ describe("AgentMissionPage", () => {
     expect(
       screen.queryByText("The agent mission has not started yet."),
     ).not.toBeInTheDocument();
+  });
+
+  it("brings the mission's conversation into view when it is started", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_mission: () => undefined,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // Starting another mission brings that mission's conversation into
+    // view: the pane follows the work the user has just asked for.
+    const starts = screen.getAllByRole("button", { name: "Start" });
+    await userEvent.click(starts[0]);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_agent_mission", {
+        missionId: 10,
+      });
+    });
+
+    // The mission that was started has no conversation yet, so the pane
+    // says so — which is the pane following it.
+    await waitFor(() => {
+      expect(
+        screen.getByText("The agent mission has not started yet."),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText("I annotated the form.")).not.toBeInTheDocument();
+  });
+
+  it("never shows the chat's own empty state for the mission's conversation", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      // The conversation is slow: it is on its way.
+      get_agent_conversation: () => new Promise<never>(() => undefined),
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("LAB")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("LAB"));
+
+    await waitFor(() => {
+      expect(
+        mockInvoke.mock.calls.some(
+          ([command]) => command === "get_agent_conversation",
+        ),
+      ).toBe(true);
+    });
+
+    // While the conversation is being read, the pane does not claim the
+    // conversation is empty: a mission whose conversation has not
+    // arrived yet is not a mission with nothing in it.
+    expect(screen.queryByText("No messages yet")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Nothing has been said in this conversation yet."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("gives the panel a height of its own, so the transcript scrolls inside it", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // The page has a height of its own, so the pane inside it is
+    // bounded: the transcript scrolls inside the pane rather than
+    // growing the page.
+    const list = screen.getByText("DEMOG").closest(".MuiPaper-root");
+    const page = list?.parentElement?.parentElement;
+    expect(page).not.toBeNull();
+    expect(window.getComputedStyle(page!).height).toBe("100vh");
+  });
+
+  it("shows the reply that is still arriving in the mission's conversation", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // The desktop says a reply is arriving in that conversation.
+    theSubscription()?.onmessage({
+      type: "snapshot",
+      turns: [
+        {
+          turnId: "turn-3",
+          replyTurnId: "turn-4",
+          conversationId: "conv-1",
+          status: "streaming",
+          parts: [{ kind: "text", text: "and the lab form", data: null }],
+        },
+      ],
+    });
+
+    // The panel shows it as it is written.
+    expect(await screen.findByText("and the lab form")).toBeInTheDocument();
   });
 });

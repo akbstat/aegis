@@ -117,9 +117,6 @@ export const queryKeys = {
     // each. The state is read by the desktop.
     list: (projectCode: string, kind: string) =>
       ["agentMission", "list", projectCode, kind] as const,
-    // The conversation the agent had about a mission.
-    conversation: (conversationId: string) =>
-      ["agentMission", "conversation", conversationId] as const,
   },
   structures: {
     list: (level: StructureLevel) => ["structures", "list", level] as const,

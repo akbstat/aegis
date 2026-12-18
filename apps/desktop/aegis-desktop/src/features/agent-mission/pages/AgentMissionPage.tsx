@@ -1,15 +1,14 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Alert, Box, Button, Chip, Paper, Typography } from "@aegis/ui/mui";
 import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
-import { PageBackButton } from "../../agent";
+import { AgentChat, PageBackButton, useAgentConversation } from "../../agent";
 import { errorMessage } from "../../../shared/api/error";
 import type { MissionKind } from "../../../shared/api";
 
-import { AgentMissionConversation, AgentMissionList } from "../components";
+import { AgentMissionList } from "../components";
 import {
-  useAgentMissionConversation,
   useAgentMissions,
   useInterruptAgentMission,
   useStartAgentMission,
@@ -22,9 +21,9 @@ import {
  *
  * The page is scoped to a project and to a kind of mission, and it says
  * which kind it is showing. The missions down the left are that project's
- * missions of that kind, each with the state of its work and the agent's
- * own account of what it did; the pane on the right is the conversation
- * the agent had about the mission that is selected.
+ * missions of that kind, each with the state of its work; the pane on the
+ * right is the conversation the agent had about the mission that is
+ * selected.
  */
 export function AgentMissionPage() {
   const { projectCode } = useParams({ strict: false }) as {
@@ -44,9 +43,12 @@ export function AgentMissionPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected =
     missions.find((mission) => mission.id === selectedId) ?? null;
-  const conversationQuery = useAgentMissionConversation(
-    selected?.conversationId,
-  );
+  const conversationId = selected?.conversationId ?? undefined;
+  // The conversation is read here as well as by the chat surface, so that
+  // the page can say that it could not be read. It is the chat surface's
+  // own read — the same query, under the same key — so the conversation
+  // is fetched once.
+  const conversationQuery = useAgentConversation(conversationId);
 
   const startMission = useStartAgentMission(projectCode, kind);
   const startMissions = useStartAgentMissions(projectCode, kind);
@@ -60,8 +62,82 @@ export function AgentMissionPage() {
     stopMissions.error ??
     null;
 
+  /**
+   * What the page says about the selected mission, when there is no
+   * conversation to show.
+   *
+   * A mission with no conversation has not been started, and the chat
+   * surface's own empty state would read as an empty transcript rather
+   * than as a mission that has not begun — so the page says it in its
+   * own words.
+   */
+  const whatThePageSays = ((): ReactNode => {
+    if (selected === null) {
+      return (
+        <Typography color="text.secondary">
+          {t("agentMission.conversation.noMission")}
+        </Typography>
+      );
+    }
+    if (selected.failure != null) {
+      // The mission could not be worked on at all: the desktop says
+      // what is missing and who has to make it right.
+      return <Alert severity="error">{selected.failure}</Alert>;
+    }
+    if (selected.conversationId == null) {
+      return (
+        <Typography color="text.secondary">
+          {t("agentMission.conversation.notStarted")}
+        </Typography>
+      );
+    }
+    if (conversationQuery.isError) {
+      return (
+        <Alert severity="error">
+          {errorMessage(conversationQuery.error)}
+        </Alert>
+      );
+    }
+    return null;
+  })();
+
+  /**
+   * The pane beside the list.
+   *
+   * The chat surface brings its own frame, so the pane that shows the
+   * page's own words brings one too: the two read as the same kind of
+   * thing beside each other.
+   */
+  const thePane =
+    whatThePageSays === null ? (
+      <AgentChat
+        conversationId={conversationId}
+        // The mission list is the sidebar on this page, and the
+        // mission's conversation is the agent's record of what it did —
+        // not the user's to write in.
+        showConversationList={false}
+        showComposer={false}
+      />
+    ) : (
+      <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+        {whatThePageSays}
+      </Paper>
+    );
+
   return (
-    <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
+    <Box
+      sx={{
+        p: 4,
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+        // The chat surface scrolls its transcript inside itself, so the
+        // pane it sits in needs a height of its own — and the page is
+        // what gives it one.
+        height: "100vh",
+        minHeight: 0,
+      }}
+    >
       <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
         <PageBackButton
           onBack={() =>
@@ -102,41 +178,36 @@ export function AgentMissionPage() {
       )}
       {startError && <Alert severity="error">{errorMessage(startError)}</Alert>}
 
-      <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
-        <Paper variant="outlined" sx={{ p: 1, width: 360 }}>
+      <Box sx={{ display: "flex", gap: 2, flex: 1, minHeight: 0 }}>
+        <Paper
+          variant="outlined"
+          sx={{ p: 1, width: 360, overflowY: "auto" }}
+        >
           <AgentMissionList
             rows={missions}
             loading={missionsQuery.isFetching}
             selectedId={selectedId}
             onSelect={(mission) => setSelectedId(mission.id)}
-            onStart={(mission) => startMission.mutate(mission.id)}
+            onStart={(mission) => {
+              // Starting a mission brings its conversation into view:
+              // the pane follows the work the user has just asked for.
+              setSelectedId(mission.id);
+              startMission.mutate(mission.id);
+            }}
             onInterrupt={(mission) => interruptMission.mutate(mission.id)}
           />
         </Paper>
 
-        <Paper variant="outlined" sx={{ p: 2, flex: 1, minHeight: 320 }}>
-          {selected === null ? (
-            <Typography color="text.secondary">
-              {t("agentMission.conversation.noMission")}
-            </Typography>
-          ) : selected.failure != null ? (
-            // The mission could not be worked on at all: the desktop
-            // says what is missing and who has to make it right.
-            <Alert severity="error">{selected.failure}</Alert>
-          ) : selected.conversationId == null ? (
-            <Typography color="text.secondary">
-              {t("agentMission.conversation.notStarted")}
-            </Typography>
-          ) : conversationQuery.isError ? (
-            <Alert severity="error">
-              {errorMessage(conversationQuery.error)}
-            </Alert>
-          ) : (
-            <AgentMissionConversation
-              messages={conversationQuery.data ?? []}
-            />
-          )}
-        </Paper>
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {thePane}
+        </Box>
       </Box>
     </Box>
   );
