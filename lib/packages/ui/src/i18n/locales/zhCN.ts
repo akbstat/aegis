@@ -586,8 +586,6 @@ export const zhCN = {
   "crf.toolbar.agentMissions": "把表单交给智能体",
   "crf.agentMissions.title": "智能体任务",
   "crf.agentMissions.creating": "正在创建智能体任务…",
-  "crf.agentMissions.done": "已创建 {created} 个任务，已有 {existing} 个。",
-  "crf.agentMissions.go": "前往智能体任务",
   "crf.table.column.code": "表单编码",
   "crf.table.column.name": "表单名称",
   "crf.table.column.assignee": "负责人",

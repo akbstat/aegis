@@ -217,16 +217,23 @@ export function CrfFormListPage() {
   const [assignTakersFor, setAssignTakersFor] = useState<CrfForm | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
-  const [createdMissions, setCreatedMissions] = useState<number | undefined>(
-    undefined,
-  );
-  const [existingMissions, setExistingMissions] = useState(0);
 
   const batchCreate = useBatchCreateMissions(projectCode, "crf");
 
   // The codes of the project's forms, across its versions: a mission is
   // the project's, and it is named by a form's code.
   const projectFormCodes = useCrfFormCodesByProject(projectCode);
+
+  /**
+   * Go to the project's agent missions — where the work is watched.
+   */
+  const goToAgentMissions = useCallback(() => {
+    navigate({
+      to: "/project/$projectCode/agent-missions",
+      params: { projectCode },
+      search: { kind: "crf" },
+    });
+  }, [navigate, projectCode]);
 
   /**
    * Create the agent missions for the project's forms.
@@ -239,25 +246,26 @@ export function CrfFormListPage() {
    * batch create is atomic and refuses a code that is already taken, so
    * the control is safe to press twice.
    *
-   * When every form already has its mission there is nothing to create,
-   * and the desktop is not asked for a batch that would be empty. The
-   * dialog says so all the same.
+   * When the missions are made the page goes to them: that is where the
+   * work is watched. When every form already has its mission there is
+   * nothing to create, and the page goes there all the same. A failure
+   * leaves the dialog open, so the user can read what went wrong.
    */
   const handleCreateAgentMissions = useCallback(() => {
     const taken = new Set(missions.map((mission) => mission.missionCode));
     const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
-    setExistingMissions(projectFormCodes.codes.length - codes.length);
-    setAgentMissionsOpen(true);
     if (codes.length === 0) {
-      batchCreate.reset();
-      setCreatedMissions(0);
+      goToAgentMissions();
       return;
     }
-    setCreatedMissions(undefined);
+    setAgentMissionsOpen(true);
     batchCreate.mutate(codes, {
-      onSuccess: (created) => setCreatedMissions(created.length),
+      onSuccess: () => {
+        setAgentMissionsOpen(false);
+        goToAgentMissions();
+      },
     });
-  }, [projectFormCodes, missions, batchCreate]);
+  }, [projectFormCodes, missions, batchCreate, goToAgentMissions]);
 
   const createMutation = useCreateCrfForm();
   const updateMutation = useUpdateCrfForm();
@@ -443,19 +451,9 @@ export function CrfFormListPage() {
 
       <CreateAgentMissionsDialog
         open={agentMissionsOpen}
-        created={createdMissions}
-        existing={existingMissions}
         mutationError={batchCreate.error ?? null}
         mutationPending={batchCreate.isPending}
         onClose={() => setAgentMissionsOpen(false)}
-        onGo={() => {
-          setAgentMissionsOpen(false);
-          navigate({
-            to: "/project/$projectCode/agent-missions",
-            params: { projectCode },
-            search: { kind: "crf" },
-          });
-        }}
       />
     </Box>
   );

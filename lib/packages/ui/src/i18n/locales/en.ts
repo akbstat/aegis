@@ -623,9 +623,6 @@ export const en = {
   "crf.toolbar.agentMissions": "Send the forms to the agent",
   "crf.agentMissions.title": "Agent missions",
   "crf.agentMissions.creating": "Creating the agent missions…",
-  "crf.agentMissions.done":
-    "{created} mission(s) created, {existing} already there.",
-  "crf.agentMissions.go": "Go to the agent missions",
   "crf.table.column.code": "Form Code",
   "crf.table.column.name": "Form Name",
   "crf.table.column.assignee": "Assignee",

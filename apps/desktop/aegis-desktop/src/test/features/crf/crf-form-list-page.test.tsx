@@ -15,6 +15,7 @@ import {
 } from "../../../features/crf/pages/CrfFormListPage";
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
 import {
+  httpError,
   mockCommands,
   mockInvoke,
   type CommandHandlers,
@@ -793,10 +794,11 @@ describe("the agent missions control", () => {
       ],
       extra: {
         batch_create_missions: () => [],
+        list_agent_missions: () => [],
       },
     });
 
-    renderPage(["/project/abc/crf?versionId=7"]);
+    const { router } = await renderPage(["/project/abc/crf?versionId=7"]);
 
     await screen.findByText("Adverse Events");
 
@@ -810,27 +812,24 @@ describe("the agent missions control", () => {
       expect.anything(),
     );
 
-    // And the user is told what happened all the same.
-    expect(
-      await screen.findByText(/0 mission\(s\) created, 1 already there/i),
-    ).toBeInTheDocument();
+    // And the user goes to the missions that are already there.
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/project/abc/agent-missions");
+    });
   });
 
-  it("shows a dialog that reports how many missions were made", async () => {
+  it("tells the user the work has started before the page changes", async () => {
+    // The creation takes a moment, so the dialog is there to be seen.
+    let release: () => void = () => {};
+    const creating = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
       extra: {
-        batch_create_missions: () => [
-          {
-            id: 1,
-            projectCode: "abc",
-            missionKind: "crf",
-            missionCode: "AE",
-            assignees: [],
-            createdAt: "",
-            updatedAt: "",
-          },
-        ],
+        batch_create_missions: () => creating.then(() => []),
+        list_agent_missions: () => [],
       },
     });
 
@@ -844,11 +843,13 @@ describe("the agent missions control", () => {
 
     expect(await screen.findByText("Agent missions")).toBeInTheDocument();
     expect(
-      await screen.findByText(/1 mission\(s\) created, 0 already there/i),
+      screen.getByText(/creating the agent missions/i),
     ).toBeInTheDocument();
+
+    release();
   });
 
-  it("opens the agent mission page on the project's CRF missions", async () => {
+  it("opens the agent mission page once the missions are made", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
       extra: {
@@ -875,14 +876,40 @@ describe("the agent missions control", () => {
       screen.getByRole("button", { name: /send the forms to the agent/i }),
     );
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: /go to the agent missions/i }),
-    );
-
+    // The dialog closes by itself and the page goes to the missions.
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/project/abc/agent-missions");
     });
     expect(router.state.location.search).toEqual({ kind: "crf" });
+  });
+
+  it("keeps the dialog open when the creation fails", async () => {
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      extra: {
+        batch_create_missions: () => {
+          throw httpError(
+            500,
+            "server_error",
+            "the server could not create the missions",
+          );
+        },
+      },
+    });
+
+    const { router } = await renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /send the forms to the agent/i }),
+    );
+
+    // The failure is there to be read, and the page has not changed.
+    expect(
+      await screen.findByText(/the server could not create the missions/i),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/project/abc/crf");
   });
 });
 

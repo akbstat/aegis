@@ -14,35 +14,29 @@ import type { ApiError } from "../../../shared/api";
 
 interface Props {
   open: boolean;
-  /** How many missions were created. */
-  created?: number;
-  /** How many missions the project already had. */
-  existing?: number;
   /** What went wrong, if something did. */
   mutationError: ApiError | null;
   /** The missions are being created. */
   mutationPending: boolean;
   onClose: () => void;
-  /** The user wants to see the missions. */
-  onGo: () => void;
 }
 
 /**
  * The dialog that tells the user the agent missions are being created.
  *
  * It opens as soon as the control is pressed, so the user knows the work
- * has started, and it reports what was made and what was already there.
- * When the creation fails the dialog stays open and says what went
- * wrong — the user is not left wondering where the missions went.
+ * has started. It closes by itself once the missions are made — the page
+ * then goes to the agent missions, which are what the user came for.
+ *
+ * When the creation fails the dialog stays open and says what went wrong:
+ * the user is not left wondering where the missions went, and can read
+ * the failure before they close it.
  */
 export function CreateAgentMissionsDialog({
   open,
-  created,
-  existing,
   mutationError,
   mutationPending,
   onClose,
-  onGo,
 }: Props) {
   const { t } = useI18n();
   return (
@@ -54,14 +48,6 @@ export function CreateAgentMissionsDialog({
             {t("crf.agentMissions.creating")}
           </Alert>
         )}
-        {!mutationPending && created !== undefined && (
-          <Alert severity="success">
-            {t("crf.agentMissions.done", {
-              created,
-              existing: existing ?? 0,
-            })}
-          </Alert>
-        )}
         {mutationError && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {errorMessage(mutationError)}
@@ -69,15 +55,9 @@ export function CreateAgentMissionsDialog({
         )}
       </DialogContent>
       <DialogActions>
-        {created === undefined ? (
-          <Button onClick={onClose} disabled={mutationPending}>
-            {t("common.close")}
-          </Button>
-        ) : (
-          <Button variant="contained" onClick={onGo}>
-            {t("crf.agentMissions.go")}
-          </Button>
-        )}
+        <Button onClick={onClose} disabled={mutationPending}>
+          {t("common.close")}
+        </Button>
       </DialogActions>
     </Dialog>
   );
