@@ -39,3 +39,33 @@ export function mockCommands(handlers: CommandHandlers): void {
 export function httpError(status: number, code: string, message = "err") {
   return { kind: "http", status, code, message };
 }
+
+/**
+ * The channel the desktop was handed for a command.
+ *
+ * The real `Channel` asks the Tauri runtime to register a callback, so
+ * a test stands one in. A test that needs to drive what the desktop
+ * says — a reply that is still arriving, say — reaches it through here.
+ *
+ * The channel is kept once it is found: the desktop opens a
+ * subscription once, and the subscription outlives the view that
+ * opened it, so the record of it is gone from the calls by the time
+ * the next test runs.
+ */
+const channels = new Map<string, unknown>();
+
+export function theChannelFor<T = never>(command: string):
+  | { onmessage: (event: T) => void }
+  | undefined {
+  const cached = channels.get(command);
+  if (cached !== undefined) {
+    return cached as { onmessage: (event: T) => void };
+  }
+  const call = mockInvoke.mock.calls.find(([name]) => name === command);
+  const args = call?.[1] as Record<string, unknown> | undefined;
+  const channel = args?.channel as { onmessage: (event: T) => void } | undefined;
+  if (channel !== undefined) {
+    channels.set(command, channel);
+  }
+  return channel;
+}

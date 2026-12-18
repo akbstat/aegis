@@ -238,11 +238,6 @@ export const en = {
     'Select a mission to read the conversation the agent had about it.',
   'agentMission.conversation.notStarted':
     'The agent mission has not started yet.',
-  'agentMission.conversation.empty': 'The conversation is empty.',
-  'agentMission.conversation.you': 'You',
-  'agentMission.conversation.agent': 'Agent',
-  'agentMission.conversation.tool': 'Tool: {name}',
-  'agentMission.conversation.reasoning': 'Show the reasoning',
 
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',
@@ -357,6 +352,7 @@ export const en = {
   'agent.chat.thread.landmark': 'Conversation',
   'agent.chat.thread.empty': 'No messages yet',
   'agent.chat.thread.emptyHelper': 'Type a message to get started',
+  'agent.chat.thread.emptyHelper.readOnly': 'Nothing has been said in this conversation yet.',
   'agent.chat.message.listLabel': 'Message log',
   'agent.chat.message.label': 'Message',
   'agent.chat.message.actionsLabel': 'Message actions',

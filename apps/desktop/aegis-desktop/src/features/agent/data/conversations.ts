@@ -40,11 +40,31 @@ export type ChatMessagePart = ChatMessage["parts"][number];
  *
  * The list is the server's: the desktop reads it and hands it to the
  * chat runtime, rather than holding a second copy of its own.
+ *
+ * It is not read at all when the caller has no use for it. The list is
+ * the user's own sidebar, and a page with a sidebar of its own does not
+ * show it beside the thread.
  */
-export function useListConversations() {
+export function useListConversations(enabled = true) {
   return useQuery<ConversationSummary[], ApiError>({
     queryKey: queryKeys.agent.conversations(),
     queryFn: () => api.listAgentConversations(),
+    enabled,
+  });
+}
+
+/**
+ * A conversation, read by its id.
+ *
+ * The read is the chat surface's own: the adapter fetches the
+ * conversation under this key, so a page that reads it as well shares
+ * the one read rather than making a second.
+ */
+export function useAgentConversation(conversationId?: string | null) {
+  return useQuery<ConversationView, ApiError>({
+    queryKey: queryKeys.agent.conversation(conversationId ?? ""),
+    queryFn: () => api.getAgentConversation(conversationId!),
+    enabled: conversationId != null && conversationId !== "",
   });
 }
 
