@@ -7,10 +7,10 @@
 
 use apis::agent::{
     Actor, AgentApiError, AgentMissionKind, AgentMissionService, ConversationService,
-    CreateAgentMissionRequest, CreateConversationRequest, CreateCredentialRequest,
-    CreateCustomAgentRequest, CreateRegisteredToolRequest, CredentialService, CustomAgentService,
-    ListAgentMissionsRequest, PartData, PartKind, RegisteredToolService, SendMessageRequest,
-    UpdateCustomAgentRequest,
+    CreateAgentMissionAttemptRequest, CreateAgentMissionRequest, CreateConversationRequest,
+    CreateCredentialRequest, CreateCustomAgentRequest, CreateRegisteredToolRequest,
+    CredentialService, CustomAgentService, ListAgentMissionsRequest, PartData, PartKind,
+    RegisteredToolService, SendMessageRequest, UpdateCustomAgentRequest,
 };
 use uuid::Uuid;
 
@@ -660,4 +660,84 @@ async fn a_missing_agent_mission_by_nature_crosses_the_port_as_not_found() {
         .unwrap_err();
 
     assert!(matches!(err, AgentApiError::NotFound));
+}
+
+#[tokio::test]
+async fn the_port_round_trips_an_agent_mission_attempt() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let attempt = service
+        .create_agent_mission_attempt(
+            &general(),
+            CreateAgentMissionAttemptRequest {
+                agent_mission_id: agent_mission.id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(attempt.agent_mission_id, agent_mission.id);
+    assert_eq!(attempt.owner, "user1");
+    assert_eq!(attempt.custom_agent_code, "sdtm-reviewer");
+
+    let read = service
+        .get_agent_mission_attempt(&general(), attempt.id)
+        .await
+        .unwrap();
+    assert_eq!(read, attempt);
+}
+
+#[tokio::test]
+async fn a_duplicate_attempt_crosses_the_port_as_a_duplicate() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let req = CreateAgentMissionAttemptRequest {
+        agent_mission_id: agent_mission.id,
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: Uuid::new_v4(),
+    };
+    service
+        .create_agent_mission_attempt(&general(), req.clone())
+        .await
+        .unwrap();
+
+    let err = service
+        .create_agent_mission_attempt(&general(), req)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        AgentApiError::DuplicateAgentMissionAttempt { .. }
+    ));
 }

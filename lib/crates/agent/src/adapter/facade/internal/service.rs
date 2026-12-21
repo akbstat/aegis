@@ -5,26 +5,29 @@
 //! serves every backend.
 
 use apis::agent::{
-    Actor, AgentApiError, AgentMissionKind, AgentMissionService, AgentMissionView,
-    ConversationList, ConversationService, ConversationSummaryView, ConversationView,
-    CreateAgentMissionRequest, CreateConversationRequest, CreateCredentialRequest,
-    CreateCustomAgentRequest, CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList,
-    CredentialService, CredentialView, CustomAgentList, CustomAgentService, CustomAgentView,
-    ForkRequest, ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest,
-    RegisteredToolList, RegisteredToolService, RegisteredToolView, SendMessageRequest,
-    SetSystemPromptRequest, SummaryView, SwitchBranchRequest, TurnRole, TurnView,
-    UpdateCredentialRequest, UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
+    Actor, AgentApiError, AgentMissionAttemptView, AgentMissionKind, AgentMissionService,
+    AgentMissionView, ConversationList, ConversationService, ConversationSummaryView,
+    ConversationView, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
+    CreateConversationRequest, CreateCredentialRequest, CreateCustomAgentRequest,
+    CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList, CredentialService,
+    CredentialView, CustomAgentList, CustomAgentService, CustomAgentView, ForkRequest,
+    ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest, RegisteredToolList,
+    RegisteredToolService, RegisteredToolView, SendMessageRequest, SetSystemPromptRequest,
+    SummaryView, SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest,
+    UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
 };
 use async_trait::async_trait;
 
 use crate::domain::{
-    AgentMissionRepository, ConversationRepository, CredentialRepository, CustomAgentRepository,
-    DomainError, ProjectLookup, RegisteredToolRepository,
+    AgentMissionAttemptRepository, AgentMissionRepository, ConversationRepository,
+    CredentialRepository, CustomAgentRepository, DomainError, ProjectLookup,
+    RegisteredToolRepository,
 };
 use crate::usecase::commands::{
-    CreateAgentMission, CreateConversation, CreateCredential, CreateCustomAgent,
-    CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart, SendMessage,
-    SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool,
+    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
+    CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart,
+    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
+    UpdateRegisteredTool,
 };
 use crate::usecase::error::UsecaseError;
 use crate::usecase::{
@@ -103,18 +106,19 @@ where
 
 /// Adapter that implements [`AgentMissionService`] over an
 /// [`AgentMissionUsecase`].
-pub struct AgentMissionServiceImpl<M, P> {
-    usecase: AgentMissionUsecase<M, P>,
+pub struct AgentMissionServiceImpl<M, A, P> {
+    usecase: AgentMissionUsecase<M, A, P>,
 }
 
-impl<M, P> AgentMissionServiceImpl<M, P>
+impl<M, A, P> AgentMissionServiceImpl<M, A, P>
 where
     M: AgentMissionRepository,
+    A: AgentMissionAttemptRepository,
     P: ProjectLookup,
 {
     /// Build a new `AgentMissionServiceImpl` wrapping the supplied
     /// usecase.
-    pub fn new(usecase: AgentMissionUsecase<M, P>) -> Self {
+    pub fn new(usecase: AgentMissionUsecase<M, A, P>) -> Self {
         Self { usecase }
     }
 }
@@ -132,6 +136,7 @@ impl From<UsecaseError> for AgentApiError {
                 | DomainError::CustomAgentNotFound
                 | DomainError::RegisteredToolNotFound
                 | DomainError::AgentMissionNotFound
+                | DomainError::AgentMissionAttemptNotFound
                 | DomainError::NotFound => AgentApiError::NotFound,
                 DomainError::NoActiveCredential => AgentApiError::NoActiveCredential,
                 DomainError::DuplicateName(name) => AgentApiError::DuplicateName(name),
@@ -147,6 +152,13 @@ impl From<UsecaseError> for AgentApiError {
                     project_code,
                     mission_kind: to_api_agent_mission_kind(mission_kind),
                     mission_code,
+                },
+                DomainError::DuplicateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner,
+                } => AgentApiError::DuplicateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner,
                 },
                 DomainError::ProjectNotFound(code) => AgentApiError::ProjectNotFound(code),
                 other => AgentApiError::Repository(other.to_string()),
@@ -737,10 +749,26 @@ fn agent_mission_view_from(view: crate::usecase::AgentMissionView) -> AgentMissi
     }
 }
 
+/// Project the usecase's attempt view onto the API's.
+fn agent_mission_attempt_view_from(
+    view: crate::usecase::AgentMissionAttemptView,
+) -> AgentMissionAttemptView {
+    AgentMissionAttemptView {
+        id: view.id,
+        agent_mission_id: view.agent_mission_id,
+        owner: view.owner,
+        custom_agent_code: view.custom_agent_code,
+        conversation_id: view.conversation_id,
+        created_at: view.created_at,
+        updated_at: view.updated_at,
+    }
+}
+
 #[async_trait]
-impl<M, P> AgentMissionService for AgentMissionServiceImpl<M, P>
+impl<M, A, P> AgentMissionService for AgentMissionServiceImpl<M, A, P>
 where
     M: AgentMissionRepository,
+    A: AgentMissionAttemptRepository,
     P: ProjectLookup,
 {
     async fn create_agent_mission(
@@ -804,5 +832,34 @@ where
             )
             .await?;
         Ok(agent_mission_view_from(view))
+    }
+
+    async fn create_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        req: CreateAgentMissionAttemptRequest,
+    ) -> Result<AgentMissionAttemptView, AgentApiError> {
+        let view = self
+            .usecase
+            .create_attempt(
+                actor,
+                CreateAgentMissionAttempt {
+                    agent_mission_id: req.agent_mission_id,
+                    owner: req.owner,
+                    custom_agent_code: req.custom_agent_code,
+                    conversation_id: req.conversation_id,
+                },
+            )
+            .await?;
+        Ok(agent_mission_attempt_view_from(view))
+    }
+
+    async fn get_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        attempt_id: uuid::Uuid,
+    ) -> Result<AgentMissionAttemptView, AgentApiError> {
+        let view = self.usecase.get_attempt(actor, attempt_id).await?;
+        Ok(agent_mission_attempt_view_from(view))
     }
 }

@@ -6,8 +6,8 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMission, AgentMissionKind, Conversation, Credential, CustomAgent, DomainError, Part,
-    PartKind, RegisteredTool, Summary, Turn, TurnRole,
+    AgentMission, AgentMissionAttempt, AgentMissionKind, Conversation, Credential, CustomAgent,
+    DomainError, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole,
 };
 
 /// A row of the `agent_conversations` table.
@@ -227,6 +227,34 @@ impl TryFrom<AgentMissionRow> for AgentMission {
             mission_kind,
             row.mission_code,
             row.mission_summary,
+            row.created_at,
+            row.updated_at,
+        ))
+    }
+}
+
+/// A row of the `agent_mission_attempts` table.
+#[derive(Clone, FromRow)]
+pub struct AgentMissionAttemptRow {
+    pub id: Uuid,
+    pub agent_mission_id: Uuid,
+    pub owner: String,
+    pub custom_agent_code: String,
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl TryFrom<AgentMissionAttemptRow> for AgentMissionAttempt {
+    type Error = DomainError;
+
+    fn try_from(row: AgentMissionAttemptRow) -> Result<Self, Self::Error> {
+        Ok(AgentMissionAttempt::for_repository(
+            row.id,
+            row.agent_mission_id,
+            row.owner,
+            row.custom_agent_code,
+            row.conversation_id,
             row.created_at,
             row.updated_at,
         ))

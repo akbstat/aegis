@@ -92,6 +92,12 @@ pub enum AgentApiError {
         mission_code: String,
     },
 
+    #[error("an agent mission attempt already exists for {agent_mission_id}/{owner}")]
+    DuplicateAgentMissionAttempt {
+        agent_mission_id: Uuid,
+        owner: String,
+    },
+
     #[error("project not found: {0}")]
     ProjectNotFound(String),
 
@@ -533,6 +539,26 @@ pub struct CreateAgentMissionRequest {
     pub mission_code: String,
 }
 
+/// One attempt at an agent mission.
+///
+/// An attempt is the record of work actually done: who did it, under
+/// which custom agent, and in which conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMissionAttemptView {
+    pub id: Uuid,
+    /// The work being attempted.
+    pub agent_mission_id: Uuid,
+    /// Who owns the attempt: a user's code, or the reserved `system`
+    /// word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work ran under.
+    pub custom_agent_code: String,
+    /// The conversation the work happened in.
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// Query for [`AgentMissionService::list_agent_missions`].
 ///
 /// The kind narrows the list to one kind of work. It is absent for
@@ -541,6 +567,19 @@ pub struct CreateAgentMissionRequest {
 pub struct ListAgentMissionsRequest {
     pub project_code: String,
     pub mission_kind: Option<AgentMissionKind>,
+}
+
+/// Input for [`AgentMissionService::create_agent_mission_attempt`].
+///
+/// The owner is the caller's own code, or the reserved `system` word
+/// for the work the application does on its own — and only an admin or
+/// a root may record work under that word.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMissionAttemptRequest {
+    pub agent_mission_id: Uuid,
+    pub owner: String,
+    pub custom_agent_code: String,
+    pub conversation_id: Uuid,
 }
 
 /// Outbound port for the conversation tree.
@@ -833,4 +872,23 @@ pub trait AgentMissionService: Send + Sync {
         mission_kind: AgentMissionKind,
         mission_code: &str,
     ) -> Result<AgentMissionView, AgentApiError>;
+
+    /// Record an attempt: the work that has been started on an agent
+    /// mission.
+    ///
+    /// The owner must be the caller's own code, or the reserved
+    /// `system` word — which only an admin or a root may record work
+    /// under. One owner holds one attempt on one agent mission.
+    async fn create_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        req: CreateAgentMissionAttemptRequest,
+    ) -> Result<AgentMissionAttemptView, AgentApiError>;
+
+    /// One attempt by its id.
+    async fn get_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        attempt_id: Uuid,
+    ) -> Result<AgentMissionAttemptView, AgentApiError>;
 }

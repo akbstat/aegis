@@ -6,6 +6,7 @@
 //! without a database.
 
 mod agent_mission;
+mod agent_mission_attempt;
 mod agent_mission_kind;
 mod agent_mission_lookup;
 mod conversation;
@@ -23,8 +24,11 @@ mod turn;
 mod tests;
 
 pub use agent_mission::AgentMission;
+pub use agent_mission_attempt::{AgentMissionAttempt, SYSTEM_OWNER};
 pub use agent_mission_kind::AgentMissionKind;
-pub use agent_mission_lookup::{AgentMissionRepository, NewAgentMission};
+pub use agent_mission_lookup::{
+    AgentMissionAttemptRepository, AgentMissionRepository, NewAgentMission, NewAgentMissionAttempt,
+};
 pub use conversation::Conversation;
 pub use credential::Credential;
 pub use custom_agent::CustomAgent;

@@ -31,17 +31,18 @@ pub mod domain;
 pub mod usecase;
 
 pub use adapter::{
-    AgentMissionRepo, AgentMissionServiceImpl, ConversationRepo, ConversationServiceImpl,
-    CredentialRepo, CredentialServiceImpl, CustomAgentRepo, CustomAgentServiceImpl,
-    ProjectLookupImpl, RegisteredToolRepo, RegisteredToolServiceImpl,
+    AgentMissionAttemptRepo, AgentMissionRepo, AgentMissionServiceImpl, ConversationRepo,
+    ConversationServiceImpl, CredentialRepo, CredentialServiceImpl, CustomAgentRepo,
+    CustomAgentServiceImpl, ProjectLookupImpl, RegisteredToolRepo, RegisteredToolServiceImpl,
 };
 pub use domain::{
-    AgentMission, AgentMissionKind, AgentMissionRepository, Conversation, ConversationRepository,
-    Credential, CredentialRepository, CredentialUpdate, CustomAgent, CustomAgentRepository,
-    CustomAgentUpdate, DomainError, NewAgentMission, NewAgentTurn, NewConversation, NewCredential,
+    AgentMission, AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind,
+    AgentMissionRepository, Conversation, ConversationRepository, Credential, CredentialRepository,
+    CredentialUpdate, CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError,
+    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewConversation, NewCredential,
     NewCustomAgent, NewForkedTurn, NewPart, NewRegisteredTool, NewSummary, NewUserTurn, Part,
     PartKind, ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate,
-    Summary, Turn, TurnRole,
+    SYSTEM_OWNER, Summary, Turn, TurnRole,
 };
 pub use usecase::{
     AgentMissionUsecase, ConversationUsecase, CredentialUsecase, CustomAgentUsecase,

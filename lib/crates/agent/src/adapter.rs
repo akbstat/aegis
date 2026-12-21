@@ -9,6 +9,7 @@ pub use facade::{
     CustomAgentServiceImpl, RegisteredToolServiceImpl,
 };
 pub use persistence::postgres::{
-    AgentMissionRepo, ConversationRepo, CredentialRepo, CustomAgentRepo, RegisteredToolRepo,
+    AgentMissionAttemptRepo, AgentMissionRepo, ConversationRepo, CredentialRepo, CustomAgentRepo,
+    RegisteredToolRepo,
 };
 pub use service::ProjectLookupImpl;

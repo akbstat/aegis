@@ -433,6 +433,20 @@ impl apis::agent::AgentMissionService for NullAgentMissionService {
     ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
         unimplemented!()
     }
+    async fn create_agent_mission_attempt(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateAgentMissionAttemptRequest,
+    ) -> Result<apis::agent::AgentMissionAttemptView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_agent_mission_attempt(
+        &self,
+        _actor: &apis::agent::Actor,
+        _attempt_id: uuid::Uuid,
+    ) -> Result<apis::agent::AgentMissionAttemptView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
 }
 
 #[async_trait::async_trait]

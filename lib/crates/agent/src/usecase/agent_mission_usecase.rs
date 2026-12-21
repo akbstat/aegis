@@ -15,23 +15,33 @@ use apis::agent::Actor;
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMissionKind, AgentMissionRepository, DomainError, NewAgentMission, ProjectLookup,
+    AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepository, DomainError,
+    NewAgentMission, NewAgentMissionAttempt, ProjectLookup, SYSTEM_OWNER,
 };
-use crate::usecase::commands::CreateAgentMission;
+use crate::usecase::authority::require_admin_or_root;
+use crate::usecase::commands::{CreateAgentMission, CreateAgentMissionAttempt};
 use crate::usecase::error::UsecaseError;
-use crate::usecase::views::AgentMissionView;
+use crate::usecase::views::{AgentMissionAttemptView, AgentMissionView};
 
-/// Async orchestration for the agent missions.
-pub struct AgentMissionUsecase<M, P> {
+/// Async orchestration for the agent missions and the attempts made on
+/// them.
+pub struct AgentMissionUsecase<M, A, P> {
     missions: M,
+    attempts: A,
     projects: P,
 }
 
-impl<M: AgentMissionRepository, P: ProjectLookup> AgentMissionUsecase<M, P> {
+impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLookup>
+    AgentMissionUsecase<M, A, P>
+{
     /// Build a new `AgentMissionUsecase` wrapping the supplied
     /// repositories.
-    pub fn new(missions: M, projects: P) -> Self {
-        Self { missions, projects }
+    pub fn new(missions: M, attempts: A, projects: P) -> Self {
+        Self {
+            missions,
+            attempts,
+            projects,
+        }
     }
 
     /// One agent mission by its id.
@@ -131,6 +141,95 @@ impl<M: AgentMissionRepository, P: ProjectLookup> AgentMissionUsecase<M, P> {
         }
         Err(UsecaseError::Forbidden)
     }
+
+    /// Record an attempt: the work that has been started.
+    ///
+    /// The attempt comes into existence when the work starts, so it
+    /// always names the conversation the work happens in.
+    pub async fn create_attempt(
+        &self,
+        actor: &Actor,
+        cmd: CreateAgentMissionAttempt,
+    ) -> Result<AgentMissionAttemptView, UsecaseError> {
+        validate_create_attempt(&cmd)?;
+        ensure_owner_is_the_caller(actor, &cmd.owner)?;
+
+        // The work must be there to be attempted.
+        let agent_mission = self.missions.find_by_id(cmd.agent_mission_id).await?;
+
+        let attempt = self
+            .attempts
+            .create(NewAgentMissionAttempt {
+                id: Uuid::new_v4(),
+                agent_mission_id: agent_mission.id,
+                owner: cmd.owner,
+                custom_agent_code: cmd.custom_agent_code,
+                conversation_id: cmd.conversation_id,
+                created_at: chrono::Utc::now(),
+            })
+            .await?;
+        Ok(AgentMissionAttemptView::from(attempt))
+    }
+
+    /// One attempt by its id.
+    pub async fn get_attempt(
+        &self,
+        _actor: &Actor,
+        attempt_id: Uuid,
+    ) -> Result<AgentMissionAttemptView, UsecaseError> {
+        let attempt = self.attempts.find_by_id(attempt_id).await?;
+        Ok(AgentMissionAttemptView::from(attempt))
+    }
+
+    /// The attempts made on one agent mission.
+    pub async fn list_attempts(
+        &self,
+        _actor: &Actor,
+        agent_mission_id: Uuid,
+    ) -> Result<Vec<AgentMissionAttemptView>, UsecaseError> {
+        let attempts = self.attempts.list_by_mission(agent_mission_id).await?;
+        Ok(attempts
+            .into_iter()
+            .map(AgentMissionAttemptView::from)
+            .collect())
+    }
+
+    /// Remove an attempt.
+    pub async fn delete_attempt(
+        &self,
+        _actor: &Actor,
+        attempt_id: Uuid,
+    ) -> Result<(), UsecaseError> {
+        self.attempts.delete(attempt_id).await?;
+        Ok(())
+    }
+}
+
+/// The owner of an attempt is the caller, or the application.
+///
+/// An ordinary caller records an attempt under their own name and
+/// cannot take the application's: the reserved `system` word belongs
+/// to the application, and only an admin or a root may record work
+/// under it.
+fn ensure_owner_is_the_caller(actor: &Actor, owner: &str) -> Result<(), UsecaseError> {
+    if owner == actor.user_code {
+        return Ok(());
+    }
+    if owner == SYSTEM_OWNER {
+        return require_admin_or_root(actor);
+    }
+    Err(UsecaseError::Forbidden)
+}
+
+/// Reject empty / whitespace-only fields before any repository call.
+fn validate_create_attempt(cmd: &CreateAgentMissionAttempt) -> Result<(), UsecaseError> {
+    if cmd.owner.trim().is_empty() {
+        return Err(UsecaseError::Validation(DomainError::EmptyOwner));
+    }
+    if cmd.custom_agent_code.trim().is_empty() {
+        return Err(UsecaseError::Validation(DomainError::EmptyCode));
+    }
+    Ok(())
 }
 
 /// Reject empty / whitespace-only fields before any repository call.

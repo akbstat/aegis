@@ -192,13 +192,82 @@ pub async fn get_agent_mission_by_nature(
     Ok(Json(view.into()))
 }
 
+/// `POST /api/agent-mission/by-mission/{id}/attempts` — record the
+/// attempt: the work that has been started.
+///
+/// The owner is the caller's own code, or the reserved `system` word
+/// for the work the application does on its own. The refusal comes
+/// from the crate rather than from here.
+#[utoipa::path(
+    post, path = "/by-mission/{id}/attempts", tag = "agent-mission",
+    operation_id = "agent_mission_create_attempt",
+    params(("id" = Uuid, Path, description = "Agent mission id")),
+    request_body = dto::CreateAgentMissionAttemptRequest,
+    responses(
+        (status = 201, description = "Attempt recorded", body = dto::AgentMissionAttemptViewResponse),
+        (status = 400, description = "Blank field", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller may not record this attempt", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "The agent mission, the conversation or the custom agent is not there", body = crate::transport::http::error::ErrorBody),
+        (status = 409, description = "The owner already holds an attempt on this agent mission", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn create_agent_mission_attempt(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(agent_mission_id): Path<uuid::Uuid>,
+    Json(req): Json<dto::CreateAgentMissionAttemptRequest>,
+) -> Result<(StatusCode, Json<dto::AgentMissionAttemptViewResponse>), ApiError> {
+    let view = state
+        .agent_missions
+        .create_agent_mission_attempt(
+            &to_actor(&claims),
+            apis::agent::CreateAgentMissionAttemptRequest {
+                agent_mission_id,
+                owner: req.owner,
+                custom_agent_code: req.custom_agent_code,
+                conversation_id: req.conversation_id,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(view.into())))
+}
+
+/// `GET /api/agent-mission/attempts/{attempt_id}` — one attempt.
+#[utoipa::path(
+    get, path = "/attempts/{attempt_id}", tag = "agent-mission",
+    operation_id = "agent_mission_get_attempt",
+    params(("attempt_id" = Uuid, Path, description = "Attempt id")),
+    responses(
+        (status = 200, description = "Attempt found", body = dto::AgentMissionAttemptViewResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Attempt not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_agent_mission_attempt(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(attempt_id): Path<uuid::Uuid>,
+) -> Result<Json<dto::AgentMissionAttemptViewResponse>, ApiError> {
+    let view = state
+        .agent_missions
+        .get_agent_mission_attempt(&to_actor(&claims), attempt_id)
+        .await?;
+    Ok(Json(view.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
 
     use apis::agent::{
-        Actor, AgentApiError, AgentMissionKind, AgentMissionService, AgentMissionView,
-        CreateAgentMissionRequest, ListAgentMissionsRequest,
+        Actor, AgentApiError, AgentMissionAttemptView, AgentMissionKind, AgentMissionService,
+        AgentMissionView, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
+        ListAgentMissionsRequest,
     };
     use async_trait::async_trait;
     use axum::Router;
@@ -208,7 +277,8 @@ mod tests {
 
     use crate::state::AppState;
     use crate::transport::http::agent_mission::handlers::{
-        create_agent_mission, get_agent_mission, get_agent_mission_by_nature, list_agent_missions,
+        create_agent_mission, create_agent_mission_attempt, get_agent_mission,
+        get_agent_mission_attempt, get_agent_mission_by_nature, list_agent_missions,
     };
 
     /// A service that records what reached it and answers with a
@@ -216,11 +286,13 @@ mod tests {
     #[derive(Clone, Default)]
     struct MockAgentMissionService {
         create_err: Option<AgentApiError>,
+        create_attempt_err: Option<AgentApiError>,
         get_err: Option<AgentApiError>,
         list_err: Option<AgentApiError>,
         last_actor: Arc<Mutex<Option<String>>>,
         last_create: Arc<Mutex<Option<CreateAgentMissionRequest>>>,
         last_list: Arc<Mutex<Option<ListAgentMissionsRequest>>>,
+        last_attempt: Arc<Mutex<Option<CreateAgentMissionAttemptRequest>>>,
     }
 
     #[async_trait]
@@ -276,6 +348,31 @@ mod tests {
             }
             Ok(sample_agent_mission())
         }
+
+        async fn create_agent_mission_attempt(
+            &self,
+            actor: &Actor,
+            req: CreateAgentMissionAttemptRequest,
+        ) -> Result<AgentMissionAttemptView, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            *self.last_attempt.lock().unwrap() = Some(req);
+            if let Some(err) = self.create_attempt_err.clone() {
+                return Err(err);
+            }
+            Ok(sample_agent_mission_attempt())
+        }
+
+        async fn get_agent_mission_attempt(
+            &self,
+            actor: &Actor,
+            _attempt_id: uuid::Uuid,
+        ) -> Result<AgentMissionAttemptView, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            if let Some(err) = self.get_err.clone() {
+                return Err(err);
+            }
+            Ok(sample_agent_mission_attempt())
+        }
     }
 
     fn sample_time() -> chrono::DateTime<chrono::Utc> {
@@ -291,6 +388,19 @@ mod tests {
             mission_kind: AgentMissionKind::SdtmProgramming,
             mission_code: "DM".into(),
             mission_summary: None,
+            created_at: sample_time(),
+            updated_at: sample_time(),
+        }
+    }
+
+    fn sample_agent_mission_attempt() -> AgentMissionAttemptView {
+        AgentMissionAttemptView {
+            id: uuid::Uuid::parse_str("66666666-7777-8888-9999-000000000000").unwrap(),
+            agent_mission_id: uuid::Uuid::parse_str("11111111-2222-3333-4444-555555555555")
+                .unwrap(),
+            owner: "u1".into(),
+            custom_agent_code: "sdtm-reviewer".into(),
+            conversation_id: uuid::Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap(),
             created_at: sample_time(),
             updated_at: sample_time(),
         }
@@ -353,6 +463,14 @@ mod tests {
             .route(
                 "/api/agent-mission/by-nature/{project_code}/{kind}/{mission_code}",
                 axum::routing::get(get_agent_mission_by_nature),
+            )
+            .route(
+                "/api/agent-mission/by-mission/{id}/attempts",
+                axum::routing::post(create_agent_mission_attempt),
+            )
+            .route(
+                "/api/agent-mission/attempts/{attempt_id}",
+                axum::routing::get(get_agent_mission_attempt),
             )
             .with_state(state)
     }
@@ -703,5 +821,128 @@ mod tests {
 
         assert_eq!(status, AxStatus::NOT_FOUND);
         assert_eq!(body["code"], "not_found");
+    }
+
+    fn attempt_body() -> serde_json::Value {
+        serde_json::json!({
+            "owner": "u1",
+            "customAgentCode": "sdtm-reviewer",
+            "conversationId": "99999999-8888-7777-6666-555555555555"
+        })
+    }
+
+    #[tokio::test]
+    async fn create_agent_mission_attempt_returns_201_with_the_attempt() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                Some(attempt_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CREATED);
+        assert_eq!(body["owner"], "u1");
+        assert_eq!(body["customAgentCode"], "sdtm-reviewer");
+    }
+
+    #[tokio::test]
+    async fn the_attempt_body_carries_the_owner_the_agent_and_the_conversation() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service.clone()));
+
+        let _ = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                Some(attempt_body()),
+            ))
+            .await
+            .unwrap();
+
+        let req = service.last_attempt.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            req.agent_mission_id,
+            uuid::Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap()
+        );
+        assert_eq!(req.owner, "u1");
+        assert_eq!(req.custom_agent_code, "sdtm-reviewer");
+        assert_eq!(
+            req.conversation_id,
+            uuid::Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_attempt_is_403() {
+        let service = MockAgentMissionService {
+            create_attempt_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                Some(attempt_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_attempt_is_409() {
+        let service = MockAgentMissionService {
+            create_attempt_err: Some(AgentApiError::DuplicateAgentMissionAttempt {
+                agent_mission_id: uuid::Uuid::nil(),
+                owner: "u1".into(),
+            }),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                Some(attempt_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CONFLICT);
+        assert_eq!(body["code"], "duplicate_agent_mission_attempt");
+    }
+
+    #[tokio::test]
+    async fn get_agent_mission_attempt_returns_200_with_the_attempt() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::OK);
+        assert_eq!(body["customAgentCode"], "sdtm-reviewer");
     }
 }

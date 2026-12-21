@@ -13,9 +13,10 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMission, AgentMissionKind, AgentMissionRepository, Conversation, ConversationRepository,
-    Credential, CredentialRepository, CredentialUpdate, CustomAgent, CustomAgentRepository,
-    CustomAgentUpdate, DomainError, NewAgentMission, NewAgentTurn, NewConversation, NewCredential,
+    AgentMission, AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind,
+    AgentMissionRepository, Conversation, ConversationRepository, Credential, CredentialRepository,
+    CredentialUpdate, CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError,
+    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewConversation, NewCredential,
     NewCustomAgent, NewForkedTurn, NewRegisteredTool, NewSummary, NewUserTurn, Part, PartKind,
     ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate, Summary, Turn,
     TurnRole, branch_text,
@@ -63,6 +64,7 @@ pub(crate) struct Store {
     pub(crate) custom_agents: Vec<CustomAgent>,
     pub(crate) registered_tools: Vec<RegisteredTool>,
     pub(crate) agent_missions: Vec<AgentMission>,
+    pub(crate) agent_mission_attempts: Vec<AgentMissionAttempt>,
 }
 
 /// The in-memory conversation store.
@@ -679,7 +681,8 @@ pub(crate) struct Harness {
     pub(crate) credential_usecase: CredentialUsecase<FakeCredentials>,
     pub(crate) custom_agent_usecase: CustomAgentUsecase<FakeCustomAgents>,
     pub(crate) registered_tool_usecase: RegisteredToolUsecase<FakeRegisteredTools>,
-    pub(crate) agent_mission_usecase: AgentMissionUsecase<FakeAgentMissions, FakeProjects>,
+    pub(crate) agent_mission_usecase:
+        AgentMissionUsecase<FakeAgentMissions, FakeAgentMissionAttempts, FakeProjects>,
 }
 
 impl Harness {
@@ -700,6 +703,9 @@ impl Harness {
         let agent_missions = FakeAgentMissions {
             store: store.clone(),
         };
+        let agent_mission_attempts = FakeAgentMissionAttempts {
+            store: store.clone(),
+        };
         let projects = FakeProjects::with_project("AEGIS-1", &["user1", "root1"]);
         Self {
             conversation_usecase: ConversationUsecase::new(
@@ -709,7 +715,11 @@ impl Harness {
             credential_usecase: CredentialUsecase::new(credentials.clone()),
             custom_agent_usecase: CustomAgentUsecase::new(custom_agents),
             registered_tool_usecase: RegisteredToolUsecase::new(registered_tools),
-            agent_mission_usecase: AgentMissionUsecase::new(agent_missions, projects),
+            agent_mission_usecase: AgentMissionUsecase::new(
+                agent_missions,
+                agent_mission_attempts,
+                projects,
+            ),
             conversations,
             credentials,
         }
@@ -842,5 +852,76 @@ impl ProjectLookup for FakeProjects {
             .find(|p| p.code == project_code)
             .ok_or_else(|| DomainError::ProjectNotFound(project_code.to_string()))?;
         Ok(project.leaders.iter().any(|leader| leader == user_code))
+    }
+}
+
+/// The in-memory agent mission attempt store.
+#[derive(Clone, Default)]
+pub(crate) struct FakeAgentMissionAttempts {
+    pub(crate) store: Arc<Mutex<Store>>,
+}
+
+#[async_trait]
+impl AgentMissionAttemptRepository for FakeAgentMissionAttempts {
+    async fn create(
+        &self,
+        input: NewAgentMissionAttempt,
+    ) -> Result<AgentMissionAttempt, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        // One owner holds one attempt on one agent mission.
+        if store
+            .agent_mission_attempts
+            .iter()
+            .any(|a| a.agent_mission_id == input.agent_mission_id && a.owner == input.owner)
+        {
+            return Err(DomainError::DuplicateAgentMissionAttempt {
+                agent_mission_id: input.agent_mission_id,
+                owner: input.owner,
+            });
+        }
+        let attempt = AgentMissionAttempt::for_repository(
+            input.id,
+            input.agent_mission_id,
+            input.owner,
+            input.custom_agent_code,
+            input.conversation_id,
+            input.created_at,
+            input.created_at,
+        );
+        store.agent_mission_attempts.push(attempt.clone());
+        Ok(attempt)
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<AgentMissionAttempt, DomainError> {
+        let store = self.store.lock().unwrap();
+        store
+            .agent_mission_attempts
+            .iter()
+            .find(|a| a.id == id)
+            .cloned()
+            .ok_or(DomainError::AgentMissionAttemptNotFound)
+    }
+
+    async fn list_by_mission(
+        &self,
+        agent_mission_id: Uuid,
+    ) -> Result<Vec<AgentMissionAttempt>, DomainError> {
+        let store = self.store.lock().unwrap();
+        Ok(store
+            .agent_mission_attempts
+            .iter()
+            .filter(|a| a.agent_mission_id == agent_mission_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let before = store.agent_mission_attempts.len();
+        store.agent_mission_attempts.retain(|a| a.id != id);
+        if store.agent_mission_attempts.len() == before {
+            return Err(DomainError::AgentMissionAttemptNotFound);
+        }
+        Ok(())
     }
 }

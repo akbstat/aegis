@@ -5,6 +5,7 @@
 //! onto the apis error surface.
 
 use thiserror::Error;
+use uuid::Uuid;
 
 use super::agent_mission_kind::AgentMissionKind;
 
@@ -103,6 +104,18 @@ pub enum DomainError {
 
     #[error("agent mission not found")]
     AgentMissionNotFound,
+
+    #[error("agent mission attempt not found")]
+    AgentMissionAttemptNotFound,
+
+    #[error("agent mission owner must not be empty")]
+    EmptyOwner,
+
+    #[error("an agent mission attempt already exists for {agent_mission_id}/{owner}")]
+    DuplicateAgentMissionAttempt {
+        agent_mission_id: Uuid,
+        owner: String,
+    },
 
     #[error("agent mission already exists for {project_code}/{mission_kind}/{mission_code}")]
     DuplicateAgentMission {

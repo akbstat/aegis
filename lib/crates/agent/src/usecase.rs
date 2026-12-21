@@ -17,9 +17,10 @@ mod tests;
 
 pub use agent_mission_usecase::AgentMissionUsecase;
 pub use commands::{
-    CreateAgentMission, CreateConversation, CreateCredential, CreateCustomAgent,
-    CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart, SendMessage,
-    SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool,
+    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
+    CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart,
+    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
+    UpdateRegisteredTool,
 };
 pub use conversation_usecase::{
     ConversationUsecase, DEFAULT_CONVERSATION_TITLE, DEFAULT_SYSTEM_PROMPT,
@@ -29,6 +30,6 @@ pub use custom_agent_usecase::CustomAgentUsecase;
 pub use error::UsecaseError;
 pub use registered_tool_usecase::RegisteredToolUsecase;
 pub use views::{
-    AgentMissionView, ConversationSummaryView, ConversationView, CredentialView, CustomAgentView,
-    PartView, RegisteredToolView, SummaryView, TurnView,
+    AgentMissionAttemptView, AgentMissionView, ConversationSummaryView, ConversationView,
+    CredentialView, CustomAgentView, PartView, RegisteredToolView, SummaryView, TurnView,
 };

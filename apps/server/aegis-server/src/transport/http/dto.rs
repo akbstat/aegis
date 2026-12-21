@@ -3846,6 +3846,53 @@ pub struct AgentMissionListResponse {
     pub agent_missions: Vec<AgentMissionViewResponse>,
 }
 
+/// One attempt at an agent mission. Mirrors
+/// `apis::agent::AgentMissionAttemptView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionAttemptViewResponse {
+    pub id: Uuid,
+    /// The work being attempted.
+    pub agent_mission_id: Uuid,
+    /// Who owns the attempt: a user's code, or the reserved `system`
+    /// word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work ran under.
+    pub custom_agent_code: String,
+    /// The conversation the work happened in.
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<apis::agent::AgentMissionAttemptView> for AgentMissionAttemptViewResponse {
+    fn from(view: apis::agent::AgentMissionAttemptView) -> Self {
+        Self {
+            id: view.id,
+            agent_mission_id: view.agent_mission_id,
+            owner: view.owner,
+            custom_agent_code: view.custom_agent_code,
+            conversation_id: view.conversation_id,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+/// Record an attempt: the work that has been started on an agent
+/// mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAgentMissionAttemptRequest {
+    /// Who owns the attempt: the caller's own code, or the reserved
+    /// `system` word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work runs under.
+    pub custom_agent_code: String,
+    /// The conversation the work happens in.
+    pub conversation_id: Uuid,
+}
+
 /// Add an agent mission: the work the agent is set to do.
 ///
 /// The kind is captured as a `String` at the wire so a malformed value

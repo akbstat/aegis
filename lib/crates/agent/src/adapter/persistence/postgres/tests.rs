@@ -529,3 +529,62 @@ fn the_schema_refreshes_an_agent_missions_updated_at_with_a_trigger() {
         "the trigger needs its function"
     );
 }
+
+// ---- agent mission attempts -----------------------------------------------
+
+#[test]
+fn the_schema_names_an_attempt_by_its_owner_and_its_work() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    assert!(
+        block.contains("UNIQUE (agent_mission_id, owner)"),
+        "one owner holds one attempt on one agent mission"
+    );
+}
+
+#[test]
+fn the_schema_points_the_attempt_at_the_conversation_and_the_custom_agent() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    // The attempt lives in the same crate as the conversation and the
+    // custom agent, so both links are real references.
+    assert!(
+        block.contains("REFERENCES agent_missions(id) ON DELETE CASCADE"),
+        "the attempt goes when the work goes"
+    );
+    assert!(
+        block.contains("REFERENCES agent_custom_agents(code) ON DELETE CASCADE"),
+        "an attempt names the agent it ran under, and without the agent it says nothing"
+    );
+    assert!(
+        block.contains("REFERENCES agent_conversations(id) ON DELETE CASCADE"),
+        "the attempt goes when the conversation it happened in goes"
+    );
+}
+
+#[test]
+fn the_schema_keeps_a_blank_attempt_owner_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    assert!(
+        block.contains("CHECK (length(btrim(owner)) > 0)"),
+        "an attempt always names who did the work"
+    );
+    assert!(
+        block.contains("CHECK (length(btrim(custom_agent_code)) > 0)"),
+        "an attempt always names the agent it ran under"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_an_attempts_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+
+    assert!(
+        sql.contains("CREATE TRIGGER agent_mission_attempts_set_updated_at"),
+        "the trigger is what keeps the timestamp honest on every write path"
+    );
+}

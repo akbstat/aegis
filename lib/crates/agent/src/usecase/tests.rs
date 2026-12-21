@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::domain::{AgentMissionKind, DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateAgentMission, CreateConversation, CreateCredential, CreateCustomAgent,
-    CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart,
-    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
-    UpdateRegisteredTool, UsecaseError,
+    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
+    CreateCustomAgent, CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork,
+    RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
+    UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -2399,6 +2399,191 @@ async fn the_wrong_kind_does_not_find_the_work() {
     let err = harness
         .agent_mission_usecase
         .get_by_natural_key(&general(), "AEGIS-1", AgentMissionKind::SdtmSpec, "DM")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+// ---- agent mission attempts -----------------------------------------------
+
+/// An agent mission the attempts hang off.
+async fn an_agent_mission(harness: &Harness) -> Uuid {
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .id
+}
+
+#[tokio::test]
+async fn a_worker_records_an_attempt_on_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.agent_mission_id, agent_mission_id);
+    assert_eq!(view.owner, "user1");
+    assert_eq!(view.custom_agent_code, "sdtm-reviewer");
+}
+
+#[tokio::test]
+async fn a_caller_may_not_record_an_attempt_in_someone_elses_name() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn an_admin_may_record_the_applications_own_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &admin(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "system".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.owner, "system");
+}
+
+#[tokio::test]
+async fn a_general_caller_may_not_record_the_applications_own_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "system".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // The application cannot be impersonated.
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_second_attempt_by_the_same_owner_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+    let cmd = CreateAgentMissionAttempt {
+        agent_mission_id,
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: uuid::Uuid::new_v4(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create_attempt(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::DuplicateAgentMissionAttempt { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_attempt_owner_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "  ".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyOwner)
+    ));
+}
+
+#[tokio::test]
+async fn an_attempt_on_work_that_is_not_there_is_refused() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id: uuid::Uuid::new_v4(),
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
         .await
         .unwrap_err();
 

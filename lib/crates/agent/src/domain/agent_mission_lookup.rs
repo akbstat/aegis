@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::agent_mission::AgentMission;
+use super::agent_mission_attempt::AgentMissionAttempt;
 use super::agent_mission_kind::AgentMissionKind;
 use super::error::DomainError;
 
@@ -52,4 +53,41 @@ pub trait AgentMissionRepository: Send + Sync {
         project_code: &str,
         mission_kind: Option<AgentMissionKind>,
     ) -> Result<Vec<AgentMission>, DomainError>;
+}
+
+/// Persistence-input DTO for
+/// [`AgentMissionAttemptRepository::create`].
+#[derive(Debug, Clone)]
+pub struct NewAgentMissionAttempt {
+    pub id: Uuid,
+    pub agent_mission_id: Uuid,
+    pub owner: String,
+    pub custom_agent_code: String,
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Storage port for the attempts made on agent missions.
+#[async_trait]
+pub trait AgentMissionAttemptRepository: Send + Sync {
+    /// Record a new attempt.
+    ///
+    /// Fails with [`DomainError::DuplicateAgentMissionAttempt`] when
+    /// the owner already holds an attempt on the same agent mission.
+    async fn create(
+        &self,
+        input: NewAgentMissionAttempt,
+    ) -> Result<AgentMissionAttempt, DomainError>;
+
+    /// One attempt by its id.
+    async fn find_by_id(&self, id: Uuid) -> Result<AgentMissionAttempt, DomainError>;
+
+    /// The attempts made on one agent mission, oldest first.
+    async fn list_by_mission(
+        &self,
+        agent_mission_id: Uuid,
+    ) -> Result<Vec<AgentMissionAttempt>, DomainError>;
+
+    /// Remove an attempt.
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
 }

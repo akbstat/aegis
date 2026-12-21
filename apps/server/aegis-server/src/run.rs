@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::{
-    AgentMissionRepo, AgentMissionServiceImpl, AgentMissionUsecase, ConversationRepo,
-    ConversationServiceImpl, ConversationUsecase, CredentialRepo, CredentialServiceImpl,
-    CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl, CustomAgentUsecase,
-    RegisteredToolRepo, RegisteredToolServiceImpl, RegisteredToolUsecase,
+    AgentMissionAttemptRepo, AgentMissionRepo, AgentMissionServiceImpl, AgentMissionUsecase,
+    ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
+    CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
+    CustomAgentUsecase, RegisteredToolRepo, RegisteredToolServiceImpl, RegisteredToolUsecase,
 };
 // The crf crate carries a `ProjectLookupImpl` of its own; the agent
 // crate's is the same shape over the same shared project port.
@@ -316,14 +316,18 @@ fn build_agent_services(
     let credentials = CredentialRepo::new(pool.clone());
     let custom_agents = CustomAgentRepo::new(pool.clone());
     let registered_tools = RegisteredToolRepo::new(pool.clone());
-    let agent_missions = AgentMissionRepo::new(pool);
+    let agent_missions = AgentMissionRepo::new(pool.clone());
+    let agent_mission_attempts = AgentMissionAttemptRepo::new(pool);
 
     let conversation_usecase = ConversationUsecase::new(conversations, credentials.clone());
     let credential_usecase = CredentialUsecase::new(credentials);
     let custom_agent_usecase = CustomAgentUsecase::new(custom_agents);
     let registered_tool_usecase = RegisteredToolUsecase::new(registered_tools);
-    let agent_mission_usecase =
-        AgentMissionUsecase::new(agent_missions, AgentProjectLookupImpl::new(project));
+    let agent_mission_usecase = AgentMissionUsecase::new(
+        agent_missions,
+        agent_mission_attempts,
+        AgentProjectLookupImpl::new(project),
+    );
 
     AgentServices {
         conversations: Arc::new(ConversationServiceImpl::new(conversation_usecase)),

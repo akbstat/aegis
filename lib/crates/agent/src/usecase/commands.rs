@@ -160,3 +160,18 @@ pub struct CreateAgentMission {
     pub mission_kind: AgentMissionKind,
     pub mission_code: String,
 }
+
+/// Record an attempt: the work that has been started on an agent
+/// mission.
+///
+/// The owner is the caller's own code, or the reserved `system` word
+/// for the work the application does on its own. The conversation is
+/// the one the work happens in, and the custom agent is the one it
+/// runs under.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMissionAttempt {
+    pub agent_mission_id: Uuid,
+    pub owner: String,
+    pub custom_agent_code: String,
+    pub conversation_id: Uuid,
+}

@@ -9,8 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMission, AgentMissionKind, Conversation, Credential, CustomAgent, DomainError, Part,
-    PartKind, RegisteredTool, Summary, Turn, TurnRole, tree,
+    AgentMission, AgentMissionAttempt, AgentMissionKind, Conversation, Credential, CustomAgent,
+    DomainError, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole, tree,
 };
 
 fn now() -> DateTime<Utc> {
@@ -637,4 +637,78 @@ fn agent_mission_accepts_a_well_formed_summary() {
         mission.mission_summary.as_deref(),
         Some("Annotated the demographics form.")
     );
+}
+
+// ---- agent mission attempts ----
+
+/// An attempt with no summary and a plain owner.
+fn bare_attempt() -> AgentMissionAttempt {
+    AgentMissionAttempt::for_repository(
+        id(1),
+        id(2),
+        "user1".to_string(),
+        "sdtm-reviewer".to_string(),
+        id(3),
+        now(),
+        now(),
+    )
+}
+
+#[test]
+fn an_attempt_keeps_its_work_its_owner_its_agent_and_its_conversation() {
+    let attempt = bare_attempt();
+
+    assert_eq!(attempt.agent_mission_id, id(2));
+    assert_eq!(attempt.owner, "user1");
+    assert_eq!(attempt.custom_agent_code, "sdtm-reviewer");
+    assert_eq!(attempt.conversation_id, id(3));
+}
+
+#[test]
+fn an_attempt_is_the_applications_own_only_when_it_is_the_reserved_word() {
+    let attempt = bare_attempt();
+    assert!(!attempt.is_system());
+
+    let system = AgentMissionAttempt::for_repository(
+        id(1),
+        id(2),
+        "system".to_string(),
+        "sdtm-reviewer".to_string(),
+        id(3),
+        now(),
+        now(),
+    );
+    assert!(system.is_system());
+}
+
+#[test]
+fn agent_mission_attempt_rejects_a_blank_owner() {
+    let err = AgentMissionAttempt::new(
+        id(1),
+        id(2),
+        "   ".to_string(),
+        "sdtm-reviewer".to_string(),
+        id(3),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, DomainError::EmptyOwner));
+}
+
+#[test]
+fn agent_mission_attempt_rejects_a_blank_custom_agent_code() {
+    let err = AgentMissionAttempt::new(
+        id(1),
+        id(2),
+        "user1".to_string(),
+        "  ".to_string(),
+        id(3),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, DomainError::EmptyCode));
 }

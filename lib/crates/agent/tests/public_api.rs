@@ -178,14 +178,27 @@ fn the_agent_mission_chain_compiles() {
 
     fn _agent_mission_usecase_new(
         missions: agent::AgentMissionRepo,
+        attempts: agent::AgentMissionAttemptRepo,
         projects: ProjectLookupImpl,
-    ) -> AgentMissionUsecase<agent::AgentMissionRepo, ProjectLookupImpl> {
-        AgentMissionUsecase::new(missions, projects)
+    ) -> AgentMissionUsecase<
+        agent::AgentMissionRepo,
+        agent::AgentMissionAttemptRepo,
+        ProjectLookupImpl,
+    > {
+        AgentMissionUsecase::new(missions, attempts, projects)
     }
 
     fn _agent_mission_service_new(
-        usecase: AgentMissionUsecase<agent::AgentMissionRepo, ProjectLookupImpl>,
-    ) -> AgentMissionServiceImpl<agent::AgentMissionRepo, ProjectLookupImpl> {
+        usecase: AgentMissionUsecase<
+            agent::AgentMissionRepo,
+            agent::AgentMissionAttemptRepo,
+            ProjectLookupImpl,
+        >,
+    ) -> AgentMissionServiceImpl<
+        agent::AgentMissionRepo,
+        agent::AgentMissionAttemptRepo,
+        ProjectLookupImpl,
+    > {
         AgentMissionServiceImpl::new(usecase)
     }
 
