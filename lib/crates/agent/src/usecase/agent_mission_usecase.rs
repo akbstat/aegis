@@ -172,36 +172,87 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
     }
 
     /// One attempt by its id.
+    ///
+    /// The attempt names a conversation, and a conversation's existence
+    /// is not open: the attempt is for the owner who holds it, or for
+    /// a leader of the project.
     pub async fn get_attempt(
         &self,
-        _actor: &Actor,
+        actor: &Actor,
         attempt_id: Uuid,
     ) -> Result<AgentMissionAttemptView, UsecaseError> {
         let attempt = self.attempts.find_by_id(attempt_id).await?;
+        self.ensure_may_see_attempt(actor, &attempt).await?;
         Ok(AgentMissionAttemptView::from(attempt))
     }
 
     /// The attempts made on one agent mission.
+    ///
+    /// A leader of the project sees all of them — who has worked on it,
+    /// and where. Anybody else sees only their own, and one owner
+    /// holds at most one attempt on an agent mission, so that listing
+    /// is at most one row: the conversations of other people are not
+    /// there to browse.
     pub async fn list_attempts(
         &self,
-        _actor: &Actor,
+        actor: &Actor,
         agent_mission_id: Uuid,
     ) -> Result<Vec<AgentMissionAttemptView>, UsecaseError> {
+        let agent_mission = self.missions.find_by_id(agent_mission_id).await?;
         let attempts = self.attempts.list_by_mission(agent_mission_id).await?;
+
+        if self
+            .projects
+            .is_leader(&agent_mission.project_code, &actor.user_code)
+            .await?
+        {
+            return Ok(attempts
+                .into_iter()
+                .map(AgentMissionAttemptView::from)
+                .collect());
+        }
         Ok(attempts
             .into_iter()
+            .filter(|attempt| attempt.owner == actor.user_code)
             .map(AgentMissionAttemptView::from)
             .collect())
     }
 
     /// Remove an attempt.
+    ///
+    /// The owner who holds it may remove it, and so may a leader of
+    /// the project: a work that was started and abandoned leaves
+    /// nothing behind.
     pub async fn delete_attempt(
         &self,
-        _actor: &Actor,
+        actor: &Actor,
         attempt_id: Uuid,
     ) -> Result<(), UsecaseError> {
+        let attempt = self.attempts.find_by_id(attempt_id).await?;
+        self.ensure_may_see_attempt(actor, &attempt).await?;
         self.attempts.delete(attempt_id).await?;
         Ok(())
+    }
+
+    /// The owner of the attempt, or a leader of the project, may see
+    /// it and may remove it.
+    async fn ensure_may_see_attempt(
+        &self,
+        actor: &Actor,
+        attempt: &crate::domain::AgentMissionAttempt,
+    ) -> Result<(), UsecaseError> {
+        if attempt.owner == actor.user_code {
+            return Ok(());
+        }
+        let agent_mission = self.missions.find_by_id(attempt.agent_mission_id).await?;
+        if self
+            .projects
+            .is_leader(&agent_mission.project_code, &actor.user_code)
+            .await?
+        {
+            return Ok(());
+        }
+        Err(UsecaseError::Forbidden)
     }
 }
 

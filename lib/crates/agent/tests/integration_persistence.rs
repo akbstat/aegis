@@ -1268,3 +1268,152 @@ async fn the_database_refuses_an_attempt_on_a_conversation_that_is_not_there() {
     })
     .await;
 }
+
+#[tokio::test]
+#[ignore]
+async fn removing_an_attempt_leaves_nothing_behind() {
+    with_pool(|pool| async move {
+        let missions = AgentMissionRepo::new(pool.clone());
+        let attempts = AgentMissionAttemptRepo::new(pool.clone());
+        let agents = CustomAgentRepo::new(pool.clone());
+        let conversations = ConversationRepo::new(pool.clone());
+
+        let conversation_id = Uuid::new_v4();
+        conversations
+            .create_conversation(NewConversation {
+                id: conversation_id,
+                owner_code: format!("user-{}", unique_suffix()),
+                title: "New conversation".into(),
+                system_turn_id: Uuid::new_v4(),
+                system_prompt: "Be brief.".into(),
+                created_at: now(),
+            })
+            .await
+            .expect("create the conversation");
+
+        let custom_agent_code = format!("sdtm-reviewer-{}", unique_suffix());
+        agents
+            .create(NewCustomAgent {
+                code: custom_agent_code.clone(),
+                description: "Reviews the SDTM programs.".into(),
+                preamble: "You review SDTM programs.".into(),
+                tools: vec![],
+                created_at: now(),
+            })
+            .await
+            .expect("create the custom agent");
+
+        let agent_mission_id = Uuid::new_v4();
+        missions
+            .create(NewAgentMission {
+                id: agent_mission_id,
+                project_code: format!("AEGIS-{}", unique_suffix()),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+                mission_summary: None,
+                created_at: now(),
+            })
+            .await
+            .expect("create the agent mission");
+
+        let attempt_id = Uuid::new_v4();
+        attempts
+            .create(NewAgentMissionAttempt {
+                id: attempt_id,
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code,
+                conversation_id,
+                created_at: now(),
+            })
+            .await
+            .expect("create the attempt");
+
+        attempts
+            .delete(attempt_id)
+            .await
+            .expect("remove the attempt");
+
+        let err = attempts
+            .find_by_id(attempt_id)
+            .await
+            .expect_err("the attempt is gone");
+        assert!(matches!(err, DomainError::AgentMissionAttemptNotFound));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn deleting_the_conversation_takes_the_attempts_made_in_it_with_it() {
+    with_pool(|pool| async move {
+        let missions = AgentMissionRepo::new(pool.clone());
+        let attempts = AgentMissionAttemptRepo::new(pool.clone());
+        let agents = CustomAgentRepo::new(pool.clone());
+        let conversations = ConversationRepo::new(pool.clone());
+
+        let conversation_id = Uuid::new_v4();
+        conversations
+            .create_conversation(NewConversation {
+                id: conversation_id,
+                owner_code: format!("user-{}", unique_suffix()),
+                title: "New conversation".into(),
+                system_turn_id: Uuid::new_v4(),
+                system_prompt: "Be brief.".into(),
+                created_at: now(),
+            })
+            .await
+            .expect("create the conversation");
+
+        let custom_agent_code = format!("sdtm-reviewer-{}", unique_suffix());
+        agents
+            .create(NewCustomAgent {
+                code: custom_agent_code.clone(),
+                description: "Reviews the SDTM programs.".into(),
+                preamble: "You review SDTM programs.".into(),
+                tools: vec![],
+                created_at: now(),
+            })
+            .await
+            .expect("create the custom agent");
+
+        let agent_mission_id = Uuid::new_v4();
+        missions
+            .create(NewAgentMission {
+                id: agent_mission_id,
+                project_code: format!("AEGIS-{}", unique_suffix()),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+                mission_summary: None,
+                created_at: now(),
+            })
+            .await
+            .expect("create the agent mission");
+
+        let attempt_id = Uuid::new_v4();
+        attempts
+            .create(NewAgentMissionAttempt {
+                id: attempt_id,
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code,
+                conversation_id,
+                created_at: now(),
+            })
+            .await
+            .expect("create the attempt");
+
+        conversations
+            .delete_conversation(conversation_id)
+            .await
+            .expect("delete the conversation");
+
+        // The attempt went with the conversation it happened in.
+        let err = attempts
+            .find_by_id(attempt_id)
+            .await
+            .expect_err("the attempt is gone");
+        assert!(matches!(err, DomainError::AgentMissionAttemptNotFound));
+    })
+    .await;
+}

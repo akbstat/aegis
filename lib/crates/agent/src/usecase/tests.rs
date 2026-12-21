@@ -2589,3 +2589,209 @@ async fn an_attempt_on_work_that_is_not_there_is_refused() {
 
     assert!(matches!(err, UsecaseError::Repository(_)));
 }
+
+#[tokio::test]
+async fn a_leader_of_the_project_sees_every_attempt_on_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    for owner in ["user1", "stranger1"] {
+        harness
+            .agent_mission_usecase
+            .create_attempt(
+                &actor(owner, Role::General),
+                CreateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner: owner.into(),
+                    custom_agent_code: "sdtm-reviewer".into(),
+                    conversation_id: uuid::Uuid::new_v4(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list_attempts(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    assert_eq!(views.len(), 2);
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_sees_only_their_own_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    for owner in ["user1", "stranger1"] {
+        harness
+            .agent_mission_usecase
+            .create_attempt(
+                &actor(owner, Role::General),
+                CreateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner: owner.into(),
+                    custom_agent_code: "sdtm-reviewer".into(),
+                    conversation_id: uuid::Uuid::new_v4(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list_attempts(&actor("stranger1", Role::General), agent_mission_id)
+        .await
+        .unwrap();
+
+    // The conversations of other people are not there to browse.
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].owner, "stranger1");
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_cannot_read_someone_elses_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_read_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, attempt.id);
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_remove_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap();
+
+    // A work that was started and abandoned leaves nothing behind.
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&general(), attempt.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_remove_any_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete_attempt(&general(), attempt.id)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_cannot_remove_someone_elses_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .delete_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}

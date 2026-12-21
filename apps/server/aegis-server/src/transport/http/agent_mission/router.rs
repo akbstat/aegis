@@ -9,7 +9,9 @@
 //! - `GET    /by-project/{project_code}`       list_agent_missions (?kind= filter)
 //! - `GET    /by-nature/{project_code}/{kind}/{mission_code}` get_agent_mission_by_nature
 //! - `POST   /by-mission/{id}/attempts`         create_agent_mission_attempt
+//! - `GET    /by-mission/{id}/attempts`         list_agent_mission_attempts
 //! - `GET    /attempts/{attempt_id}`             get_agent_mission_attempt
+//! - `DELETE /attempts/{attempt_id}`             delete_agent_mission_attempt
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -28,4 +30,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::get_agent_mission_by_nature))
         .routes(routes!(handlers::create_agent_mission_attempt))
         .routes(routes!(handlers::get_agent_mission_attempt))
+        .routes(routes!(handlers::list_agent_mission_attempts))
+        .routes(routes!(handlers::delete_agent_mission_attempt))
 }

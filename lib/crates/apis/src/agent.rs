@@ -891,4 +891,21 @@ pub trait AgentMissionService: Send + Sync {
         actor: &Actor,
         attempt_id: Uuid,
     ) -> Result<AgentMissionAttemptView, AgentApiError>;
+
+    /// The attempts made on one agent mission.
+    ///
+    /// A leader of the project sees all of them; anybody else sees
+    /// only their own.
+    async fn list_agent_mission_attempts(
+        &self,
+        actor: &Actor,
+        agent_mission_id: Uuid,
+    ) -> Result<Vec<AgentMissionAttemptView>, AgentApiError>;
+
+    /// Remove an attempt.
+    async fn delete_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        attempt_id: Uuid,
+    ) -> Result<(), AgentApiError>;
 }

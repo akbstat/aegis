@@ -3879,6 +3879,13 @@ impl From<apis::agent::AgentMissionAttemptView> for AgentMissionAttemptViewRespo
     }
 }
 
+/// List of the attempts made on one agent mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionAttemptListResponse {
+    pub attempts: Vec<AgentMissionAttemptViewResponse>,
+}
+
 /// Record an attempt: the work that has been started on an agent
 /// mission.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

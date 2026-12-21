@@ -862,4 +862,25 @@ where
         let view = self.usecase.get_attempt(actor, attempt_id).await?;
         Ok(agent_mission_attempt_view_from(view))
     }
+
+    async fn list_agent_mission_attempts(
+        &self,
+        actor: &Actor,
+        agent_mission_id: uuid::Uuid,
+    ) -> Result<Vec<AgentMissionAttemptView>, AgentApiError> {
+        let views = self.usecase.list_attempts(actor, agent_mission_id).await?;
+        Ok(views
+            .into_iter()
+            .map(agent_mission_attempt_view_from)
+            .collect())
+    }
+
+    async fn delete_agent_mission_attempt(
+        &self,
+        actor: &Actor,
+        attempt_id: uuid::Uuid,
+    ) -> Result<(), AgentApiError> {
+        self.usecase.delete_attempt(actor, attempt_id).await?;
+        Ok(())
+    }
 }

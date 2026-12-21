@@ -1751,6 +1751,20 @@ pub(crate) mod test_support {
         ) -> Result<apis::agent::AgentMissionAttemptView, apis::agent::AgentApiError> {
             unimplemented!()
         }
+        async fn list_agent_mission_attempts(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<Vec<apis::agent::AgentMissionAttemptView>, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_agent_mission_attempt(
+            &self,
+            _actor: &apis::agent::Actor,
+            _attempt_id: uuid::Uuid,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
     }
 
     #[async_trait]
