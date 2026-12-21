@@ -2,10 +2,11 @@
 
 Stores the conversation between a user and a model, the LLM credentials the
 application calls a model with, the custom agents the application
-initialises an agent from, and the register of the tools the client apps
-offer.
+initialises an agent from, the register of the tools the client apps offer,
+and the agent missions — the work the agent is set to do, and the attempts
+made on it.
 
-The crate is a business lib crate: domain → usecase → adapter, behind four
+The crate is a business lib crate: domain → usecase → adapter, behind five
 `apis::agent` ports.
 
 ## Layout
@@ -13,16 +14,22 @@ The crate is a business lib crate: domain → usecase → adapter, behind four
 ```
 src/
 ├── domain/                       pure types, invariants and ports. No I/O.
+│   ├── agent_mission.rs          the work the agent is set to do
+│   ├── agent_mission_attempt.rs  one attempt at that work
+│   ├── agent_mission_kind.rs     the kinds of work an agent mission covers
+│   ├── agent_mission_lookup.rs   the agent mission ports, and their input DTOs
 │   ├── conversation.rs           the conversation — the root of the turn tree
 │   ├── credential.rs             one LLM service the application can call
 │   ├── custom_agent.rs           a named, reusable configuration of the agent
 │   ├── registered_tool.rs        the record of a tool one client app registered
 │   ├── error.rs                  DomainError
+│   ├── project_lookup.rs         the narrow port for asking about a project
 │   ├── repository.rs             the outbound ports, and their input DTOs
 │   ├── summary.rs                the agent's account of the turns below a point
 │   ├── tree.rs                   the pure tree rules: paths, previews, summaries
 │   └── turn.rs                   turns and parts
 ├── usecase/                      orchestration of the ports.
+│   ├── agent_mission_usecase.rs  the agent mission and attempt rules
 │   ├── authority.rs              who may act: the permission policy
 │   ├── commands.rs               what the usecases are asked to do
 │   ├── conversation_usecase.rs   the conversation rules
@@ -34,7 +41,8 @@ src/
 │   └── test_support.rs           the in-memory fakes (test-only)
 └── adapter/                      concrete implementations.
     ├── persistence/postgres/     the *Repo adapters (SQLx runtime API)
-    └── facade/internal/          adapts the usecases to the apis::agent ports
+    ├── facade/internal/          adapts the usecases to the apis::agent ports
+    └── service/project.rs        bridges the shared project port into a domain port
 ```
 
 The vocabulary of the agent context is in the root
@@ -78,6 +86,23 @@ authenticated caller may read one, and writing one requires the admin or root
 role. Its code is its only identity, and it is what every operation addresses
 it by.
 
+An **agent mission** is the work the agent is set to do inside a project. It is
+named by its project, its kind and its code, and the three name it together
+and are unique together. Its kind is finer than the mission crate's: writing a
+specification and writing the programs that follow it are different work, and
+the agent is set to one of them at a time. It carries the **mission summary** —
+the agent's own account of what it did — which is absent while the work is
+still to be done.
+
+An **agent mission attempt** is the record of work actually done: who did it,
+under which custom agent, and in which conversation. It comes into existence
+when the work starts, so an agent mission with no attempt is one nobody has
+begun. One owner holds one attempt on one agent mission. The attempt lives
+here rather than in the mission crate, and that is the point: the conversation
+and the custom agent are this crate's own tables, so the attempt's links to
+them are real foreign keys — checked by the database, and saying what is
+missing when they are refused.
+
 The agent itself runs in the desktop app. This crate stores; it never calls a
 model.
 
@@ -104,10 +129,14 @@ a database, or drop the agent's tables and the migration rows by hand:
 ```bash
 psql "$AEGIS_DATABASE_URL" -c \
   'DROP TABLE IF EXISTS agent_summaries, agent_parts, agent_turns, agent_conversations, agent_credentials,
-                           agent_custom_agents,
+                           agent_custom_agents, agent_registered_tools,
+                           agent_mission_attempts, agent_missions,
                            summaries, parts, turns, conversations, credentials CASCADE;
    DROP FUNCTION IF EXISTS agent_credentials_set_updated_at(), agent_conversations_set_updated_at(),
                           agent_custom_agents_set_updated_at(),
+                          agent_registered_tools_set_updated_at(),
+                          agent_missions_set_updated_at(),
+                          agent_mission_attempts_set_updated_at(),
                           credentials_set_updated_at(), conversations_set_updated_at();
    DELETE FROM _sqlx_migrations WHERE version IN (20261201052142, 20261214063941);'
 ```
@@ -125,15 +154,18 @@ whatever database that points at — use a disposable test database, never the
 server's `AEGIS_DATABASE_URL`.
 
 ```rust
-use agent::{ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
+use agent::{AgentMissionAttemptRepo, AgentMissionRepo, AgentMissionServiceImpl, AgentMissionUsecase,
+            ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
             CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
-            CustomAgentUsecase, RegisteredToolRepo, RegisteredToolServiceImpl,
+            CustomAgentUsecase, ProjectLookupImpl, RegisteredToolRepo, RegisteredToolServiceImpl,
             RegisteredToolUsecase};
 
 let conversations = ConversationRepo::new(pool.clone());
 let credentials = CredentialRepo::new(pool.clone());
 let custom_agents = CustomAgentRepo::new(pool.clone());
-let registered_tools = RegisteredToolRepo::new(pool);
+let registered_tools = RegisteredToolRepo::new(pool.clone());
+let agent_missions = AgentMissionRepo::new(pool.clone());
+let agent_mission_attempts = AgentMissionAttemptRepo::new(pool);
 let conversation_service = ConversationServiceImpl::new(ConversationUsecase::new(
     conversations,
     credentials.clone(),
@@ -143,6 +175,13 @@ let custom_agent_service =
     CustomAgentServiceImpl::new(CustomAgentUsecase::new(custom_agents));
 let registered_tool_service =
     RegisteredToolServiceImpl::new(RegisteredToolUsecase::new(registered_tools));
+// The agent missions ask whether the project exists and who leads it,
+// so they need the shared project port bridged into a domain port.
+let agent_mission_service = AgentMissionServiceImpl::new(AgentMissionUsecase::new(
+    agent_missions,
+    agent_mission_attempts,
+    ProjectLookupImpl::new(projects),
+));
 ```
 
 ## Adding a migration

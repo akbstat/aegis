@@ -26,3 +26,15 @@ a rule for which of two records wins when they disagree. That is worth doing
 when something needs the agent mission itself — a schedule that outlives the
 desktop, an audit of what was asked of the agent — and not in anticipation of
 one.
+
+**Superseded by [ADR 0024](0024-the-agent-mission-is-stored.md): the agent
+mission is stored.** The reasoning above still holds — the queue stays the
+desktop's, and the controller is not the server's — but the conclusion about
+the agent mission itself no longer does. The agent mission is now a stored
+thing in the `agent` crate, beside the conversation, with the work done on it
+recorded as attempts. The cost named above — "a rule for which of two records
+wins when they disagree" — is answered there: the mission and the agent
+mission answer different questions, so nothing is written twice and there is
+nothing to disagree about. The reason the reversal is possible at all is the
+thing the note could not do: the attempt's link to the conversation is a real
+foreign key, because the conversation is now its own crate's table.
