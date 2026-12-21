@@ -91,4 +91,53 @@ impl AgentMissionRepository for AgentMissionRepo {
 
         Ok(AgentMission::try_from(row)?)
     }
+
+    async fn find_by_natural_key(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
+    ) -> Result<AgentMission, DomainError> {
+        let row: AgentMissionRow = sqlx::query_as(
+            "SELECT id, project_code, mission_kind, mission_code, mission_summary, \
+             created_at, updated_at \
+             FROM agent_missions \
+             WHERE project_code = $1 AND mission_kind = $2 AND mission_code = $3",
+        )
+        .bind(project_code)
+        .bind(mission_kind.as_str())
+        .bind(mission_code)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|err| map_db_error(err, None))?
+        .ok_or(DomainError::AgentMissionNotFound)?;
+
+        Ok(AgentMission::try_from(row)?)
+    }
+
+    async fn list_by_project(
+        &self,
+        project_code: &str,
+        mission_kind: Option<AgentMissionKind>,
+    ) -> Result<Vec<AgentMission>, DomainError> {
+        // The kind is optional, so the statement is built rather than
+        // written out twice.
+        let mut qb = sqlx::QueryBuilder::new(
+            "SELECT id, project_code, mission_kind, mission_code, mission_summary, \
+             created_at, updated_at \
+             FROM agent_missions WHERE project_code = ",
+        );
+        qb.push_bind(project_code);
+        if let Some(kind) = mission_kind {
+            qb.push(" AND mission_kind = ").push_bind(kind.as_str());
+        }
+
+        let rows: Vec<AgentMissionRow> = qb
+            .build_query_as::<AgentMissionRow>()
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|err| map_db_error(err, None))?;
+
+        rows.into_iter().map(AgentMission::try_from).collect()
+    }
 }

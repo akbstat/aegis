@@ -3839,6 +3839,13 @@ impl From<apis::agent::AgentMissionView> for AgentMissionViewResponse {
     }
 }
 
+/// List of a project's agent missions.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionListResponse {
+    pub agent_missions: Vec<AgentMissionViewResponse>,
+}
+
 /// Add an agent mission: the work the agent is set to do.
 ///
 /// The kind is captured as a `String` at the wire so a malformed value

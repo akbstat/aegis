@@ -2257,3 +2257,150 @@ async fn an_agent_mission_is_readable_by_any_authenticated_caller() {
     assert_eq!(read.id, created.id);
     assert_eq!(read.mission_code, "DEMOG");
 }
+
+#[tokio::test]
+async fn the_list_is_ordered_by_project_then_kind_then_code() {
+    let harness = Harness::new();
+    for (kind, code) in [
+        (AgentMissionKind::AdamSpec, "ZZ"),
+        (AgentMissionKind::Crf, "DEMOG"),
+        (AgentMissionKind::Crf, "AE"),
+        (AgentMissionKind::SdtmSpec, "DM"),
+    ] {
+        harness
+            .agent_mission_usecase
+            .create(
+                &general(),
+                CreateAgentMission {
+                    project_code: "AEGIS-1".into(),
+                    mission_kind: kind,
+                    mission_code: code.into(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", None)
+        .await
+        .unwrap();
+
+    let seen: Vec<(AgentMissionKind, &str)> = views
+        .iter()
+        .map(|v| (v.mission_kind, v.mission_code.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (AgentMissionKind::Crf, "AE"),
+            (AgentMissionKind::Crf, "DEMOG"),
+            (AgentMissionKind::SdtmSpec, "DM"),
+            (AgentMissionKind::AdamSpec, "ZZ"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_list_can_be_narrowed_to_one_kind() {
+    let harness = Harness::new();
+    for (kind, code) in [
+        (AgentMissionKind::Crf, "DEMOG"),
+        (AgentMissionKind::SdtmSpec, "DM"),
+    ] {
+        harness
+            .agent_mission_usecase
+            .create(
+                &general(),
+                CreateAgentMission {
+                    project_code: "AEGIS-1".into(),
+                    mission_kind: kind,
+                    mission_code: code.into(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", Some(AgentMissionKind::SdtmSpec))
+        .await
+        .unwrap();
+
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].mission_kind, AgentMissionKind::SdtmSpec);
+    assert_eq!(views[0].mission_code, "DM");
+}
+
+#[tokio::test]
+async fn the_list_of_a_project_that_holds_no_work_is_empty() {
+    let harness = Harness::new();
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", None)
+        .await
+        .unwrap();
+
+    assert!(views.is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_mission_is_readable_by_its_project_kind_and_code() {
+    let harness = Harness::new();
+    let created = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get_by_natural_key(
+            &general(),
+            "AEGIS-1",
+            AgentMissionKind::SdtmProgramming,
+            "DM",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, created.id);
+    assert_eq!(read.mission_code, "DM");
+}
+
+#[tokio::test]
+async fn the_wrong_kind_does_not_find_the_work() {
+    let harness = Harness::new();
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // The specification and the programming job are two kinds of work,
+    // and the same code under the other kind is a different one.
+    let err = harness
+        .agent_mission_usecase
+        .get_by_natural_key(&general(), "AEGIS-1", AgentMissionKind::SdtmSpec, "DM")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}

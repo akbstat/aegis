@@ -991,3 +991,70 @@ async fn the_database_refuses_a_blank_agent_mission_code() {
     })
     .await;
 }
+
+#[tokio::test]
+#[ignore]
+async fn the_agent_missions_of_a_project_are_readable_and_narrowable_by_kind() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+
+        for (kind, code) in [
+            (AgentMissionKind::Crf, "DEMOG"),
+            (AgentMissionKind::SdtmSpec, "DM"),
+            (AgentMissionKind::SdtmProgramming, "DM"),
+        ] {
+            repo.create(NewAgentMission {
+                id: Uuid::new_v4(),
+                project_code: project_code.clone(),
+                mission_kind: kind,
+                mission_code: code.into(),
+                mission_summary: None,
+                created_at: now(),
+            })
+            .await
+            .expect("create the agent mission");
+        }
+
+        let all = repo
+            .list_by_project(&project_code, None)
+            .await
+            .expect("list the project's agent missions");
+        assert_eq!(all.len(), 3);
+
+        let narrowed = repo
+            .list_by_project(&project_code, Some(AgentMissionKind::SdtmProgramming))
+            .await
+            .expect("list the project's SDTM programming agent missions");
+        assert_eq!(narrowed.len(), 1);
+        assert_eq!(narrowed[0].mission_kind, AgentMissionKind::SdtmProgramming);
+
+        let found = repo
+            .find_by_natural_key(&project_code, AgentMissionKind::SdtmSpec, "DM")
+            .await
+            .expect("read the agent mission by its natural key");
+        assert_eq!(found.mission_kind, AgentMissionKind::SdtmSpec);
+        assert_eq!(found.mission_code, "DM");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn an_agent_mission_that_is_not_there_is_not_found() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+
+        let err = repo
+            .find_by_natural_key(
+                &format!("AEGIS-{}", unique_suffix()),
+                AgentMissionKind::Crf,
+                "NOTHING",
+            )
+            .await
+            .expect_err("the agent mission is not there");
+
+        assert!(matches!(err, DomainError::AgentMissionNotFound));
+    })
+    .await;
+}

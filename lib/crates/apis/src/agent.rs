@@ -298,7 +298,7 @@ pub struct RegisteredToolList {
 /// Mirrors `agent::domain::AgentMissionKind`. The two enums are kept
 /// in sync layer by layer — adapter implementations convert losslessly
 /// via the matching `From` impls in the agent crate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentMissionKind {
     Crf,
     SdtmSpec,
@@ -531,6 +531,16 @@ pub struct CreateAgentMissionRequest {
     pub project_code: String,
     pub mission_kind: AgentMissionKind,
     pub mission_code: String,
+}
+
+/// Query for [`AgentMissionService::list_agent_missions`].
+///
+/// The kind narrows the list to one kind of work. It is absent for
+/// every kind the project holds.
+#[derive(Debug, Clone)]
+pub struct ListAgentMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: Option<AgentMissionKind>,
 }
 
 /// Outbound port for the conversation tree.
@@ -802,5 +812,25 @@ pub trait AgentMissionService: Send + Sync {
         &self,
         actor: &Actor,
         agent_mission_id: Uuid,
+    ) -> Result<AgentMissionView, AgentApiError>;
+
+    /// The agent missions of a project, optionally of one kind only.
+    ///
+    /// The list is ordered the same way every time: by project, then
+    /// kind, then code.
+    async fn list_agent_missions(
+        &self,
+        actor: &Actor,
+        req: ListAgentMissionsRequest,
+    ) -> Result<Vec<AgentMissionView>, AgentApiError>;
+
+    /// One agent mission by the project, the kind and the code that
+    /// name it.
+    async fn get_agent_mission_by_nature(
+        &self,
+        actor: &Actor,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
     ) -> Result<AgentMissionView, AgentApiError>;
 }

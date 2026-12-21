@@ -14,7 +14,9 @@
 use apis::agent::Actor;
 use uuid::Uuid;
 
-use crate::domain::{AgentMissionRepository, DomainError, NewAgentMission, ProjectLookup};
+use crate::domain::{
+    AgentMissionKind, AgentMissionRepository, DomainError, NewAgentMission, ProjectLookup,
+};
 use crate::usecase::commands::CreateAgentMission;
 use crate::usecase::error::UsecaseError;
 use crate::usecase::views::AgentMissionView;
@@ -40,6 +42,53 @@ impl<M: AgentMissionRepository, P: ProjectLookup> AgentMissionUsecase<M, P> {
     ) -> Result<AgentMissionView, UsecaseError> {
         let agent_mission = self.missions.find_by_id(agent_mission_id).await?;
         Ok(AgentMissionView::from(agent_mission))
+    }
+
+    /// One agent mission by the three things that name it.
+    ///
+    /// The identifier is not the only handle on a piece of work: the
+    /// project, the kind and the code name it too, and that is how the
+    /// mission crate names its work as well.
+    pub async fn get_by_natural_key(
+        &self,
+        _actor: &Actor,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
+    ) -> Result<AgentMissionView, UsecaseError> {
+        let agent_mission = self
+            .missions
+            .find_by_natural_key(project_code, mission_kind, mission_code)
+            .await?;
+        Ok(AgentMissionView::from(agent_mission))
+    }
+
+    /// The agent missions of a project, optionally of one kind only.
+    ///
+    /// The order is the usecase's guarantee rather than the
+    /// repository's: the same set is presented in the same sequence
+    /// every time, whichever backend answers.
+    pub async fn list(
+        &self,
+        _actor: &Actor,
+        project_code: &str,
+        mission_kind: Option<AgentMissionKind>,
+    ) -> Result<Vec<AgentMissionView>, UsecaseError> {
+        let mut agent_missions = self
+            .missions
+            .list_by_project(project_code, mission_kind)
+            .await?;
+        agent_missions.sort_by(|a, b| {
+            (&a.project_code, a.mission_kind, &a.mission_code).cmp(&(
+                &b.project_code,
+                b.mission_kind,
+                &b.mission_code,
+            ))
+        });
+        Ok(agent_missions
+            .into_iter()
+            .map(AgentMissionView::from)
+            .collect())
     }
 
     /// Add an agent mission: the work the agent is set to do.

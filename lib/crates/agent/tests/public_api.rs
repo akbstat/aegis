@@ -17,7 +17,7 @@ use agent::{
 };
 use apis::agent::{
     AgentMissionService, ConversationService, CredentialService, CustomAgentService,
-    RegisteredToolService,
+    ListAgentMissionsRequest, RegisteredToolService,
 };
 
 use uuid::Uuid;
@@ -152,6 +152,21 @@ fn the_ports_are_object_safe() {
 fn the_agent_mission_ports_are_object_safe() {
     fn _takes_project_lookup(_lookup: Box<dyn ProjectLookup>) {}
     fn _takes_agent_mission_service(_service: Box<dyn AgentMissionService>) {}
+}
+
+// the agent mission's request types have the shape the crate documents
+#[test]
+fn the_agent_mission_requests_have_the_expected_field_shape() {
+    let req = ListAgentMissionsRequest {
+        project_code: "AEGIS-1".into(),
+        mission_kind: Some(apis::agent::AgentMissionKind::SdtmProgramming),
+    };
+
+    assert_eq!(req.project_code, "AEGIS-1");
+    assert_eq!(
+        req.mission_kind,
+        Some(apis::agent::AgentMissionKind::SdtmProgramming)
+    );
 }
 
 // the agent mission's constructor chain

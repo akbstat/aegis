@@ -15,7 +15,7 @@ use super::error::DomainError;
 /// So there is no plain "sdtm" agent mission: an SDTM agent mission is
 /// either a specification or a programming job, and an ADaM agent
 /// mission is likewise one or the other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentMissionKind {
     Crf,
     SdtmSpec,

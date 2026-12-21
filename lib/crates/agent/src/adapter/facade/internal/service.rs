@@ -10,10 +10,10 @@ use apis::agent::{
     CreateAgentMissionRequest, CreateConversationRequest, CreateCredentialRequest,
     CreateCustomAgentRequest, CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList,
     CredentialService, CredentialView, CustomAgentList, CustomAgentService, CustomAgentView,
-    ForkRequest, PartData, PartKind, PartView, RecordReplyRequest, RegisteredToolList,
-    RegisteredToolService, RegisteredToolView, SendMessageRequest, SetSystemPromptRequest,
-    SummaryView, SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest,
-    UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
+    ForkRequest, ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest,
+    RegisteredToolList, RegisteredToolService, RegisteredToolView, SendMessageRequest,
+    SetSystemPromptRequest, SummaryView, SwitchBranchRequest, TurnRole, TurnView,
+    UpdateCredentialRequest, UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
 };
 use async_trait::async_trait;
 
@@ -768,6 +768,41 @@ where
         agent_mission_id: uuid::Uuid,
     ) -> Result<AgentMissionView, AgentApiError> {
         let view = self.usecase.get(actor, agent_mission_id).await?;
+        Ok(agent_mission_view_from(view))
+    }
+
+    async fn list_agent_missions(
+        &self,
+        actor: &Actor,
+        req: ListAgentMissionsRequest,
+    ) -> Result<Vec<AgentMissionView>, AgentApiError> {
+        let views = self
+            .usecase
+            .list(
+                actor,
+                &req.project_code,
+                req.mission_kind.map(from_api_agent_mission_kind),
+            )
+            .await?;
+        Ok(views.into_iter().map(agent_mission_view_from).collect())
+    }
+
+    async fn get_agent_mission_by_nature(
+        &self,
+        actor: &Actor,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
+    ) -> Result<AgentMissionView, AgentApiError> {
+        let view = self
+            .usecase
+            .get_by_natural_key(
+                actor,
+                project_code,
+                from_api_agent_mission_kind(mission_kind),
+                mission_code,
+            )
+            .await?;
         Ok(agent_mission_view_from(view))
     }
 }

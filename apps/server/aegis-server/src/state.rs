@@ -1721,6 +1721,22 @@ pub(crate) mod test_support {
         ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
             unimplemented!()
         }
+        async fn list_agent_missions(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::ListAgentMissionsRequest,
+        ) -> Result<Vec<apis::agent::AgentMissionView>, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_agent_mission_by_nature(
+            &self,
+            _actor: &apis::agent::Actor,
+            _project_code: &str,
+            _mission_kind: apis::agent::AgentMissionKind,
+            _mission_code: &str,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
     }
 
     #[async_trait]

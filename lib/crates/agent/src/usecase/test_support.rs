@@ -13,12 +13,12 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMission, AgentMissionRepository, Conversation, ConversationRepository, Credential,
-    CredentialRepository, CredentialUpdate, CustomAgent, CustomAgentRepository, CustomAgentUpdate,
-    DomainError, NewAgentMission, NewAgentTurn, NewConversation, NewCredential, NewCustomAgent,
-    NewForkedTurn, NewRegisteredTool, NewSummary, NewUserTurn, Part, PartKind, ProjectLookup,
-    RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate, Summary, Turn, TurnRole,
-    branch_text,
+    AgentMission, AgentMissionKind, AgentMissionRepository, Conversation, ConversationRepository,
+    Credential, CredentialRepository, CredentialUpdate, CustomAgent, CustomAgentRepository,
+    CustomAgentUpdate, DomainError, NewAgentMission, NewAgentTurn, NewConversation, NewCredential,
+    NewCustomAgent, NewForkedTurn, NewRegisteredTool, NewSummary, NewUserTurn, Part, PartKind,
+    ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate, Summary, Turn,
+    TurnRole, branch_text,
 };
 use crate::usecase::{
     AgentMissionUsecase, ConversationUsecase, CredentialUsecase, CustomAgentUsecase,
@@ -761,6 +761,42 @@ impl AgentMissionRepository for FakeAgentMissions {
             .find(|m| m.id == id)
             .cloned()
             .ok_or(DomainError::AgentMissionNotFound)
+    }
+
+    async fn find_by_natural_key(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
+    ) -> Result<AgentMission, DomainError> {
+        let store = self.store.lock().unwrap();
+        store
+            .agent_missions
+            .iter()
+            .find(|m| {
+                m.project_code == project_code
+                    && m.mission_kind == mission_kind
+                    && m.mission_code == mission_code
+            })
+            .cloned()
+            .ok_or(DomainError::AgentMissionNotFound)
+    }
+
+    async fn list_by_project(
+        &self,
+        project_code: &str,
+        mission_kind: Option<AgentMissionKind>,
+    ) -> Result<Vec<AgentMission>, DomainError> {
+        let store = self.store.lock().unwrap();
+        Ok(store
+            .agent_missions
+            .iter()
+            .filter(|m| {
+                m.project_code == project_code
+                    && mission_kind.is_none_or(|kind| m.mission_kind == kind)
+            })
+            .cloned()
+            .collect())
     }
 }
 

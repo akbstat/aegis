@@ -33,4 +33,23 @@ pub trait AgentMissionRepository: Send + Sync {
 
     /// One agent mission by its id.
     async fn find_by_id(&self, id: Uuid) -> Result<AgentMission, DomainError>;
+
+    /// One agent mission by the project, the kind and the code that
+    /// name it.
+    async fn find_by_natural_key(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        mission_code: &str,
+    ) -> Result<AgentMission, DomainError>;
+
+    /// The agent missions of a project, optionally of one kind only.
+    ///
+    /// The rows come back in whatever order the backend answers in;
+    /// the order the usecase presents them in is the usecase's own.
+    async fn list_by_project(
+        &self,
+        project_code: &str,
+        mission_kind: Option<AgentMissionKind>,
+    ) -> Result<Vec<AgentMission>, DomainError>;
 }
