@@ -41,7 +41,7 @@ use domain_model::{
     SdtmVariableRepoPg, SdtmVersionRepoPg,
 };
 use mission::{
-    AgentNoteRepo, AssigneeRepo, IssueRepo, MissionRepo, MissionServiceImpl,
+    AssigneeRepo, IssueRepo, MissionRepo, MissionServiceImpl,
     ProjectLookupImpl as MissionProjectLookupImpl, UserLookupImpl as MissionUserLookupImpl,
 };
 use sdtm_project::{
@@ -405,7 +405,6 @@ fn build_mission_service(
     let mission_repo = Arc::new(MissionRepo::new(pool.clone()));
     let assignee_repo = Arc::new(AssigneeRepo::new(pool.clone()));
     let issue_repo = Arc::new(IssueRepo::new(pool.clone()));
-    let agent_note_repo = Arc::new(AgentNoteRepo::new(pool));
     let projects = Arc::new(MissionProjectLookupImpl::new(project));
     let users = Arc::new(MissionUserLookupImpl::new(user));
     Arc::new(MissionServiceImpl::from_repos(
@@ -414,6 +413,5 @@ fn build_mission_service(
         projects,
         users,
         issue_repo,
-        agent_note_repo,
     ))
 }

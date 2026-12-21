@@ -624,41 +624,6 @@ pub(crate) mod test_support {
         ) -> Result<apis::mission::IssueView, apis::mission::MissionApiError> {
             unimplemented!()
         }
-        async fn list_agent_notes_by_mission(
-            &self,
-            _req: apis::mission::ListAgentNotesByMissionRequest,
-        ) -> Result<Vec<apis::mission::AgentNoteSummaryView>, apis::mission::MissionApiError>
-        {
-            unimplemented!()
-        }
-        async fn get_agent_note_by_id(
-            &self,
-            _note_id: i64,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn create_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _req: apis::mission::CreateAgentNoteRequest,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn update_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _note_id: i64,
-            _req: apis::mission::UpdateAgentNoteRequest,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn delete_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _note_id: i64,
-        ) -> Result<(), apis::mission::MissionApiError> {
-            unimplemented!()
-        }
     }
 
     /// Null CRF service for tests that don't exercise the

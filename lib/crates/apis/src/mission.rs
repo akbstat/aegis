@@ -12,7 +12,6 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use thiserror::Error;
-use uuid::Uuid;
 
 /// Mission flavour — what kind of clinical-programming work the
 /// mission is for.
@@ -98,9 +97,6 @@ pub enum MissionApiError {
     #[error("issue not found")]
     IssueNotFound,
 
-    #[error("mission agent note not found")]
-    AgentNoteNotFound,
-
     #[error("mission not found for issue {0}")]
     MissionNotFoundForIssue(i64),
 
@@ -175,59 +171,6 @@ pub struct AppendCommentRequest {
 pub struct ListIssuesByMissionRequest {
     pub mission_id: i64,
     pub state: Option<IssueState>,
-}
-
-/// An agent's working note on a mission, *without* its content.
-///
-/// A note's content can be large, so listing a mission's notes
-/// carries only the conversation each note came from and when. The
-/// content itself comes from [`MissionService::get_agent_note_by_id`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentNoteSummaryView {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// An agent's working note on a mission, including its content.
-///
-/// `conversation_id` names the conversation the agent worked in — the
-/// conversation that produced the note.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentNoteView {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub content: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// Input for [`MissionService::create_agent_note`]. The conversation
-/// the agent worked in is named here; the mission crate treats the
-/// identifier as opaque.
-#[derive(Debug, Clone)]
-pub struct CreateAgentNoteRequest {
-    pub mission_id: i64,
-    pub conversation_id: Uuid,
-    pub content: String,
-}
-
-/// Input for [`MissionService::update_agent_note`]. Only the content
-/// is mutable — the conversation and the mission are not.
-#[derive(Debug, Clone)]
-pub struct UpdateAgentNoteRequest {
-    pub content: String,
-}
-
-/// Query for [`MissionService::list_agent_notes_by_mission`].
-#[derive(Debug, Clone)]
-pub struct ListAgentNotesByMissionRequest {
-    pub mission_id: i64,
 }
 
 /// Safe projection of an `Assignee` aggregate.
@@ -399,32 +342,4 @@ pub trait MissionService: Send + Sync {
         issue_id: i64,
         req: AppendCommentRequest,
     ) -> Result<IssueView, MissionApiError>;
-
-    // ---- mission agent notes ----
-    //
-    // Reading a note is open to any authenticated caller, so the two
-    // read methods carry no actor. Writing one is gated on the
-    // caller being a project leader or a mission assignee.
-
-    async fn list_agent_notes_by_mission(
-        &self,
-        req: ListAgentNotesByMissionRequest,
-    ) -> Result<Vec<AgentNoteSummaryView>, MissionApiError>;
-
-    async fn get_agent_note_by_id(&self, note_id: i64) -> Result<AgentNoteView, MissionApiError>;
-
-    async fn create_agent_note(
-        &self,
-        actor: &Actor,
-        req: CreateAgentNoteRequest,
-    ) -> Result<AgentNoteView, MissionApiError>;
-
-    async fn update_agent_note(
-        &self,
-        actor: &Actor,
-        note_id: i64,
-        req: UpdateAgentNoteRequest,
-    ) -> Result<AgentNoteView, MissionApiError>;
-
-    async fn delete_agent_note(&self, actor: &Actor, note_id: i64) -> Result<(), MissionApiError>;
 }

@@ -1,8 +1,7 @@
 use super::{
-    AssigneeNew, DomainError, IssueComment, IssueState, Mission, MissionAgentNote, MissionIssue,
-    MissionKind, MissionRole, assignees_within_mission_are_unique,
+    AssigneeNew, DomainError, IssueComment, IssueState, Mission, MissionIssue, MissionKind,
+    MissionRole, assignees_within_mission_are_unique,
 };
-use uuid::Uuid;
 
 #[test]
 fn mission_kind_round_trip() {
@@ -192,26 +191,4 @@ fn mission_issue_new_accepts_valid() {
 
 fn now() -> chrono::DateTime<chrono::Utc> {
     chrono::Utc::now()
-}
-
-#[test]
-fn agent_note_accepts_a_well_formed_note() {
-    let conversation_id = Uuid::new_v4();
-    let n = MissionAgentNote::new(
-        1,
-        7,
-        conversation_id,
-        "Fixed the AE form's date picker.".into(),
-        now(),
-        now(),
-    )
-    .unwrap();
-    assert_eq!(n.conversation_id, conversation_id);
-    assert_eq!(n.mission_id, 7);
-}
-
-#[test]
-fn agent_note_rejects_empty_content() {
-    let err = MissionAgentNote::new(1, 7, Uuid::new_v4(), "   ".into(), now(), now()).unwrap_err();
-    assert!(matches!(err, DomainError::EmptyAgentNoteContent));
 }

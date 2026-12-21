@@ -10,10 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sqlx::PgPool;
 
-use mission::domain::{AssigneeNew, MissionAgentNoteNew, MissionKind, MissionNew, MissionRole};
+use mission::domain::{AssigneeNew, MissionKind, MissionNew, MissionRole};
 use mission::{
-    AgentNoteRepo, AssigneeRepo, AssigneeRepository, DomainError, IssueRepo,
-    MissionAgentNoteRepository, MissionIssueRepository, MissionRepo, MissionRepository,
+    AssigneeRepo, AssigneeRepository, DomainError, IssueRepo, MissionIssueRepository, MissionRepo,
+    MissionRepository,
 };
 
 async fn with_pool<F, Fut, T>(f: F) -> T
@@ -570,136 +570,6 @@ async fn mission_delete_cascades_to_issues() {
         assert!(
             matches!(after, DomainError::MissionIssueNotFound),
             "expected MissionIssueNotFound, got {after:?}"
-        );
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "requires AEGIS_TEST_DATABASE_URL"]
-async fn agent_note_create_find_list_update_delete_round_trip() {
-    with_pool(|pool| async move {
-        let missions = MissionRepo::new(pool.clone());
-        let notes = AgentNoteRepo::new(pool);
-        let mission = missions
-            .create(MissionNew {
-                project_code: "prj1".into(),
-                mission_kind: MissionKind::Tfl,
-                mission_code: unique_code("note-round-trip"),
-                assignees: vec![],
-            })
-            .await
-            .expect("create mission");
-
-        let conversation_id = uuid::Uuid::new_v4();
-        let note = notes
-            .create(MissionAgentNoteNew {
-                mission_id: mission.id,
-                conversation_id,
-                content: "Fixed the AE form's date picker.".into(),
-            })
-            .await
-            .expect("create agent note");
-        assert_eq!(note.conversation_id, conversation_id);
-
-        let found = notes.find_by_id(note.id).await.expect("find by id");
-        assert_eq!(found.content, "Fixed the AE form's date picker.");
-        assert_eq!(found.conversation_id, conversation_id);
-
-        let listed = notes
-            .list_by_mission(mission.id)
-            .await
-            .expect("list by mission");
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].conversation_id, conversation_id);
-
-        let updated = notes
-            .update_content(note.id, "Corrected: the picker took an ISO date.".into())
-            .await
-            .expect("update content");
-        assert_eq!(updated.content, "Corrected: the picker took an ISO date.");
-        // The conversation the note names is fixed at creation.
-        assert_eq!(updated.conversation_id, conversation_id);
-
-        notes.delete(note.id).await.expect("delete agent note");
-        let after = notes
-            .find_by_id(note.id)
-            .await
-            .expect_err("note gone after delete");
-        assert!(
-            matches!(after, DomainError::AgentNoteNotFound),
-            "expected AgentNoteNotFound, got {after:?}"
-        );
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "requires AEGIS_TEST_DATABASE_URL"]
-async fn agent_note_create_rejects_blank_content() {
-    with_pool(|pool| async move {
-        let missions = MissionRepo::new(pool.clone());
-        let notes = AgentNoteRepo::new(pool);
-        let mission = missions
-            .create(MissionNew {
-                project_code: "prj1".into(),
-                mission_kind: MissionKind::Tfl,
-                mission_code: unique_code("note-create"),
-                assignees: vec![],
-            })
-            .await
-            .expect("create mission");
-
-        let err = notes
-            .create(MissionAgentNoteNew {
-                mission_id: mission.id,
-                conversation_id: uuid::Uuid::new_v4(),
-                content: "  ".into(),
-            })
-            .await
-            .expect_err("blank content rejected");
-        assert!(
-            matches!(err, DomainError::EmptyAgentNoteContent),
-            "expected EmptyAgentNoteContent, got {err:?}"
-        );
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "requires AEGIS_TEST_DATABASE_URL"]
-async fn mission_delete_cascades_to_agent_notes() {
-    with_pool(|pool| async move {
-        let missions = MissionRepo::new(pool.clone());
-        let notes = AgentNoteRepo::new(pool);
-        let mission = missions
-            .create(MissionNew {
-                project_code: "prj1".into(),
-                mission_kind: MissionKind::Adam,
-                mission_code: unique_code("note-cascade"),
-                assignees: vec![],
-            })
-            .await
-            .expect("create mission");
-
-        let note = notes
-            .create(MissionAgentNoteNew {
-                mission_id: mission.id,
-                conversation_id: uuid::Uuid::new_v4(),
-                content: "note".into(),
-            })
-            .await
-            .expect("create agent note");
-
-        missions.delete(mission.id).await.expect("delete mission");
-
-        let after = notes
-            .find_by_id(note.id)
-            .await
-            .expect_err("note gone after parent delete");
-        assert!(
-            matches!(after, DomainError::AgentNoteNotFound),
-            "expected AgentNoteNotFound, got {after:?}"
         );
     })
     .await

@@ -12,8 +12,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
 use crate::domain::{
-    Assignee, AssigneeNew, AssigneeRepository, DomainError, IssueComment, Mission,
-    MissionAgentNote, MissionAgentNoteNew, MissionAgentNoteRepository, MissionIssue,
+    Assignee, AssigneeNew, AssigneeRepository, DomainError, IssueComment, Mission, MissionIssue,
     MissionIssueNew, MissionIssueRepository, MissionKind, MissionNew, MissionRepository,
     MissionRole, ProjectLookup, UserLookup,
 };
@@ -357,90 +356,6 @@ impl MissionIssueRepository for FakeIssueRepo {
         i.comments.push(comment);
         i.updated_at = Utc::now();
         Ok(i.clone())
-    }
-}
-
-/// In-memory `MissionAgentNoteRepository` for the agent-note
-/// usecase. Mirrors the live repo's contract: an empty content is
-/// rejected before anything is stored, and the conversation the note
-/// names is fixed at creation.
-#[derive(Default)]
-pub struct FakeAgentNoteRepo {
-    pub next_id: AtomicI32,
-    pub notes: Arc<Mutex<Vec<MissionAgentNote>>>,
-}
-
-impl Clone for FakeAgentNoteRepo {
-    fn clone(&self) -> Self {
-        Self {
-            next_id: AtomicI32::new(self.next_id.load(Ordering::SeqCst)),
-            notes: self.notes.clone(),
-        }
-    }
-}
-
-#[async_trait]
-impl MissionAgentNoteRepository for FakeAgentNoteRepo {
-    async fn create(&self, input: MissionAgentNoteNew) -> Result<MissionAgentNote, DomainError> {
-        let now = Utc::now();
-        let note = MissionAgentNote::new(
-            self.next_id.fetch_add(1, Ordering::SeqCst) as i64,
-            input.mission_id,
-            input.conversation_id,
-            input.content,
-            now,
-            now,
-        )?;
-        self.notes.lock().unwrap().push(note.clone());
-        Ok(note)
-    }
-    async fn find_by_id(&self, id: i64) -> Result<MissionAgentNote, DomainError> {
-        self.notes
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|n| n.id == id)
-            .cloned()
-            .ok_or(DomainError::AgentNoteNotFound)
-    }
-    async fn list_by_mission(&self, mission_id: i64) -> Result<Vec<MissionAgentNote>, DomainError> {
-        Ok(self
-            .notes
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|n| n.mission_id == mission_id)
-            .cloned()
-            .collect())
-    }
-    async fn update_content(
-        &self,
-        id: i64,
-        content: String,
-    ) -> Result<MissionAgentNote, DomainError> {
-        // Validate before mutating so the contract is the same as
-        // the live repo's CHECK constraint.
-        if content.trim().is_empty() {
-            return Err(DomainError::EmptyAgentNoteContent);
-        }
-        let mut g = self.notes.lock().unwrap();
-        let n = g
-            .iter_mut()
-            .find(|n| n.id == id)
-            .ok_or(DomainError::AgentNoteNotFound)?;
-        n.content = content;
-        n.updated_at = Utc::now();
-        Ok(n.clone())
-    }
-    async fn delete(&self, id: i64) -> Result<(), DomainError> {
-        let mut g = self.notes.lock().unwrap();
-        let before = g.len();
-        g.retain(|n| n.id != id);
-        if g.len() == before {
-            Err(DomainError::AgentNoteNotFound)
-        } else {
-            Ok(())
-        }
     }
 }
 

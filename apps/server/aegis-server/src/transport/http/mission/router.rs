@@ -17,11 +17,6 @@
 //! - `PATCH  /issues/{issue_id}/state`           patch_issue_state (?state=closed|opened)
 //! - `PATCH  /issues/{issue_id}/description`     update_issue_description
 //! - `POST   /issues/{issue_id}/comments`        append_comment
-//! - `GET    /by-mission/{mission_id}/agent-notes`   list_agent_notes_by_mission
-//! - `GET    /agent-notes/{note_id}`             get_agent_note_by_id
-//! - `POST   /by-mission/{mission_id}/agent-notes`   create_agent_note
-//! - `PATCH  /agent-notes/{note_id}`             update_agent_note
-//! - `DELETE /agent-notes/{note_id}`             delete_agent_note
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -47,9 +42,4 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::patch_issue_state))
         .routes(routes!(handlers::update_issue_description))
         .routes(routes!(handlers::append_comment))
-        .routes(routes!(handlers::list_agent_notes_by_mission))
-        .routes(routes!(handlers::get_agent_note_by_id))
-        .routes(routes!(handlers::create_agent_note))
-        .routes(routes!(handlers::update_agent_note))
-        .routes(routes!(handlers::delete_agent_note))
 }

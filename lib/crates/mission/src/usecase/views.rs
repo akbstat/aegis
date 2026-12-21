@@ -1,7 +1,6 @@
 use chrono::{DateTime, Utc};
-use uuid::Uuid;
 
-use crate::domain::{Assignee, IssueComment, IssueState, Mission, MissionAgentNote, MissionIssue};
+use crate::domain::{Assignee, IssueComment, IssueState, Mission, MissionIssue};
 
 /// Projection of `Mission` returned by the usecase to the facade.
 /// The facade converts this into `apis::mission::MissionView` via
@@ -96,57 +95,6 @@ impl From<IssueComment> for IssueCommentView {
             user: c.user,
             content: c.content,
             created_at: c.created_at,
-        }
-    }
-}
-
-/// Projection of `MissionAgentNote` *without* its content, returned by
-/// the list operation. A note's content can be large, so the list
-/// carries only the conversation the note came from and when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentNoteSummaryView {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// Projection of `MissionAgentNote` including its content, returned by
-/// the single-note read, the create and the update.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentNoteView {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub content: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<MissionAgentNote> for AgentNoteSummaryView {
-    fn from(n: MissionAgentNote) -> Self {
-        AgentNoteSummaryView {
-            id: n.id,
-            mission_id: n.mission_id,
-            conversation_id: n.conversation_id,
-            created_at: n.created_at,
-            updated_at: n.updated_at,
-        }
-    }
-}
-
-impl From<MissionAgentNote> for AgentNoteView {
-    fn from(n: MissionAgentNote) -> Self {
-        AgentNoteView {
-            id: n.id,
-            mission_id: n.mission_id,
-            conversation_id: n.conversation_id,
-            content: n.content,
-            created_at: n.created_at,
-            updated_at: n.updated_at,
         }
     }
 }

@@ -1,66 +1,56 @@
 use async_trait::async_trait;
 
 use apis::mission::{
-    Actor, AgentNoteSummaryView as ApiAgentNoteSummaryView, AgentNoteView as ApiAgentNoteView,
-    AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView,
-    BatchCreateMissionsRequest, CloseIssueRequest, CreateAgentNoteRequest, CreateIssueRequest,
-    CreateMissionRequest, IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
-    IssueView as ApiIssueView, ListAgentNotesByMissionRequest, ListIssuesByMissionRequest,
-    ListMissionsByProjectRequest, ListMissionsByUserRequest, MissionApiError,
-    MissionKind as ApiKind, MissionRole as ApiRole, MissionService, MissionView as ApiMissionView,
-    ReopenIssueRequest, UpdateAgentNoteRequest, UpdateIssueDescriptionRequest,
+    Actor, AppendCommentRequest, AssigneeData, AssigneeView as ApiAssigneeView,
+    BatchCreateMissionsRequest, CloseIssueRequest, CreateIssueRequest, CreateMissionRequest,
+    IssueCommentView as ApiIssueCommentView, IssueState as ApiIssueState,
+    IssueView as ApiIssueView, ListIssuesByMissionRequest, ListMissionsByProjectRequest,
+    ListMissionsByUserRequest, MissionApiError, MissionKind as ApiKind, MissionRole as ApiRole,
+    MissionService, MissionView as ApiMissionView, ReopenIssueRequest,
+    UpdateIssueDescriptionRequest,
 };
 
 use crate::domain::{
-    AssigneeRepository, DomainError, MissionAgentNoteRepository, MissionIssueRepository,
-    MissionRepository, ProjectLookup, UserLookup,
+    AssigneeRepository, DomainError, MissionIssueRepository, MissionRepository, ProjectLookup,
+    UserLookup,
 };
 use crate::usecase::{
     AssigneeData as UcAssigneeData, BatchCreateMissions as UcBatchCreateMissions,
-    CreateAgentNote as UcCreateAgentNote, CreateIssue as UcCreateIssue,
-    CreateMission as UcCreateMission, MissionAgentNoteUsecase, MissionIssueUsecase, MissionUsecase,
-    UsecaseError,
+    CreateIssue as UcCreateIssue, CreateMission as UcCreateMission, MissionIssueUsecase,
+    MissionUsecase, UsecaseError,
 };
 
-use crate::usecase::AgentNoteSummaryView as UcAgentNoteSummaryView;
-use crate::usecase::AgentNoteView as UcAgentNoteView;
 use crate::usecase::AssigneeView as UcAssigneeView;
 use crate::usecase::IssueCommentView as UcIssueCommentView;
 use crate::usecase::IssueView as UcIssueView;
 use crate::usecase::MissionView as UcMissionView;
-use crate::usecase::{
-    MissionAgentNoteUsecaseConfig, MissionIssueUsecaseConfig, MissionUsecaseConfig,
-};
+use crate::usecase::{MissionIssueUsecaseConfig, MissionUsecaseConfig};
 
-pub struct MissionServiceImpl<M, A, P, U, I, N> {
+pub struct MissionServiceImpl<M, A, P, U, I> {
     usecase: MissionUsecase<M, A, P, U>,
     issue_usecase: MissionIssueUsecase<M, A, P, I>,
-    agent_note_usecase: MissionAgentNoteUsecase<M, A, P, N>,
 }
 
-impl<M, A, P, U, I, N> MissionServiceImpl<M, A, P, U, I, N>
+impl<M, A, P, U, I> MissionServiceImpl<M, A, P, U, I>
 where
     M: MissionRepository,
     A: AssigneeRepository,
     P: ProjectLookup,
     U: UserLookup,
     I: MissionIssueRepository,
-    N: MissionAgentNoteRepository,
 {
     pub fn from_usecase(
         usecase: MissionUsecase<M, A, P, U>,
         issue_usecase: MissionIssueUsecase<M, A, P, I>,
-        agent_note_usecase: MissionAgentNoteUsecase<M, A, P, N>,
     ) -> Self {
         Self {
             usecase,
             issue_usecase,
-            agent_note_usecase,
         }
     }
 
-    /// Convenience constructor: builds the three usecases from the
-    /// six backing pieces and returns a single facade. Mirrors
+    /// Convenience constructor: builds the two usecases from the
+    /// five backing pieces and returns a single facade. Mirrors
     /// the legacy `from_repos(mission_repo, assignee_repo,
     /// projects, users)` so the server wiring stays a one-liner.
     pub fn from_repos(
@@ -69,7 +59,6 @@ where
         projects: std::sync::Arc<P>,
         users: std::sync::Arc<U>,
         issue_repo: std::sync::Arc<I>,
-        agent_note_repo: std::sync::Arc<N>,
     ) -> Self
     where
         M: Clone,
@@ -77,7 +66,6 @@ where
         P: Clone,
         U: Clone,
         I: Clone,
-        N: Clone,
     {
         let mission_usecase = MissionUsecase::new(MissionUsecaseConfig {
             mission_repo: (*mission_repo).clone(),
@@ -91,25 +79,18 @@ where
             project_lookup: (*projects).clone(),
             issue_repo: (*issue_repo).clone(),
         });
-        let agent_note_usecase = MissionAgentNoteUsecase::new(MissionAgentNoteUsecaseConfig {
-            mission_repo: (*mission_repo).clone(),
-            assignee_repo: (*assignee_repo).clone(),
-            project_lookup: (*projects).clone(),
-            note_repo: (*agent_note_repo).clone(),
-        });
-        Self::from_usecase(mission_usecase, issue_usecase, agent_note_usecase)
+        Self::from_usecase(mission_usecase, issue_usecase)
     }
 }
 
 #[async_trait]
-impl<M, A, P, U, I, N> MissionService for MissionServiceImpl<M, A, P, U, I, N>
+impl<M, A, P, U, I> MissionService for MissionServiceImpl<M, A, P, U, I>
 where
     M: MissionRepository + 'static,
     A: AssigneeRepository + 'static,
     P: ProjectLookup + 'static,
     U: UserLookup + 'static,
     I: MissionIssueRepository + 'static,
-    N: MissionAgentNoteRepository + 'static,
 {
     async fn create_mission(
         &self,
@@ -307,67 +288,6 @@ where
             .map(into_api_issue)
             .map_err(map_error)
     }
-
-    async fn list_agent_notes_by_mission(
-        &self,
-        req: ListAgentNotesByMissionRequest,
-    ) -> Result<Vec<ApiAgentNoteSummaryView>, MissionApiError> {
-        self.agent_note_usecase
-            .list_agent_notes_by_mission(req.mission_id)
-            .await
-            .map(|v| v.into_iter().map(into_api_agent_note_summary).collect())
-            .map_err(map_error)
-    }
-
-    async fn get_agent_note_by_id(
-        &self,
-        note_id: i64,
-    ) -> Result<ApiAgentNoteView, MissionApiError> {
-        self.agent_note_usecase
-            .get_agent_note_by_id(note_id)
-            .await
-            .map(into_api_agent_note)
-            .map_err(map_error)
-    }
-
-    async fn create_agent_note(
-        &self,
-        actor: &Actor,
-        req: CreateAgentNoteRequest,
-    ) -> Result<ApiAgentNoteView, MissionApiError> {
-        self.agent_note_usecase
-            .create_agent_note(
-                actor,
-                UcCreateAgentNote {
-                    mission_id: req.mission_id,
-                    conversation_id: req.conversation_id,
-                    content: req.content,
-                },
-            )
-            .await
-            .map(into_api_agent_note)
-            .map_err(map_error)
-    }
-
-    async fn update_agent_note(
-        &self,
-        actor: &Actor,
-        note_id: i64,
-        req: UpdateAgentNoteRequest,
-    ) -> Result<ApiAgentNoteView, MissionApiError> {
-        self.agent_note_usecase
-            .update_agent_note(actor, note_id, req.content)
-            .await
-            .map(into_api_agent_note)
-            .map_err(map_error)
-    }
-
-    async fn delete_agent_note(&self, actor: &Actor, note_id: i64) -> Result<(), MissionApiError> {
-        self.agent_note_usecase
-            .delete_agent_note(actor, note_id)
-            .await
-            .map_err(map_error)
-    }
 }
 
 // ---- apis <-> domain enum bridges ----
@@ -476,27 +396,6 @@ fn into_api_issue_comment(c: UcIssueCommentView) -> ApiIssueCommentView {
     }
 }
 
-fn into_api_agent_note_summary(n: UcAgentNoteSummaryView) -> ApiAgentNoteSummaryView {
-    ApiAgentNoteSummaryView {
-        id: n.id,
-        mission_id: n.mission_id,
-        conversation_id: n.conversation_id,
-        created_at: n.created_at,
-        updated_at: n.updated_at,
-    }
-}
-
-fn into_api_agent_note(n: UcAgentNoteView) -> ApiAgentNoteView {
-    ApiAgentNoteView {
-        id: n.id,
-        mission_id: n.mission_id,
-        conversation_id: n.conversation_id,
-        content: n.content,
-        created_at: n.created_at,
-        updated_at: n.updated_at,
-    }
-}
-
 fn map_error(e: UsecaseError) -> MissionApiError {
     match e {
         UsecaseError::Forbidden {
@@ -539,8 +438,6 @@ fn map_error(e: UsecaseError) -> MissionApiError {
             DomainError::EmptyIssueDescription
             | DomainError::EmptyIssueIssuer
             | DomainError::EmptyCommentContent => MissionApiError::Validation(d.to_string()),
-            DomainError::EmptyAgentNoteContent => MissionApiError::Validation(d.to_string()),
-            DomainError::AgentNoteNotFound => MissionApiError::AgentNoteNotFound,
             DomainError::Repository(s) => MissionApiError::Repository(s),
         },
     }

@@ -405,7 +405,6 @@ fn mission_status(e: &apis::mission::MissionApiError) -> StatusCode {
         MissionApiError::NotFound
         | MissionApiError::AssigneeNotFound
         | MissionApiError::IssueNotFound
-        | MissionApiError::AgentNoteNotFound
         | MissionApiError::MissionNotFoundForIssue(_) => StatusCode::NOT_FOUND,
         MissionApiError::ProjectNotFound(_) | MissionApiError::UserNotFound(_) => {
             StatusCode::NOT_FOUND
@@ -425,7 +424,6 @@ fn mission_code(e: &apis::mission::MissionApiError) -> &'static str {
         MissionApiError::NotFound => "not_found",
         MissionApiError::AssigneeNotFound => "assignee_not_found",
         MissionApiError::IssueNotFound => "issue_not_found",
-        MissionApiError::AgentNoteNotFound => "agent_note_not_found",
         MissionApiError::MissionNotFoundForIssue(_) => "mission_not_found_for_issue",
         MissionApiError::ProjectNotFound(_) => "project_not_found",
         MissionApiError::UserNotFound(_) => "user_not_found",
