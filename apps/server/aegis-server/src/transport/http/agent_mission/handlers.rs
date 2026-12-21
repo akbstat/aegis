@@ -1,0 +1,457 @@
+//! HTTP handlers for the agent mission namespace.
+//!
+//! Each handler is a thin adapter that:
+//! 1. Derives the actor from the JWT claims — the caller is never
+//!    named in the URL or the body.
+//! 2. Translates the wire DTO (from `dto`) into an apis DTO.
+//! 3. Calls the corresponding service on `AppState`.
+//! 4. Translates the apis response back into a wire DTO.
+//!
+//! The leader rule — only a leader of the project may set the agent to
+//! work — lives in the `agent` crate's usecase, not here. The
+//! transport only identifies the caller.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+
+use crate::state::AppState;
+use crate::transport::http::auth::middleware::AuthClaims;
+use crate::transport::http::dto;
+use crate::transport::http::error::ApiError;
+
+/// Derive the actor from the JWT claims.
+///
+/// The user's code is the subject of the token; the role is the one
+/// the token carries. Neither ever comes from the request.
+fn to_actor(claims: &AuthClaims) -> apis::agent::Actor {
+    apis::agent::Actor {
+        user_code: claims.0.code.clone(),
+        role: claims.0.role,
+    }
+}
+
+/// `POST /api/agent-mission` — record the work the agent is set to do.
+///
+/// Only a leader of the project may do this, and the project must
+/// exist. The refusal comes from the crate rather than from here.
+#[utoipa::path(
+    post, path = "/", tag = "agent-mission",
+    operation_id = "agent_mission_create",
+    request_body = dto::CreateAgentMissionRequest,
+    responses(
+        (status = 201, description = "Agent mission created", body = dto::AgentMissionViewResponse),
+        (status = 400, description = "Blank field or unknown kind", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller does not lead the project", body = crate::transport::http::error::ErrorBody),
+        (status = 409, description = "The project, kind and code are already taken", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn create_agent_mission(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Json(req): Json<dto::CreateAgentMissionRequest>,
+) -> Result<(StatusCode, Json<dto::AgentMissionViewResponse>), ApiError> {
+    // The kind is carried as a string on the wire so a malformed one
+    // is a validation failure — a 400 — rather than a deserializer
+    // 422.
+    let mission_kind = req
+        .mission_kind
+        .parse::<apis::agent::AgentMissionKind>()
+        .map_err(ApiError::from)?;
+    let view = state
+        .agent_missions
+        .create_agent_mission(
+            &to_actor(&claims),
+            apis::agent::CreateAgentMissionRequest {
+                project_code: req.project_code,
+                mission_kind,
+                mission_code: req.mission_code,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(view.into())))
+}
+
+/// `GET /api/agent-mission/{id}` — one agent mission.
+///
+/// Any authenticated caller may read one: the agent mission is the
+/// project's work, and its existence is not a secret.
+#[utoipa::path(
+    get, path = "/{id}", tag = "agent-mission",
+    operation_id = "agent_mission_get",
+    params(("id" = Uuid, Path, description = "Agent mission id")),
+    responses(
+        (status = 200, description = "Agent mission found", body = dto::AgentMissionViewResponse),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Agent mission not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn get_agent_mission(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(id): Path<uuid::Uuid>,
+) -> Result<Json<dto::AgentMissionViewResponse>, ApiError> {
+    let view = state
+        .agent_missions
+        .get_agent_mission(&to_actor(&claims), id)
+        .await?;
+    Ok(Json(view.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use apis::agent::{
+        Actor, AgentApiError, AgentMissionKind, AgentMissionService, AgentMissionView,
+        CreateAgentMissionRequest,
+    };
+    use async_trait::async_trait;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode as AxStatus};
+    use tower::ServiceExt;
+
+    use crate::state::AppState;
+    use crate::transport::http::agent_mission::handlers::{
+        create_agent_mission, get_agent_mission,
+    };
+
+    /// A service that records what reached it and answers with a
+    /// canned outcome.
+    #[derive(Clone, Default)]
+    struct MockAgentMissionService {
+        create_err: Option<AgentApiError>,
+        get_err: Option<AgentApiError>,
+        last_actor: Arc<Mutex<Option<String>>>,
+        last_create: Arc<Mutex<Option<CreateAgentMissionRequest>>>,
+    }
+
+    #[async_trait]
+    impl AgentMissionService for MockAgentMissionService {
+        async fn create_agent_mission(
+            &self,
+            actor: &Actor,
+            req: CreateAgentMissionRequest,
+        ) -> Result<AgentMissionView, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            *self.last_create.lock().unwrap() = Some(req);
+            if let Some(err) = self.create_err.clone() {
+                return Err(err);
+            }
+            Ok(sample_agent_mission())
+        }
+
+        async fn get_agent_mission(
+            &self,
+            actor: &Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<AgentMissionView, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            if let Some(err) = self.get_err.clone() {
+                return Err(err);
+            }
+            Ok(sample_agent_mission())
+        }
+    }
+
+    fn sample_time() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    }
+
+    fn sample_agent_mission() -> AgentMissionView {
+        AgentMissionView {
+            id: uuid::Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+            project_code: "AEGIS-1".into(),
+            mission_kind: AgentMissionKind::SdtmProgramming,
+            mission_code: "DM".into(),
+            mission_summary: None,
+            created_at: sample_time(),
+            updated_at: sample_time(),
+        }
+    }
+
+    fn test_state(service: MockAgentMissionService) -> AppState {
+        AppState {
+            auth: Arc::new(crate::state::test_support::MockAuth::default())
+                as Arc<dyn apis::auth::AuthService>,
+            user: Arc::new(crate::state::test_support::NullUserService)
+                as Arc<dyn apis::user::UserService>,
+            project: Arc::new(crate::state::test_support::NullProjectService)
+                as Arc<dyn apis::project::ProjectService>,
+            terminology: Arc::new(crate::state::test_support::NullTerminologyService)
+                as Arc<dyn apis::terminology::TerminologyService>,
+            domain_model: Arc::new(crate::state::test_support::NullDomainModelService)
+                as Arc<dyn apis::domain_model::DomainModelService>,
+            mission: Arc::new(crate::state::test_support::NullMissionService)
+                as Arc<dyn apis::mission::MissionService>,
+            crf: Arc::new(crate::state::test_support::NullCrfService)
+                as Arc<dyn apis::crf::CrfService>,
+            sdtm_project: Arc::new(crate::state::test_support::NullSdtmProjectService)
+                as Arc<dyn apis::sdtm_project::SdtmProjectService>,
+            structures: Arc::new(crate::state::test_support::NullStructureService)
+                as Arc<dyn apis::structures::StructureService>,
+            agent_conversations: std::sync::Arc::new(
+                crate::state::test_support::NullAgentConversationService,
+            ) as Arc<dyn apis::agent::ConversationService>,
+            agent_credentials: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCredentialService,
+            ) as Arc<dyn apis::agent::CredentialService>,
+            agent_custom_agents: std::sync::Arc::new(
+                crate::state::test_support::NullAgentCustomAgentService,
+            ) as Arc<dyn apis::agent::CustomAgentService>,
+            agent_registered_tools: std::sync::Arc::new(
+                crate::state::test_support::NullAgentRegisteredToolService,
+            ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(service)
+                as Arc<dyn apis::agent::AgentMissionService>,
+            log_ingestor: crate::state::test_support::unused_log_ingestor(),
+        }
+    }
+
+    /// Mount the agent-mission routes at the same paths the production
+    /// router uses.
+    fn app(state: AppState) -> Router {
+        Router::new()
+            .route(
+                "/api/agent-mission",
+                axum::routing::post(create_agent_mission),
+            )
+            .route(
+                "/api/agent-mission/{id}",
+                axum::routing::get(get_agent_mission),
+            )
+            .with_state(state)
+    }
+
+    fn authed(method: &str, uri: &str, body: Option<serde_json::Value>) -> Request<Body> {
+        let builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("Authorization", "Bearer test-token");
+        match body {
+            Some(v) => builder
+                .header("content-type", "application/json")
+                .body(Body::from(v.to_string()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        }
+    }
+
+    async fn read_json(response: axum::response::Response) -> (AxStatus, serde_json::Value) {
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
+    fn create_body() -> serde_json::Value {
+        serde_json::json!({
+            "projectCode": "AEGIS-1",
+            "missionKind": "sdtm_programming",
+            "missionCode": "DM"
+        })
+    }
+
+    #[tokio::test]
+    async fn create_agent_mission_returns_201_with_the_agent_mission() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CREATED);
+        assert_eq!(body["projectCode"], "AEGIS-1");
+        assert_eq!(body["missionKind"], "sdtm_programming");
+        assert_eq!(body["missionCode"], "DM");
+        // The work has not been done yet, so there is no summary.
+        assert!(body["missionSummary"].is_null());
+    }
+
+    #[tokio::test]
+    async fn the_create_body_carries_the_project_the_kind_and_the_code() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service.clone()));
+
+        let _ = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        let req = service.last_create.lock().unwrap().clone().unwrap();
+        assert_eq!(req.project_code, "AEGIS-1");
+        assert_eq!(req.mission_kind, AgentMissionKind::SdtmProgramming);
+        assert_eq!(req.mission_code, "DM");
+    }
+
+    #[tokio::test]
+    async fn the_actor_comes_from_the_session_and_not_the_body() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service.clone()));
+
+        let _ = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        // The body names no user, and the caller is the session's.
+        assert_eq!(service.last_actor.lock().unwrap().clone().unwrap(), "u1");
+    }
+
+    #[tokio::test]
+    async fn a_refused_create_is_403() {
+        let service = MockAgentMissionService {
+            create_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_is_409() {
+        let service = MockAgentMissionService {
+            create_err: Some(AgentApiError::DuplicateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            }),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CONFLICT);
+        assert_eq!(body["code"], "duplicate_agent_mission");
+    }
+
+    #[tokio::test]
+    async fn a_missing_project_is_404() {
+        let service = MockAgentMissionService {
+            create_err: Some(AgentApiError::ProjectNotFound("AEGIS-1".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "project_not_found");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_kind_is_400() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission",
+                Some(serde_json::json!({
+                    "projectCode": "AEGIS-1",
+                    "missionKind": "sdtm",
+                    "missionCode": "DM"
+                })),
+            ))
+            .await
+            .unwrap();
+
+        // The body does not parse: there is no plain "sdtm" agent
+        // mission, only a specification or a programming job.
+        assert_eq!(response.status(), AxStatus::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn get_agent_mission_returns_200_with_the_agent_mission() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::OK);
+        assert_eq!(body["missionCode"], "DM");
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_mission_is_404() {
+        let service = MockAgentMissionService {
+            get_err: Some(AgentApiError::NotFound),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
+    }
+
+    #[tokio::test]
+    async fn an_anonymous_caller_is_401() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/agent-mission/11111111-2222-3333-4444-555555555555")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
+    }
+}

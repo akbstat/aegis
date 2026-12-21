@@ -3765,6 +3765,94 @@ pub struct UpdateCustomAgentRequest {
     pub tools: Option<Vec<String>>,
 }
 
+/// The kind of work an agent mission covers. Mirrors
+/// `apis::agent::AgentMissionKind`.
+///
+/// The kinds are finer than the mission crate's kinds: writing a
+/// specification and writing the programs that follow it are different
+/// work, and the agent is set to one of them at a time. There is no
+/// plain "sdtm" and no plain "adam".
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentMissionKind {
+    Crf,
+    SdtmSpec,
+    SdtmProgramming,
+    AdamSpec,
+    AdamProgramming,
+    Tfl,
+}
+
+impl From<apis::agent::AgentMissionKind> for AgentMissionKind {
+    fn from(kind: apis::agent::AgentMissionKind) -> Self {
+        match kind {
+            apis::agent::AgentMissionKind::Crf => AgentMissionKind::Crf,
+            apis::agent::AgentMissionKind::SdtmSpec => AgentMissionKind::SdtmSpec,
+            apis::agent::AgentMissionKind::SdtmProgramming => AgentMissionKind::SdtmProgramming,
+            apis::agent::AgentMissionKind::AdamSpec => AgentMissionKind::AdamSpec,
+            apis::agent::AgentMissionKind::AdamProgramming => AgentMissionKind::AdamProgramming,
+            apis::agent::AgentMissionKind::Tfl => AgentMissionKind::Tfl,
+        }
+    }
+}
+
+impl From<AgentMissionKind> for apis::agent::AgentMissionKind {
+    fn from(kind: AgentMissionKind) -> Self {
+        match kind {
+            AgentMissionKind::Crf => apis::agent::AgentMissionKind::Crf,
+            AgentMissionKind::SdtmSpec => apis::agent::AgentMissionKind::SdtmSpec,
+            AgentMissionKind::SdtmProgramming => apis::agent::AgentMissionKind::SdtmProgramming,
+            AgentMissionKind::AdamSpec => apis::agent::AgentMissionKind::AdamSpec,
+            AgentMissionKind::AdamProgramming => apis::agent::AgentMissionKind::AdamProgramming,
+            AgentMissionKind::Tfl => apis::agent::AgentMissionKind::Tfl,
+        }
+    }
+}
+
+/// A unit of work the agent is set to do inside a project. Mirrors
+/// `apis::agent::AgentMissionView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionViewResponse {
+    pub id: Uuid,
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
+    /// The agent's own account of what it did on the work. Absent
+    /// while the work is still to be done.
+    pub mission_summary: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<apis::agent::AgentMissionView> for AgentMissionViewResponse {
+    fn from(view: apis::agent::AgentMissionView) -> Self {
+        Self {
+            id: view.id,
+            project_code: view.project_code,
+            mission_kind: view.mission_kind.into(),
+            mission_code: view.mission_code,
+            mission_summary: view.mission_summary,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+/// Add an agent mission: the work the agent is set to do.
+///
+/// The kind is captured as a `String` at the wire so a malformed value
+/// can be surfaced as a `400` through the validation failure rather
+/// than as a deserializer 422 — the same choice the mission
+/// namespace's kind query parameter makes.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAgentMissionRequest {
+    pub project_code: String,
+    pub mission_kind: String,
+    pub mission_code: String,
+}
+
 /// A record of a tool one client app registered. Mirrors
 /// `apis::agent::RegisteredToolView` field-for-field.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

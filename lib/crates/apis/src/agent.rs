@@ -27,6 +27,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use std::str::FromStr;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -83,6 +84,16 @@ pub enum AgentApiError {
 
     #[error("registered tool code already exists: {0}")]
     DuplicateRegisteredToolCode(String),
+
+    #[error("agent mission already exists for {project_code}/{mission_kind}/{mission_code}")]
+    DuplicateAgentMission {
+        project_code: String,
+        mission_kind: AgentMissionKind,
+        mission_code: String,
+    },
+
+    #[error("project not found: {0}")]
+    ProjectNotFound(String),
 
     #[error("repository error: {0}")]
     Repository(String),
@@ -276,6 +287,85 @@ pub struct RegisteredToolList {
     pub registered_tools: Vec<RegisteredToolView>,
 }
 
+/// The kind of work an agent mission covers.
+///
+/// The kinds are finer than the kinds a *mission* covers: writing a
+/// specification and writing the programs that follow it are different
+/// work, done from different prompts, and the agent is set to one of
+/// them at a time. There is no plain "sdtm" agent mission and no plain
+/// "adam" one.
+///
+/// Mirrors `agent::domain::AgentMissionKind`. The two enums are kept
+/// in sync layer by layer — adapter implementations convert losslessly
+/// via the matching `From` impls in the agent crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AgentMissionKind {
+    Crf,
+    SdtmSpec,
+    SdtmProgramming,
+    AdamSpec,
+    AdamProgramming,
+    Tfl,
+}
+
+impl AgentMissionKind {
+    /// The kind as it is written down: in the database column, and on
+    /// the wire.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            AgentMissionKind::Crf => "crf",
+            AgentMissionKind::SdtmSpec => "sdtm_spec",
+            AgentMissionKind::SdtmProgramming => "sdtm_programming",
+            AgentMissionKind::AdamSpec => "adam_spec",
+            AgentMissionKind::AdamProgramming => "adam_programming",
+            AgentMissionKind::Tfl => "tfl",
+        }
+    }
+}
+
+impl std::fmt::Display for AgentMissionKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for AgentMissionKind {
+    type Err = AgentApiError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "crf" => Ok(AgentMissionKind::Crf),
+            "sdtm_spec" => Ok(AgentMissionKind::SdtmSpec),
+            "sdtm_programming" => Ok(AgentMissionKind::SdtmProgramming),
+            "adam_spec" => Ok(AgentMissionKind::AdamSpec),
+            "adam_programming" => Ok(AgentMissionKind::AdamProgramming),
+            "tfl" => Ok(AgentMissionKind::Tfl),
+            other => Err(AgentApiError::Validation(format!(
+                "unknown agent mission kind: {}",
+                other
+            ))),
+        }
+    }
+}
+
+/// A unit of work the agent is set to do inside a project.
+///
+/// An agent mission is named by its project, its kind and its code,
+/// and it carries the agent's own account of what it did. The summary
+/// is absent while the work is still to be done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMissionView {
+    pub id: Uuid,
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
+    /// The agent's own account of what it did on the work. `None`
+    /// while the work is still to be done.
+    pub mission_summary: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// Input for [`ConversationService::create_conversation`].
 ///
 /// A missing or blank prompt resolves to the default; there is no
@@ -430,6 +520,17 @@ pub struct CreateRegisteredToolRequest {
 pub struct UpdateRegisteredToolRequest {
     pub description: Option<String>,
     pub client: Option<String>,
+}
+
+/// Input for [`AgentMissionService::create_agent_mission`].
+///
+/// The summary is absent: the work has not been done yet, and the
+/// account of it is written when it is.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMissionRequest {
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
 }
 
 /// Outbound port for the conversation tree.
@@ -669,4 +770,37 @@ pub trait RegisteredToolService: Send + Sync {
 
     /// Remove a registered tool.
     async fn delete_registered_tool(&self, actor: &Actor, code: &str) -> Result<(), AgentApiError>;
+}
+
+/// Outbound port for the agent missions — the work the agent is set to
+/// do.
+///
+/// An agent mission belongs to a project, not to a person. Writing one
+/// — creating it, correcting it or withdrawing it — requires the
+/// leader of that project, the same rule the mission crate keeps for
+/// the missions of a project. Reading one is open to every
+/// authenticated caller: the agent mission is the project's work, and
+/// its existence is not a secret.
+///
+/// An agent mission is named by its project, its kind and its code,
+/// and those three are unique together.
+#[async_trait]
+pub trait AgentMissionService: Send + Sync {
+    /// Add an agent mission: the work the agent is set to do inside a
+    /// project.
+    ///
+    /// Fails with [`AgentApiError::DuplicateAgentMission`] when the
+    /// project, the kind and the code are already taken.
+    async fn create_agent_mission(
+        &self,
+        actor: &Actor,
+        req: CreateAgentMissionRequest,
+    ) -> Result<AgentMissionView, AgentApiError>;
+
+    /// One agent mission by its id.
+    async fn get_agent_mission(
+        &self,
+        actor: &Actor,
+        agent_mission_id: Uuid,
+    ) -> Result<AgentMissionView, AgentApiError>;
 }

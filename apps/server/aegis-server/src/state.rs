@@ -30,6 +30,9 @@ pub struct AppState {
     /// client apps offer. Shared by everyone; writing one requires the
     /// admin or root role.
     pub agent_registered_tools: Arc<dyn apis::agent::RegisteredToolService>,
+    /// The work the agent is set to do inside a project. Writing one
+    /// requires the leader of that project; reading one is open.
+    pub agent_missions: Arc<dyn apis::agent::AgentMissionService>,
     pub log_ingestor: Arc<logging_utils::LogIngestor>,
 }
 
@@ -1695,6 +1698,30 @@ pub(crate) mod test_support {
     /// `unimplemented!()`, like the other null doubles in this module.
     #[derive(Clone)]
     pub(crate) struct NullAgentCustomAgentService;
+
+    /// An `AgentMissionService` for tests that need an `AppState` but
+    /// never touch the agent mission endpoints. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentMissionService;
+
+    #[async_trait]
+    impl apis::agent::AgentMissionService for NullAgentMissionService {
+        async fn create_agent_mission(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateAgentMissionRequest,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_agent_mission(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+    }
 
     #[async_trait]
     impl apis::agent::CustomAgentService for NullAgentCustomAgentService {

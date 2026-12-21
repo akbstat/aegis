@@ -31,17 +31,19 @@ pub mod domain;
 pub mod usecase;
 
 pub use adapter::{
-    ConversationRepo, ConversationServiceImpl, CredentialRepo, CredentialServiceImpl,
-    CustomAgentRepo, CustomAgentServiceImpl, RegisteredToolRepo, RegisteredToolServiceImpl,
+    AgentMissionRepo, AgentMissionServiceImpl, ConversationRepo, ConversationServiceImpl,
+    CredentialRepo, CredentialServiceImpl, CustomAgentRepo, CustomAgentServiceImpl,
+    ProjectLookupImpl, RegisteredToolRepo, RegisteredToolServiceImpl,
 };
 pub use domain::{
-    Conversation, ConversationRepository, Credential, CredentialRepository, CredentialUpdate,
-    CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError, NewAgentTurn,
-    NewConversation, NewCredential, NewCustomAgent, NewForkedTurn, NewPart, NewRegisteredTool,
-    NewSummary, NewUserTurn, Part, PartKind, RegisteredTool, RegisteredToolRepository,
-    RegisteredToolUpdate, Summary, Turn, TurnRole,
+    AgentMission, AgentMissionKind, AgentMissionRepository, Conversation, ConversationRepository,
+    Credential, CredentialRepository, CredentialUpdate, CustomAgent, CustomAgentRepository,
+    CustomAgentUpdate, DomainError, NewAgentMission, NewAgentTurn, NewConversation, NewCredential,
+    NewCustomAgent, NewForkedTurn, NewPart, NewRegisteredTool, NewSummary, NewUserTurn, Part,
+    PartKind, ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate,
+    Summary, Turn, TurnRole,
 };
 pub use usecase::{
-    ConversationUsecase, CredentialUsecase, CustomAgentUsecase, DEFAULT_CONVERSATION_TITLE,
-    DEFAULT_SYSTEM_PROMPT, RegisteredToolUsecase, UsecaseError,
+    AgentMissionUsecase, ConversationUsecase, CredentialUsecase, CustomAgentUsecase,
+    DEFAULT_CONVERSATION_TITLE, DEFAULT_SYSTEM_PROMPT, RegisteredToolUsecase, UsecaseError,
 };

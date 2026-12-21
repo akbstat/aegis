@@ -11,10 +11,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::{
-    ConversationRepo, ConversationServiceImpl, ConversationUsecase, CredentialRepo,
-    CredentialServiceImpl, CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl,
-    CustomAgentUsecase, RegisteredToolRepo, RegisteredToolServiceImpl, RegisteredToolUsecase,
+    AgentMissionRepo, AgentMissionServiceImpl, AgentMissionUsecase, ConversationRepo,
+    ConversationServiceImpl, ConversationUsecase, CredentialRepo, CredentialServiceImpl,
+    CredentialUsecase, CustomAgentRepo, CustomAgentServiceImpl, CustomAgentUsecase,
+    RegisteredToolRepo, RegisteredToolServiceImpl, RegisteredToolUsecase,
 };
+// The crf crate carries a `ProjectLookupImpl` of its own; the agent
+// crate's is the same shape over the same shared project port.
+use agent::ProjectLookupImpl as AgentProjectLookupImpl;
 use apis::auth::AuthService;
 use apis::crf::CrfService;
 use apis::domain_model::DomainModelService;
@@ -93,7 +97,7 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
     let sdtm_project = build_sdtm_project_service(pool.clone(), project.clone());
     let structures = build_structure_service(pool.clone(), project.clone());
     let crf = build_crf_service(pool.clone(), project.clone());
-    let agent_services = build_agent_services(pool);
+    let agent_services = build_agent_services(pool, project.clone());
 
     // Build the client-log ingestor. Reuses the same `log_dir` as the
     // server's tracing logs; per-source separation comes from the
@@ -123,6 +127,7 @@ pub async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send 
         agent_credentials: agent_services.credentials,
         agent_custom_agents: agent_services.custom_agents,
         agent_registered_tools: agent_services.registered_tools,
+        agent_missions: agent_services.agent_missions,
         log_ingestor,
     };
     let app = transport::http::router(state);
@@ -288,6 +293,7 @@ struct AgentServices {
     credentials: Arc<dyn apis::agent::CredentialService>,
     custom_agents: Arc<dyn apis::agent::CustomAgentService>,
     registered_tools: Arc<dyn apis::agent::RegisteredToolService>,
+    agent_missions: Arc<dyn apis::agent::AgentMissionService>,
 }
 
 /// Wire the agent crate's adapters into the `apis::agent` trait
@@ -298,22 +304,33 @@ struct AgentServices {
 /// four repositories are separate because the conversation tree owns its
 /// turns, parts and summaries while the credentials, the custom agents
 /// and the registered tools stand alone.
-fn build_agent_services(pool: PgPool) -> AgentServices {
+///
+/// The agent missions need to know whether the project exists and who
+/// leads it, so the project lookup is bridged off the shared
+/// `ProjectService` — the same way the crf and structures crates do it.
+fn build_agent_services(
+    pool: PgPool,
+    project: Arc<dyn apis::project::ProjectService>,
+) -> AgentServices {
     let conversations = ConversationRepo::new(pool.clone());
     let credentials = CredentialRepo::new(pool.clone());
     let custom_agents = CustomAgentRepo::new(pool.clone());
-    let registered_tools = RegisteredToolRepo::new(pool);
+    let registered_tools = RegisteredToolRepo::new(pool.clone());
+    let agent_missions = AgentMissionRepo::new(pool);
 
     let conversation_usecase = ConversationUsecase::new(conversations, credentials.clone());
     let credential_usecase = CredentialUsecase::new(credentials);
     let custom_agent_usecase = CustomAgentUsecase::new(custom_agents);
     let registered_tool_usecase = RegisteredToolUsecase::new(registered_tools);
+    let agent_mission_usecase =
+        AgentMissionUsecase::new(agent_missions, AgentProjectLookupImpl::new(project));
 
     AgentServices {
         conversations: Arc::new(ConversationServiceImpl::new(conversation_usecase)),
         credentials: Arc::new(CredentialServiceImpl::new(credential_usecase)),
         custom_agents: Arc::new(CustomAgentServiceImpl::new(custom_agent_usecase)),
         registered_tools: Arc::new(RegisteredToolServiceImpl::new(registered_tool_usecase)),
+        agent_missions: Arc::new(AgentMissionServiceImpl::new(agent_mission_usecase)),
     }
 }
 

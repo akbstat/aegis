@@ -10,6 +10,7 @@ use crate::domain::DomainError;
 
 pub(crate) mod row;
 
+mod agent_mission_repo;
 mod conversation_repo;
 mod credential_repo;
 mod custom_agent_repo;
@@ -18,6 +19,7 @@ mod registered_tool_repo;
 #[cfg(test)]
 mod tests;
 
+pub use agent_mission_repo::AgentMissionRepo;
 pub use conversation_repo::ConversationRepo;
 pub use credential_repo::CredentialRepo;
 pub use custom_agent_repo::CustomAgentRepo;

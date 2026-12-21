@@ -2,11 +2,13 @@
 
 pub mod facade;
 pub mod persistence;
+pub mod service;
 
 pub use facade::{
-    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
-    RegisteredToolServiceImpl,
+    AgentMissionServiceImpl, ConversationServiceImpl, CredentialServiceImpl,
+    CustomAgentServiceImpl, RegisteredToolServiceImpl,
 };
 pub use persistence::postgres::{
-    ConversationRepo, CredentialRepo, CustomAgentRepo, RegisteredToolRepo,
+    AgentMissionRepo, ConversationRepo, CredentialRepo, CustomAgentRepo, RegisteredToolRepo,
 };
+pub use service::ProjectLookupImpl;

@@ -30,6 +30,7 @@ use logging_utils::TraceIdGenerator;
 
 use crate::state::AppState;
 use crate::transport::http::agent::router as agent_router;
+use crate::transport::http::agent_mission::router as agent_mission_router;
 use crate::transport::http::auth;
 use crate::transport::http::crf::router as crf_router;
 use crate::transport::http::domain_model::router as domain_model_router;
@@ -61,6 +62,7 @@ pub fn router(state: AppState) -> axum::Router {
     let sdtm_project_routes = sdtm_project_router::router();
     let structures_routes = structures_router::router();
     let agent_routes = agent_router::router();
+    let agent_mission_routes = agent_mission_router::router();
     let api_routers = OpenApiRouter::new()
         .nest("/auth", auth::router())
         .nest("/user", user::router())
@@ -72,6 +74,7 @@ pub fn router(state: AppState) -> axum::Router {
         .nest("/sdtm-project", sdtm_project_routes)
         .nest("/structures", structures_routes)
         .nest("/agent", agent_routes)
+        .nest("/agent-mission", agent_mission_routes)
         .nest("/log-ingest", log_ingest_router::router());
 
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
@@ -398,6 +401,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -435,6 +440,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -471,6 +478,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -1132,7 +1141,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), AxStatus::OK);
-        let body = axum::body::to_bytes(response.into_body(), 256 * 1024)
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
             .await
             .unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -1875,6 +1884,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -2412,6 +2423,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

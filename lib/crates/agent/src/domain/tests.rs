@@ -9,8 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
-    Turn, TurnRole, tree,
+    AgentMission, AgentMissionKind, Conversation, Credential, CustomAgent, DomainError, Part,
+    PartKind, RegisteredTool, Summary, Turn, TurnRole, tree,
 };
 
 fn now() -> DateTime<Utc> {
@@ -508,4 +508,133 @@ fn a_summary_covers_a_branch_that_passes_through_its_cut() {
     let summaries = vec![summary(10, 2)];
 
     assert_eq!(tree::summaries_for_path(&summaries, &path).len(), 1);
+}
+
+// ---- agent mission kinds ----
+
+#[test]
+fn agent_mission_kind_round_trips_through_its_wire_code() {
+    for kind in [
+        AgentMissionKind::Crf,
+        AgentMissionKind::SdtmSpec,
+        AgentMissionKind::SdtmProgramming,
+        AgentMissionKind::AdamSpec,
+        AgentMissionKind::AdamProgramming,
+        AgentMissionKind::Tfl,
+    ] {
+        assert_eq!(AgentMissionKind::try_from(kind.as_str()).unwrap(), kind);
+    }
+}
+
+#[test]
+fn agent_mission_kind_rejects_an_unknown_code() {
+    assert!(AgentMissionKind::try_from("sdtm").is_err());
+}
+
+#[test]
+fn the_agent_mission_kinds_are_finer_than_the_mission_kinds() {
+    // There is no plain "sdtm" and no plain "adam": writing the
+    // specification and writing the programs are two kinds of work.
+    assert!(AgentMissionKind::try_from("sdtm").is_err());
+    assert!(AgentMissionKind::try_from("adam").is_err());
+}
+
+// ---- agent missions ----
+
+/// An agent mission with no summary yet.
+fn bare_agent_mission() -> AgentMission {
+    AgentMission::for_repository(
+        id(1),
+        "AEGIS-1".to_string(),
+        AgentMissionKind::Crf,
+        "DEMOG".to_string(),
+        None,
+        now(),
+        now(),
+    )
+}
+
+#[test]
+fn agent_mission_keeps_its_project_kind_and_code() {
+    let mission = bare_agent_mission();
+
+    assert_eq!(mission.project_code, "AEGIS-1");
+    assert_eq!(mission.mission_kind, AgentMissionKind::Crf);
+    assert_eq!(mission.mission_code, "DEMOG");
+}
+
+#[test]
+fn an_agent_mission_with_no_summary_is_not_one_with_an_empty_summary() {
+    let mission = bare_agent_mission();
+
+    assert_eq!(mission.mission_summary, None);
+}
+
+#[test]
+fn agent_mission_rejects_a_blank_project_code() {
+    let err = AgentMission::new(
+        id(1),
+        "   ".to_string(),
+        AgentMissionKind::Crf,
+        "DEMOG".to_string(),
+        None,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, DomainError::EmptyProjectCode));
+}
+
+#[test]
+fn agent_mission_rejects_a_blank_mission_code() {
+    let err = AgentMission::new(
+        id(1),
+        "AEGIS-1".to_string(),
+        AgentMissionKind::Crf,
+        "  ".to_string(),
+        None,
+        now(),
+        now(),
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, DomainError::EmptyMissionCode));
+}
+
+#[test]
+fn agent_mission_rejects_a_blank_summary() {
+    // An empty summary is not a summary: "not done yet" and "done, and
+    // said nothing" are different things.
+    let err = AgentMission::new(
+        id(1),
+        "AEGIS-1".to_string(),
+        AgentMissionKind::Crf,
+        "DEMOG".to_string(),
+        Some("   ".to_string()),
+        now(),
+        now(),
+    )
+    .unwrap_err();
+
+    assert!(matches!(err, DomainError::EmptyMissionSummary));
+}
+
+#[test]
+fn agent_mission_accepts_a_well_formed_summary() {
+    let mission = AgentMission::new(
+        id(1),
+        "AEGIS-1".to_string(),
+        AgentMissionKind::Crf,
+        "DEMOG".to_string(),
+        Some("Annotated the demographics form.".to_string()),
+        now(),
+        now(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        mission.mission_summary.as_deref(),
+        Some("Annotated the demographics form.")
+    );
 }

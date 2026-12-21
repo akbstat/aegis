@@ -255,6 +255,8 @@ fn build_app(pool: PgPool) -> Router {
             as Arc<dyn apis::agent::CustomAgentService>,
         agent_registered_tools: Arc::new(NullAgentRegisteredToolService)
             as Arc<dyn apis::agent::RegisteredToolService>,
+        agent_missions: Arc::new(NullAgentMissionService)
+            as Arc<dyn apis::agent::AgentMissionService>,
         log_ingestor: build_unused_log_ingestor(),
     };
 
@@ -393,6 +395,29 @@ impl apis::agent::CustomAgentService for NullAgentCustomAgentService {
 /// test. Every method `unimplemented!()`s — this test never exercises
 /// the tool register.
 struct NullAgentRegisteredToolService;
+
+/// Stub [`apis::agent::AgentMissionService`] for the live-DB auth
+/// test. Every method `unimplemented!()`s — this test never exercises
+/// the agent missions.
+struct NullAgentMissionService;
+
+#[async_trait::async_trait]
+impl apis::agent::AgentMissionService for NullAgentMissionService {
+    async fn create_agent_mission(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::CreateAgentMissionRequest,
+    ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+    async fn get_agent_mission(
+        &self,
+        _actor: &apis::agent::Actor,
+        _agent_mission_id: uuid::Uuid,
+    ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
+}
 
 #[async_trait::async_trait]
 impl apis::agent::RegisteredToolService for NullAgentRegisteredToolService {

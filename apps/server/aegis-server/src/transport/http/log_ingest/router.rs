@@ -55,6 +55,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor,
         }
     }
@@ -74,7 +76,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), AxStatus::OK);
-        let body = axum::body::to_bytes(response.into_body(), 256 * 1024)
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
             .await
             .unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();

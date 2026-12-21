@@ -444,7 +444,9 @@ fn agent_status(e: &apis::agent::AgentApiError) -> StatusCode {
         AgentApiError::Forbidden => StatusCode::FORBIDDEN,
         AgentApiError::DuplicateName(_)
         | AgentApiError::DuplicateCode(_)
-        | AgentApiError::DuplicateRegisteredToolCode(_) => StatusCode::CONFLICT,
+        | AgentApiError::DuplicateRegisteredToolCode(_)
+        | AgentApiError::DuplicateAgentMission { .. } => StatusCode::CONFLICT,
+        AgentApiError::ProjectNotFound(_) => StatusCode::NOT_FOUND,
         AgentApiError::Repository(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -463,6 +465,8 @@ fn agent_code(e: &apis::agent::AgentApiError) -> &'static str {
         // The register's duplicate code is the same stable code the
         // custom agent's is — only the message names the entity.
         AgentApiError::DuplicateRegisteredToolCode(_) => "duplicate_code",
+        AgentApiError::DuplicateAgentMission { .. } => "duplicate_agent_mission",
+        AgentApiError::ProjectNotFound(_) => "project_not_found",
         AgentApiError::Repository(_) => "repository_error",
     }
 }

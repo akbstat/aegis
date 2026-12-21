@@ -3,7 +3,7 @@
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::PartKind;
+use crate::domain::{AgentMissionKind, PartKind};
 
 /// Create a conversation.
 #[derive(Debug, Clone, Default)]
@@ -148,4 +148,15 @@ pub struct UpdateRegisteredTool {
     pub code: String,
     pub description: Option<String>,
     pub client: Option<String>,
+}
+
+/// Add an agent mission: the work the agent is set to do.
+///
+/// The summary is not among the fields: the work has not been done
+/// yet, and the account of it is written when it is.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMission {
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
 }

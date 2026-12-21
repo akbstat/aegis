@@ -64,7 +64,7 @@ fn table_block(sql: &str, table: &str) -> String {
 }
 
 #[test]
-fn the_schema_declares_the_seven_agent_tables() {
+fn the_schema_declares_the_agent_tables() {
     let sql = migration_sql();
     for table in [
         "agent_credentials",
@@ -74,6 +74,7 @@ fn the_schema_declares_the_seven_agent_tables() {
         "agent_summaries",
         "agent_custom_agents",
         "agent_registered_tools",
+        "agent_missions",
     ] {
         assert!(
             sql.contains(&format!("CREATE TABLE {table} (")),
@@ -91,6 +92,7 @@ fn the_schema_uses_uuid_primary_keys() {
         "agent_turns",
         "agent_parts",
         "agent_summaries",
+        "agent_missions",
     ] {
         let block = table_block(&sql, table);
         assert!(
@@ -437,4 +439,93 @@ fn a_registered_tool_row_becomes_a_registered_tool() {
         "List the projects in the workspace."
     );
     assert_eq!(registered_tool.client, "aegis-desktop");
+}
+
+// ---- agent missions -------------------------------------------------------
+
+#[test]
+fn the_schema_names_an_agent_mission_by_its_project_kind_and_code() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("UNIQUE (project_code, mission_kind, mission_code)"),
+        "the project, the kind and the code name the work, and name it together"
+    );
+}
+
+#[test]
+fn the_schema_keeps_the_agent_mission_project_free_of_a_foreign_key() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("project_code    TEXT NOT NULL"),
+        "the project is a bare value"
+    );
+    assert!(
+        !block.contains("project_code    TEXT NOT NULL REFERENCES"),
+        "the projects belong to another crate, and every foreign key points inside its own crate"
+    );
+}
+
+#[test]
+fn the_schema_checks_an_agent_mission_kind_against_the_six_the_domain_knows() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(block.contains("CHECK (mission_kind IN ("));
+    for kind in [
+        "'crf'",
+        "'sdtm_spec'",
+        "'sdtm_programming'",
+        "'adam_spec'",
+        "'adam_programming'",
+        "'tfl'",
+    ] {
+        assert!(
+            block.contains(kind),
+            "the kind {kind} should be one the domain knows"
+        );
+    }
+}
+
+#[test]
+fn the_schema_keeps_a_blank_agent_mission_summary_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("CHECK (mission_summary IS NULL OR length(btrim(mission_summary)) > 0)"),
+        "an empty summary is not a summary, and 'not done yet' is not 'said nothing'"
+    );
+}
+
+#[test]
+fn the_schema_keeps_a_blank_agent_mission_code_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("CHECK (length(btrim(mission_code)) > 0)"),
+        "a blank code names nothing"
+    );
+    assert!(
+        block.contains("CHECK (length(btrim(project_code)) > 0)"),
+        "a blank project code names nothing"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_an_agent_missions_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+
+    assert!(
+        sql.contains("CREATE TRIGGER agent_missions_set_updated_at"),
+        "the trigger is what keeps the timestamp honest on every write path"
+    );
+    assert!(
+        sql.contains("FUNCTION agent_missions_set_updated_at()"),
+        "the trigger needs its function"
+    );
 }

@@ -6,6 +6,8 @@
 
 use thiserror::Error;
 
+use super::agent_mission_kind::AgentMissionKind;
+
 /// Every way a domain invariant can be broken.
 #[derive(Debug, Error)]
 pub enum DomainError {
@@ -86,6 +88,31 @@ pub enum DomainError {
 
     #[error("a summary already covers this point")]
     DuplicateSummary,
+
+    #[error("project code must not be empty")]
+    EmptyProjectCode,
+
+    #[error("mission code must not be empty")]
+    EmptyMissionCode,
+
+    #[error("mission summary must not be empty")]
+    EmptyMissionSummary,
+
+    #[error("unknown agent mission kind: {0}")]
+    UnknownAgentMissionKind(String),
+
+    #[error("agent mission not found")]
+    AgentMissionNotFound,
+
+    #[error("agent mission already exists for {project_code}/{mission_kind}/{mission_code}")]
+    DuplicateAgentMission {
+        project_code: String,
+        mission_kind: AgentMissionKind,
+        mission_code: String,
+    },
+
+    #[error("project not found: {0}")]
+    ProjectNotFound(String),
 
     #[error("repository error: {0}")]
     Repository(String),

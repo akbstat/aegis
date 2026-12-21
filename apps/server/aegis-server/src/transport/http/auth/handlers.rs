@@ -413,6 +413,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

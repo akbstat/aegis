@@ -23,8 +23,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use agent::domain::{NewConversation, NewUserTurn};
 use agent::{
-    ConversationRepo, ConversationRepository, CredentialRepo, CredentialRepository,
-    CustomAgentRepo, CustomAgentRepository, CustomAgentUpdate, DomainError, NewCredential,
+    AgentMissionKind, AgentMissionRepo, AgentMissionRepository, ConversationRepo,
+    ConversationRepository, CredentialRepo, CredentialRepository, CustomAgentRepo,
+    CustomAgentRepository, CustomAgentUpdate, DomainError, NewAgentMission, NewCredential,
     NewCustomAgent, NewRegisteredTool, PartKind, RegisteredToolRepo, RegisteredToolRepository,
     RegisteredToolUpdate, TurnRole,
 };
@@ -99,6 +100,10 @@ where
         .execute(&pool)
         .await
         .expect("drop agent_registered_tools");
+    sqlx::query("DROP TABLE IF EXISTS agent_missions CASCADE")
+        .execute(&pool)
+        .await
+        .expect("drop agent_missions");
     sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations CASCADE")
         .execute(&pool)
         .await
@@ -854,6 +859,135 @@ async fn the_registered_tools_are_listed_in_code_order() {
         let mut sorted = codes.clone();
         sorted.sort();
         assert_eq!(codes, sorted);
+    })
+    .await;
+}
+
+// ---- agent missions -------------------------------------------------------
+
+#[tokio::test]
+#[ignore]
+async fn an_agent_mission_round_trips_with_its_project_kind_and_code() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let id = Uuid::new_v4();
+        let project_code = format!("AEGIS-{}", unique_suffix());
+
+        repo.create(NewAgentMission {
+            id,
+            project_code: project_code.clone(),
+            mission_kind: AgentMissionKind::SdtmProgramming,
+            mission_code: "DM".into(),
+            mission_summary: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the agent mission");
+
+        let found = repo
+            .find_by_id(id)
+            .await
+            .expect("read the agent mission back");
+
+        assert_eq!(found.id, id);
+        assert_eq!(found.project_code, project_code);
+        assert_eq!(found.mission_kind, AgentMissionKind::SdtmProgramming);
+        assert_eq!(found.mission_code, "DM");
+        // The work has not been done yet, and the account of it is
+        // written when it is.
+        assert_eq!(found.mission_summary, None);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_database_refuses_two_agent_missions_named_the_same_way() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+        let new_mission = NewAgentMission {
+            id: Uuid::new_v4(),
+            project_code: project_code.clone(),
+            mission_kind: AgentMissionKind::Crf,
+            mission_code: "DEMOG".into(),
+            mission_summary: None,
+            created_at: now(),
+        };
+
+        repo.create(new_mission.clone())
+            .await
+            .expect("create the agent mission");
+
+        let err = repo
+            .create(NewAgentMission {
+                id: Uuid::new_v4(),
+                ..new_mission
+            })
+            .await
+            .expect_err("the natural key is unique");
+
+        match err {
+            DomainError::DuplicateAgentMission {
+                project_code: reported_project,
+                mission_kind,
+                mission_code,
+            } => {
+                assert_eq!(reported_project, project_code);
+                assert_eq!(mission_kind, AgentMissionKind::Crf);
+                assert_eq!(mission_code, "DEMOG");
+            }
+            other => panic!("expected a duplicate, got {other:?}"),
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_same_code_under_a_different_kind_is_a_different_piece_of_work() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+
+        for kind in [
+            AgentMissionKind::SdtmSpec,
+            AgentMissionKind::SdtmProgramming,
+        ] {
+            repo.create(NewAgentMission {
+                id: Uuid::new_v4(),
+                project_code: project_code.clone(),
+                mission_kind: kind,
+                mission_code: "DM".into(),
+                mission_summary: None,
+                created_at: now(),
+            })
+            .await
+            .expect("create the agent mission");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_database_refuses_a_blank_agent_mission_code() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+
+        let err = repo
+            .create(NewAgentMission {
+                id: Uuid::new_v4(),
+                project_code: format!("AEGIS-{}", unique_suffix()),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "  ".into(),
+                mission_summary: None,
+                created_at: now(),
+            })
+            .await
+            .expect_err("a blank code names nothing");
+
+        assert!(matches!(err, DomainError::Repository(_)));
     })
     .await;
 }

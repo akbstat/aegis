@@ -9,11 +9,12 @@
 use apis::user::Role;
 use uuid::Uuid;
 
-use crate::domain::{DomainError, PartKind, TurnRole};
+use crate::domain::{AgentMissionKind, DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
-    DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt,
-    SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
+    CreateAgentMission, CreateConversation, CreateCredential, CreateCustomAgent,
+    CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart,
+    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
+    UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -1970,4 +1971,289 @@ async fn an_unknown_registered_tool_code_is_not_found() {
         err,
         UsecaseError::Repository(DomainError::RegisteredToolNotFound)
     ));
+}
+
+// ---- agent missions --------------------------------------------------------
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_set_the_agent_to_work() {
+    let harness = Harness::new();
+
+    let view = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.project_code, "AEGIS-1");
+    assert_eq!(view.mission_kind, AgentMissionKind::Crf);
+    assert_eq!(view.mission_code, "DEMOG");
+    assert!(!view.id.is_nil());
+}
+
+#[tokio::test]
+async fn a_created_agent_mission_carries_no_summary_yet() {
+    let harness = Harness::new();
+
+    let view = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // The work has not been done yet, and the account of it is
+    // written when it is.
+    assert_eq!(view.mission_summary, None);
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_may_not_set_the_agent_to_work() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &actor("stranger1", Role::General),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_refused_create_writes_nothing() {
+    let harness = Harness::new();
+
+    let _ = harness
+        .agent_mission_usecase
+        .create(
+            &actor("stranger1", Role::General),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await;
+
+    let err = harness
+        .agent_mission_usecase
+        .get(&general(), uuid::Uuid::nil())
+        .await
+        .unwrap_err();
+
+    // Nothing was written, so there is nothing to read.
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_project_that_does_not_exist_is_told_so() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "NOPE-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::ProjectNotFound(code)) if code == "NOPE-1"
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_project_code_is_refused_before_anything_is_written() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "   ".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyProjectCode)
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_mission_code_is_refused_before_anything_is_written() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "  ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionCode)
+    ));
+}
+
+#[tokio::test]
+async fn a_second_agent_mission_for_the_same_project_kind_and_code_is_refused() {
+    let harness = Harness::new();
+    let cmd = CreateAgentMission {
+        project_code: "AEGIS-1".into(),
+        mission_kind: AgentMissionKind::Crf,
+        mission_code: "DEMOG".into(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::DuplicateAgentMission { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_duplicate_refusal_names_the_project_the_kind_and_the_code() {
+    let harness = Harness::new();
+    let cmd = CreateAgentMission {
+        project_code: "AEGIS-1".into(),
+        mission_kind: AgentMissionKind::SdtmSpec,
+        mission_code: "DM".into(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    match err {
+        UsecaseError::Repository(DomainError::DuplicateAgentMission {
+            project_code,
+            mission_kind,
+            mission_code,
+        }) => {
+            assert_eq!(project_code, "AEGIS-1");
+            assert_eq!(mission_kind, AgentMissionKind::SdtmSpec);
+            assert_eq!(mission_code, "DM");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_same_code_under_a_different_kind_is_a_different_piece_of_work() {
+    let harness = Harness::new();
+
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmSpec,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Writing the specification and writing the programs are two
+    // kinds of work, and the same code under the other kind is not a
+    // duplicate.
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_mission_is_readable_by_any_authenticated_caller() {
+    let harness = Harness::new();
+
+    let created = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get(&actor("stranger1", Role::General), created.id)
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, created.id);
+    assert_eq!(read.mission_code, "DEMOG");
 }

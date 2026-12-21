@@ -1,5 +1,6 @@
 //! The usecase layer: orchestration of the domain ports.
 
+pub mod agent_mission_usecase;
 pub mod authority;
 pub mod commands;
 pub mod conversation_usecase;
@@ -14,10 +15,11 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
+pub use agent_mission_usecase::AgentMissionUsecase;
 pub use commands::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
-    Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
-    UpdateCustomAgent, UpdateRegisteredTool,
+    CreateAgentMission, CreateConversation, CreateCredential, CreateCustomAgent,
+    CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart, SendMessage,
+    SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool,
 };
 pub use conversation_usecase::{
     ConversationUsecase, DEFAULT_CONVERSATION_TITLE, DEFAULT_SYSTEM_PROMPT,
@@ -27,6 +29,6 @@ pub use custom_agent_usecase::CustomAgentUsecase;
 pub use error::UsecaseError;
 pub use registered_tool_usecase::RegisteredToolUsecase;
 pub use views::{
-    ConversationSummaryView, ConversationView, CredentialView, CustomAgentView, PartView,
-    RegisteredToolView, SummaryView, TurnView,
+    AgentMissionView, ConversationSummaryView, ConversationView, CredentialView, CustomAgentView,
+    PartView, RegisteredToolView, SummaryView, TurnView,
 };
