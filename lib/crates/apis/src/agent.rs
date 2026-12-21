@@ -875,7 +875,7 @@ pub trait AgentMissionService: Send + Sync {
 
     /// One agent mission by the project, the kind and the code that
     /// name it.
-    async fn get_agent_mission_by_nature(
+    async fn get_agent_mission_by_natural_key(
         &self,
         actor: &Actor,
         project_code: &str,

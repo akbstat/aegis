@@ -138,7 +138,8 @@ psql "$AEGIS_DATABASE_URL" -c \
                           agent_missions_set_updated_at(),
                           agent_mission_attempts_set_updated_at(),
                           credentials_set_updated_at(), conversations_set_updated_at();
-   DELETE FROM _sqlx_migrations WHERE version IN (20261201052142, 20261214063941);'
+   DELETE FROM _sqlx_migrations WHERE version IN (20261201052142, 20261214063941, 20261214084750,
+                                                   20261221034143, 20261221040227);'
 ```
 
 Every migration row goes, not only the rewritten one: a surviving row tells

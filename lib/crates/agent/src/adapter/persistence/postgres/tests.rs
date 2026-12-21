@@ -12,12 +12,13 @@ use uuid::Uuid;
 use chrono::{DateTime, TimeZone, Utc};
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
-    Turn, TurnRole,
+    AgentMission, AgentMissionAttempt, AgentMissionKind, Conversation, Credential, CustomAgent,
+    DomainError, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole,
 };
 
 use super::row::{
-    ConversationRow, CredentialRow, CustomAgentRow, PartRow, RegisteredToolRow, SummaryRow, TurnRow,
+    AgentMissionAttemptRow, AgentMissionRow, ConversationRow, CredentialRow, CustomAgentRow,
+    PartRow, RegisteredToolRow, SummaryRow, TurnRow,
 };
 
 fn now() -> DateTime<Utc> {
@@ -442,6 +443,78 @@ fn a_registered_tool_row_becomes_a_registered_tool() {
 }
 
 // ---- agent missions -------------------------------------------------------
+
+#[test]
+fn an_agent_mission_row_becomes_an_agent_mission() {
+    let row = AgentMissionRow {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        project_code: "AEGIS-1".into(),
+        mission_kind: "sdtm_programming".into(),
+        mission_code: "DM".into(),
+        mission_summary: Some("Wrote the programs.".into()),
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let agent_mission = AgentMission::try_from(row).unwrap();
+
+    assert_eq!(agent_mission.project_code, "AEGIS-1");
+    assert_eq!(
+        agent_mission.mission_kind,
+        AgentMissionKind::SdtmProgramming
+    );
+    assert_eq!(agent_mission.mission_code, "DM");
+    assert_eq!(
+        agent_mission.mission_summary.as_deref(),
+        Some("Wrote the programs.")
+    );
+}
+
+#[test]
+fn an_agent_mission_row_with_an_unknown_kind_is_rejected() {
+    let row = AgentMissionRow {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        project_code: "AEGIS-1".into(),
+        // There is no plain "sdtm" agent mission, only a specification
+        // or a programming job.
+        mission_kind: "sdtm".into(),
+        mission_code: "DM".into(),
+        mission_summary: None,
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    assert!(matches!(
+        AgentMission::try_from(row),
+        Err(DomainError::UnknownAgentMissionKind(_))
+    ));
+}
+
+#[test]
+fn an_agent_mission_attempt_row_becomes_an_agent_mission_attempt() {
+    let row = AgentMissionAttemptRow {
+        id: Uuid::parse_str("66666666-7777-8888-9999-000000000000").unwrap(),
+        agent_mission_id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap(),
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let attempt = AgentMissionAttempt::try_from(row).unwrap();
+
+    assert_eq!(
+        attempt.agent_mission_id,
+        Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap()
+    );
+    assert_eq!(attempt.owner, "user1");
+    assert_eq!(attempt.custom_agent_code, "sdtm-reviewer");
+    assert_eq!(
+        attempt.conversation_id,
+        Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap()
+    );
+}
 
 #[test]
 fn the_schema_names_an_agent_mission_by_its_project_kind_and_code() {

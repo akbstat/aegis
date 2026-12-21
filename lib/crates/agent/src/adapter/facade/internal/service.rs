@@ -815,7 +815,7 @@ where
         Ok(views.into_iter().map(agent_mission_view_from).collect())
     }
 
-    async fn get_agent_mission_by_nature(
+    async fn get_agent_mission_by_natural_key(
         &self,
         actor: &Actor,
         project_code: &str,

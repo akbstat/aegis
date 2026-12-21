@@ -666,8 +666,7 @@ fn an_attempt_keeps_its_work_its_owner_its_agent_and_its_conversation() {
 
 #[test]
 fn an_attempt_is_the_applications_own_only_when_it_is_the_reserved_word() {
-    let attempt = bare_attempt();
-    assert!(!attempt.is_system());
+    assert!(!AgentMissionAttempt::is_system_owner("user1"));
 
     let system = AgentMissionAttempt::for_repository(
         id(1),
@@ -678,7 +677,15 @@ fn an_attempt_is_the_applications_own_only_when_it_is_the_reserved_word() {
         now(),
         now(),
     );
-    assert!(system.is_system());
+    assert!(AgentMissionAttempt::is_system_owner(&system.owner));
+}
+
+#[test]
+fn an_attempt_knows_whether_it_is_its_owners() {
+    let attempt = bare_attempt();
+
+    assert!(attempt.is_owned_by("user1"));
+    assert!(!attempt.is_owned_by("user2"));
 }
 
 #[test]

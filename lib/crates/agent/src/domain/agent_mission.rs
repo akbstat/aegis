@@ -28,8 +28,8 @@ pub struct AgentMission {
     pub project_code: String,
     /// The kind of work.
     pub mission_kind: AgentMissionKind,
-    /// The code of the thing to work on — the CRF form's code, for a
-    /// CRF agent mission.
+    /// The agent mission's own code — the third of the three things
+    /// that name it.
     pub mission_code: String,
     /// The agent's own account of what it did on the work.
     ///

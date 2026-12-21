@@ -2425,7 +2425,7 @@ async fn an_agent_mission(harness: &Harness) -> Uuid {
 }
 
 #[tokio::test]
-async fn a_worker_records_an_attempt_on_the_work() {
+async fn an_owner_records_an_attempt_on_the_work() {
     let harness = Harness::new();
     let agent_mission_id = an_agent_mission(&harness).await;
 

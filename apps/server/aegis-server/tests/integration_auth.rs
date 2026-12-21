@@ -424,7 +424,7 @@ impl apis::agent::AgentMissionService for NullAgentMissionService {
     ) -> Result<Vec<apis::agent::AgentMissionView>, apis::agent::AgentApiError> {
         unimplemented!()
     }
-    async fn get_agent_mission_by_nature(
+    async fn get_agent_mission_by_natural_key(
         &self,
         _actor: &apis::agent::Actor,
         _project_code: &str,

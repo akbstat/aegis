@@ -150,14 +150,14 @@ pub async fn list_agent_missions(
     }))
 }
 
-/// `GET /api/agent-mission/by-nature/{project_code}/{kind}/{mission_code}`
+/// `GET /api/agent-mission/by-natural-key/{project_code}/{kind}/{mission_code}`
 /// — one agent mission by the three things that name it.
 ///
 /// The kind is carried as a string on the wire so a malformed one is a
 /// validation failure — a `400` — rather than a deserializer 422.
 #[utoipa::path(
-    get, path = "/by-nature/{project_code}/{kind}/{mission_code}", tag = "agent-mission",
-    operation_id = "agent_mission_get_by_nature",
+    get, path = "/by-natural-key/{project_code}/{kind}/{mission_code}", tag = "agent-mission",
+    operation_id = "agent_mission_get_by_natural_key",
     params(
         ("project_code" = String, Path, description = "Project code"),
         ("kind" = String, Path, description = "Agent mission kind"),
@@ -172,7 +172,7 @@ pub async fn list_agent_missions(
     ),
     security(("BearerAuth" = [])),
 )]
-pub async fn get_agent_mission_by_nature(
+pub async fn get_agent_mission_by_natural_key(
     State(state): State<AppState>,
     claims: AuthClaims,
     Path((project_code, kind, mission_code)): Path<(String, String, String)>,
@@ -182,7 +182,7 @@ pub async fn get_agent_mission_by_nature(
         .map_err(ApiError::from)?;
     let view = state
         .agent_missions
-        .get_agent_mission_by_nature(
+        .get_agent_mission_by_natural_key(
             &to_actor(&claims),
             &project_code,
             mission_kind,
@@ -243,6 +243,7 @@ pub async fn create_agent_mission_attempt(
     responses(
         (status = 200, description = "Attempt found", body = dto::AgentMissionAttemptViewResponse),
         (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller may not read this attempt", body = crate::transport::http::error::ErrorBody),
         (status = 404, description = "Attempt not found", body = crate::transport::http::error::ErrorBody),
         (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
     ),
@@ -411,7 +412,7 @@ mod tests {
     use crate::transport::http::agent_mission::handlers::{
         create_agent_mission, create_agent_mission_attempt, delete_agent_mission,
         delete_agent_mission_attempt, get_agent_mission, get_agent_mission_attempt,
-        get_agent_mission_by_nature, list_agent_mission_attempts, list_agent_missions,
+        get_agent_mission_by_natural_key, list_agent_mission_attempts, list_agent_missions,
         update_agent_mission_summary,
     };
 
@@ -422,6 +423,7 @@ mod tests {
         create_err: Option<AgentApiError>,
         create_attempt_err: Option<AgentApiError>,
         get_err: Option<AgentApiError>,
+        get_attempt_err: Option<AgentApiError>,
         list_err: Option<AgentApiError>,
         delete_attempt_err: Option<AgentApiError>,
         update_summary_err: Option<AgentApiError>,
@@ -472,7 +474,7 @@ mod tests {
             Ok(vec![sample_agent_mission()])
         }
 
-        async fn get_agent_mission_by_nature(
+        async fn get_agent_mission_by_natural_key(
             &self,
             actor: &Actor,
             _project_code: &str,
@@ -505,7 +507,7 @@ mod tests {
             _attempt_id: uuid::Uuid,
         ) -> Result<AgentMissionAttemptView, AgentApiError> {
             *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
-            if let Some(err) = self.get_err.clone() {
+            if let Some(err) = self.get_attempt_err.clone() {
                 return Err(err);
             }
             Ok(sample_agent_mission_attempt())
@@ -651,8 +653,8 @@ mod tests {
                 axum::routing::get(list_agent_missions),
             )
             .route(
-                "/api/agent-mission/by-nature/{project_code}/{kind}/{mission_code}",
-                axum::routing::get(get_agent_mission_by_nature),
+                "/api/agent-mission/by-natural-key/{project_code}/{kind}/{mission_code}",
+                axum::routing::get(get_agent_mission_by_natural_key),
             )
             .route(
                 "/api/agent-mission/by-mission/{id}/attempts",
@@ -956,13 +958,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_agent_mission_by_nature_returns_200_with_the_agent_mission() {
+    async fn get_agent_mission_by_natural_key_returns_200_with_the_agent_mission() {
         let app = app(test_state(MockAgentMissionService::default()));
 
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-nature/AEGIS-1/sdtm_programming/DM",
+                "/api/agent-mission/by-natural-key/AEGIS-1/sdtm_programming/DM",
                 None,
             ))
             .await
@@ -975,13 +977,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unknown_kind_in_the_nature_route_is_400() {
+    async fn an_unknown_kind_in_the_natural_key_route_is_400() {
         let app = app(test_state(MockAgentMissionService::default()));
 
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-nature/AEGIS-1/sdtm/DM",
+                "/api/agent-mission/by-natural-key/AEGIS-1/sdtm/DM",
                 None,
             ))
             .await
@@ -991,7 +993,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_agent_mission_by_nature_is_404() {
+    async fn a_missing_agent_mission_by_natural_key_is_404() {
         let service = MockAgentMissionService {
             get_err: Some(AgentApiError::NotFound),
             ..Default::default()
@@ -1001,7 +1003,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-nature/AEGIS-1/crf/NOTHING",
+                "/api/agent-mission/by-natural-key/AEGIS-1/crf/NOTHING",
                 None,
             ))
             .await
@@ -1092,6 +1094,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_blank_attempt_field_is_400() {
+        let service = MockAgentMissionService {
+            create_attempt_err: Some(AgentApiError::Validation("the owner is blank".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                Some(attempt_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::BAD_REQUEST);
+        assert_eq!(body["code"], "validation_failed");
+    }
+
+    #[tokio::test]
     async fn a_duplicate_attempt_is_409() {
         let service = MockAgentMissionService {
             create_attempt_err: Some(AgentApiError::DuplicateAgentMissionAttempt {
@@ -1134,6 +1159,52 @@ mod tests {
 
         assert_eq!(status, AxStatus::OK);
         assert_eq!(body["customAgentCode"], "sdtm-reviewer");
+    }
+
+    #[tokio::test]
+    async fn a_refused_attempt_read_is_403() {
+        let service = MockAgentMissionService {
+            get_attempt_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_missing_attempt_read_is_404() {
+        let service = MockAgentMissionService {
+            get_attempt_err: Some(AgentApiError::NotFound),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
     }
 
     #[tokio::test]
@@ -1256,6 +1327,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_blank_summary_is_400() {
+        let service = MockAgentMissionService {
+            update_summary_err: Some(AgentApiError::Validation("the summary is blank".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "PATCH",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                Some(serde_json::json!({ "missionSummary": "" })),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::BAD_REQUEST);
+        assert_eq!(body["code"], "validation_failed");
+    }
+
+    #[tokio::test]
     async fn delete_agent_mission_returns_204() {
         let app = app(test_state(MockAgentMissionService::default()));
 
@@ -1292,5 +1386,28 @@ mod tests {
 
         assert_eq!(status, AxStatus::FORBIDDEN);
         assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_mission_withdrawal_is_404() {
+        let service = MockAgentMissionService {
+            delete_mission_err: Some(AgentApiError::NotFound),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "DELETE",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "not_found");
     }
 }

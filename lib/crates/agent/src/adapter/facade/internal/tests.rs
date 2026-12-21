@@ -638,7 +638,7 @@ async fn the_port_reads_an_agent_mission_by_its_nature() {
         .unwrap();
 
     let read = service
-        .get_agent_mission_by_nature(
+        .get_agent_mission_by_natural_key(
             &general(),
             "AEGIS-1",
             AgentMissionKind::SdtmProgramming,
@@ -651,12 +651,12 @@ async fn the_port_reads_an_agent_mission_by_its_nature() {
 }
 
 #[tokio::test]
-async fn a_missing_agent_mission_by_nature_crosses_the_port_as_not_found() {
+async fn a_missing_agent_mission_by_natural_key_crosses_the_port_as_not_found() {
     let harness = Harness::new();
     let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
 
     let err = service
-        .get_agent_mission_by_nature(&general(), "AEGIS-1", AgentMissionKind::Crf, "NOTHING")
+        .get_agent_mission_by_natural_key(&general(), "AEGIS-1", AgentMissionKind::Crf, "NOTHING")
         .await
         .unwrap_err();
 

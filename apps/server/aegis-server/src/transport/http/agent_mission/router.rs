@@ -7,7 +7,7 @@
 //! - `POST   /`                                create_agent_mission
 //! - `GET    /{id}`                            get_agent_mission
 //! - `GET    /by-project/{project_code}`       list_agent_missions (?kind= filter)
-//! - `GET    /by-nature/{project_code}/{kind}/{mission_code}` get_agent_mission_by_nature
+//! - `GET    /by-natural-key/{project_code}/{kind}/{mission_code}` get_agent_mission_by_natural_key
 //! - `POST   /by-mission/{id}/attempts`         create_agent_mission_attempt
 //! - `GET    /by-mission/{id}/attempts`         list_agent_mission_attempts
 //! - `GET    /attempts/{attempt_id}`             get_agent_mission_attempt
@@ -29,7 +29,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::create_agent_mission))
         .routes(routes!(handlers::get_agent_mission))
         .routes(routes!(handlers::list_agent_missions))
-        .routes(routes!(handlers::get_agent_mission_by_nature))
+        .routes(routes!(handlers::get_agent_mission_by_natural_key))
         .routes(routes!(handlers::create_agent_mission_attempt))
         .routes(routes!(handlers::get_agent_mission_attempt))
         .routes(routes!(handlers::list_agent_mission_attempts))

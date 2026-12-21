@@ -16,11 +16,12 @@
 --                          crate's kinds: writing a specification and
 --                          writing the programs are two kinds of work,
 --                          and the agent does one of them.
---       - `mission_code`    the code of the thing to work on — the CRF
---                          form's code, for a CRF agent mission.
+--       - `mission_code`    the agent mission's own code — the third of
+--                          the three things that name it.
 --       - `mission_summary` the agent's own account of what it did.
---                          NULL until a worker writes it; the work has
---                          not happened yet while it is NULL.
+--                          NULL until the work is done and written
+--                          down; the work has not happened yet while it
+--                          is NULL.
 --
 -- The three columns that name the work — project, kind and code — are
 -- unique together. An agent mission is identified by them, the way a
@@ -35,7 +36,7 @@ CREATE TABLE agent_missions (
     -- The kind of work. The check is belt-and-braces against an
     -- out-of-band insert; the Rust enum is the source of truth.
     mission_kind    TEXT NOT NULL,
-    -- The code of the thing to work on.
+    -- The agent mission's own code.
     mission_code    TEXT NOT NULL,
     -- The agent's own account of what it did. NULL while the work is
     -- still to be done; an empty summary is not a summary.

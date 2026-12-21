@@ -6,11 +6,12 @@ use super::error::DomainError;
 
 /// The kind of work an agent mission covers.
 ///
-/// The kinds are finer than the kinds a *mission* covers. A mission is
-/// either SDTM work or ADaM work; an agent mission says which of the
-/// two halves it is, because writing a specification and writing the
-/// programs that follow it are different work, done from different
-/// prompts, and the agent is set to one of them at a time.
+/// The kinds are finer than the kinds a *mission* covers. A mission
+/// covers CRF work, SDTM work, ADaM work or TFL work; an agent
+/// mission says which of those families it is in and, for SDTM and
+/// ADaM, which half of it — because writing a specification and
+/// writing the programs that follow it are different work, done from
+/// different prompts, and the agent is set to one of them at a time.
 ///
 /// So there is no plain "sdtm" agent mission: an SDTM agent mission is
 /// either a specification or a programming job, and an ADaM agent

@@ -15,8 +15,8 @@ use apis::agent::Actor;
 use uuid::Uuid;
 
 use crate::domain::{
-    AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepository, DomainError,
-    NewAgentMission, NewAgentMissionAttempt, ProjectLookup, SYSTEM_OWNER,
+    AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepository,
+    DomainError, NewAgentMission, NewAgentMissionAttempt, ProjectLookup,
 };
 use crate::usecase::authority::require_admin_or_root;
 use crate::usecase::commands::{
@@ -138,10 +138,15 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
 
     /// Only a leader of the project may set the agent to work.
     async fn ensure_leader(&self, project_code: &str, user_code: &str) -> Result<(), UsecaseError> {
-        if self.projects.is_leader(project_code, user_code).await? {
+        if self.is_leader(project_code, user_code).await? {
             return Ok(());
         }
         Err(UsecaseError::Forbidden)
+    }
+
+    /// Whether the caller leads the project the work belongs to.
+    async fn is_leader(&self, project_code: &str, user_code: &str) -> Result<bool, UsecaseError> {
+        Ok(self.projects.is_leader(project_code, user_code).await?)
     }
 
     /// Write the agent's account of what it did onto the agent mission.
@@ -185,7 +190,6 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         agent_mission: &crate::domain::AgentMission,
     ) -> Result<(), UsecaseError> {
         if self
-            .projects
             .is_leader(&agent_mission.project_code, &actor.user_code)
             .await?
         {
@@ -194,7 +198,7 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         let attempts = self.attempts.list_by_mission(agent_mission.id).await?;
         if attempts
             .iter()
-            .any(|attempt| attempt.owner == actor.user_code)
+            .any(|attempt| attempt.is_owned_by(&actor.user_code))
         {
             return Ok(());
         }
@@ -261,7 +265,6 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         let attempts = self.attempts.list_by_mission(agent_mission_id).await?;
 
         if self
-            .projects
             .is_leader(&agent_mission.project_code, &actor.user_code)
             .await?
         {
@@ -272,7 +275,7 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         }
         Ok(attempts
             .into_iter()
-            .filter(|attempt| attempt.owner == actor.user_code)
+            .filter(|attempt| attempt.is_owned_by(&actor.user_code))
             .map(AgentMissionAttemptView::from)
             .collect())
     }
@@ -300,12 +303,11 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         actor: &Actor,
         attempt: &crate::domain::AgentMissionAttempt,
     ) -> Result<(), UsecaseError> {
-        if attempt.owner == actor.user_code {
+        if attempt.is_owned_by(&actor.user_code) {
             return Ok(());
         }
         let agent_mission = self.missions.find_by_id(attempt.agent_mission_id).await?;
         if self
-            .projects
             .is_leader(&agent_mission.project_code, &actor.user_code)
             .await?
         {
@@ -325,7 +327,7 @@ fn ensure_owner_is_the_caller(actor: &Actor, owner: &str) -> Result<(), UsecaseE
     if owner == actor.user_code {
         return Ok(());
     }
-    if owner == SYSTEM_OWNER {
+    if AgentMissionAttempt::is_system_owner(owner) {
         return require_admin_or_root(actor);
     }
     Err(UsecaseError::Forbidden)

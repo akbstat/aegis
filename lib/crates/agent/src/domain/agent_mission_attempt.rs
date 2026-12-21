@@ -91,9 +91,18 @@ impl AgentMissionAttempt {
         }
     }
 
-    /// Whether the attempt is the application's own work rather than
-    /// a person's.
-    pub fn is_system(&self) -> bool {
-        self.owner == SYSTEM_OWNER
+    /// Whether the attempt is owned by the given user.
+    pub fn is_owned_by(&self, user_code: &str) -> bool {
+        self.owner == user_code
+    }
+
+    /// Whether the owner named is the application itself rather than
+    /// a person.
+    ///
+    /// It is asked of a bare owner, because the owner is named before
+    /// the attempt exists: an attempt is recorded under a name, and
+    /// the name is checked before the row is written.
+    pub fn is_system_owner(owner: &str) -> bool {
+        owner == SYSTEM_OWNER
     }
 }
