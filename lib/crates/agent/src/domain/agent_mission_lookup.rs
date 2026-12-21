@@ -53,6 +53,16 @@ pub trait AgentMissionRepository: Send + Sync {
         project_code: &str,
         mission_kind: Option<AgentMissionKind>,
     ) -> Result<Vec<AgentMission>, DomainError>;
+
+    /// Replace the agent's account of what it did.
+    async fn update_summary(
+        &self,
+        id: Uuid,
+        mission_summary: String,
+    ) -> Result<AgentMission, DomainError>;
+
+    /// Remove an agent mission and the attempts made on it.
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
 }
 
 /// Persistence-input DTO for

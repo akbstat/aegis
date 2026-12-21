@@ -140,4 +140,39 @@ impl AgentMissionRepository for AgentMissionRepo {
 
         rows.into_iter().map(AgentMission::try_from).collect()
     }
+
+    async fn update_summary(
+        &self,
+        id: uuid::Uuid,
+        mission_summary: String,
+    ) -> Result<AgentMission, DomainError> {
+        let row: AgentMissionRow = sqlx::query_as(
+            "UPDATE agent_missions SET mission_summary = $2 \
+             WHERE id = $1 \
+             RETURNING id, project_code, mission_kind, mission_code, mission_summary, \
+             created_at, updated_at",
+        )
+        .bind(id)
+        .bind(&mission_summary)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|err| map_db_error(err, None))?
+        .ok_or(DomainError::AgentMissionNotFound)?;
+
+        Ok(AgentMission::try_from(row)?)
+    }
+
+    async fn delete(&self, id: uuid::Uuid) -> Result<(), DomainError> {
+        let deleted = sqlx::query("DELETE FROM agent_missions WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|err| map_db_error(err, None))?
+            .rows_affected();
+
+        if deleted == 0 {
+            return Err(DomainError::AgentMissionNotFound);
+        }
+        Ok(())
+    }
 }

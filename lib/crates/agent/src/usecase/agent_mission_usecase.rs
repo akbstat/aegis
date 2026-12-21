@@ -19,7 +19,9 @@ use crate::domain::{
     NewAgentMission, NewAgentMissionAttempt, ProjectLookup, SYSTEM_OWNER,
 };
 use crate::usecase::authority::require_admin_or_root;
-use crate::usecase::commands::{CreateAgentMission, CreateAgentMissionAttempt};
+use crate::usecase::commands::{
+    CreateAgentMission, CreateAgentMissionAttempt, UpdateAgentMissionSummary,
+};
 use crate::usecase::error::UsecaseError;
 use crate::usecase::views::{AgentMissionAttemptView, AgentMissionView};
 
@@ -137,6 +139,63 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
     /// Only a leader of the project may set the agent to work.
     async fn ensure_leader(&self, project_code: &str, user_code: &str) -> Result<(), UsecaseError> {
         if self.projects.is_leader(project_code, user_code).await? {
+            return Ok(());
+        }
+        Err(UsecaseError::Forbidden)
+    }
+
+    /// Write the agent's account of what it did onto the agent mission.
+    ///
+    /// A leader of the project may write it, and so may the owner of
+    /// an attempt on it: the person who did the work is the person
+    /// whose account of it is the mission's account of it.
+    pub async fn update_summary(
+        &self,
+        actor: &Actor,
+        cmd: UpdateAgentMissionSummary,
+    ) -> Result<AgentMissionView, UsecaseError> {
+        validate_summary(&cmd)?;
+        let agent_mission = self.missions.find_by_id(cmd.agent_mission_id).await?;
+        self.ensure_may_write_summary(actor, &agent_mission).await?;
+
+        let agent_mission = self
+            .missions
+            .update_summary(cmd.agent_mission_id, cmd.mission_summary)
+            .await?;
+        Ok(AgentMissionView::from(agent_mission))
+    }
+
+    /// Withdraw the work: remove the agent mission and its attempts.
+    ///
+    /// Only a leader of the project may do it, and the removal obeys
+    /// the same rule the create does.
+    pub async fn delete(&self, actor: &Actor, agent_mission_id: Uuid) -> Result<(), UsecaseError> {
+        let agent_mission = self.missions.find_by_id(agent_mission_id).await?;
+        self.ensure_leader(&agent_mission.project_code, &actor.user_code)
+            .await?;
+        self.missions.delete(agent_mission_id).await?;
+        Ok(())
+    }
+
+    /// The owner of an attempt on the work may write its summary, and
+    /// so may a leader of the project.
+    async fn ensure_may_write_summary(
+        &self,
+        actor: &Actor,
+        agent_mission: &crate::domain::AgentMission,
+    ) -> Result<(), UsecaseError> {
+        if self
+            .projects
+            .is_leader(&agent_mission.project_code, &actor.user_code)
+            .await?
+        {
+            return Ok(());
+        }
+        let attempts = self.attempts.list_by_mission(agent_mission.id).await?;
+        if attempts
+            .iter()
+            .any(|attempt| attempt.owner == actor.user_code)
+        {
             return Ok(());
         }
         Err(UsecaseError::Forbidden)
@@ -279,6 +338,14 @@ fn validate_create_attempt(cmd: &CreateAgentMissionAttempt) -> Result<(), Usecas
     }
     if cmd.custom_agent_code.trim().is_empty() {
         return Err(UsecaseError::Validation(DomainError::EmptyCode));
+    }
+    Ok(())
+}
+
+/// An empty summary is not a summary.
+fn validate_summary(cmd: &UpdateAgentMissionSummary) -> Result<(), UsecaseError> {
+    if cmd.mission_summary.trim().is_empty() {
+        return Err(UsecaseError::Validation(DomainError::EmptyMissionSummary));
     }
     Ok(())
 }

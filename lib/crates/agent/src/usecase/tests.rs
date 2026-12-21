@@ -13,8 +13,8 @@ use crate::domain::{AgentMissionKind, DomainError, PartKind, TurnRole};
 use crate::usecase::{
     CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
     CreateCustomAgent, CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork,
-    RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential,
-    UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
+    RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary,
+    UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -2794,4 +2794,171 @@ async fn a_caller_who_does_not_lead_the_project_cannot_remove_someone_elses_atte
         .unwrap_err();
 
     assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .update_summary(
+            &general(),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the SDTM programs for the domains.".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        view.mission_summary.as_deref(),
+        Some("Wrote the SDTM programs for the domains.")
+    );
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .agent_mission_usecase
+        .update_summary(
+            &actor("stranger1", Role::General),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.mission_summary.as_deref(), Some("Wrote the programs."));
+}
+
+#[tokio::test]
+async fn a_caller_with_no_attempt_may_not_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .update_summary(
+            &actor("stranger1", Role::General),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_blank_summary_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .update_summary(
+            &general(),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "   ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionSummary)
+    ));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_withdraw_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    harness
+        .agent_mission_usecase
+        .delete(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    // The work is gone, and so is anything made on it.
+    let err = harness
+        .agent_mission_usecase
+        .get(&general(), agent_mission_id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_may_not_withdraw_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .delete(&actor("stranger1", Role::General), agent_mission_id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn withdrawing_the_work_takes_the_attempts_made_on_it_with_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&general(), attempt.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
 }

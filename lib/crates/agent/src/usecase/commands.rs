@@ -175,3 +175,10 @@ pub struct CreateAgentMissionAttempt {
     pub custom_agent_code: String,
     pub conversation_id: Uuid,
 }
+
+/// Write the agent's account of what it did onto the agent mission.
+#[derive(Debug, Clone)]
+pub struct UpdateAgentMissionSummary {
+    pub agent_mission_id: Uuid,
+    pub mission_summary: String,
+}

@@ -569,6 +569,16 @@ pub struct ListAgentMissionsRequest {
     pub mission_kind: Option<AgentMissionKind>,
 }
 
+/// Input for [`AgentMissionService::update_agent_mission_summary`].
+///
+/// The summary is the agent's own account of what it did on the work.
+/// It is written when the work is done; it is not a placeholder
+/// filled in at the start.
+#[derive(Debug, Clone)]
+pub struct UpdateAgentMissionSummaryRequest {
+    pub mission_summary: String,
+}
+
 /// Input for [`AgentMissionService::create_agent_mission_attempt`].
 ///
 /// The owner is the caller's own code, or the reserved `system` word
@@ -907,5 +917,26 @@ pub trait AgentMissionService: Send + Sync {
         &self,
         actor: &Actor,
         attempt_id: Uuid,
+    ) -> Result<(), AgentApiError>;
+
+    /// Write the agent's account of what it did onto the agent mission.
+    ///
+    /// A leader of the project may write it, and so may the owner of
+    /// an attempt on it.
+    async fn update_agent_mission_summary(
+        &self,
+        actor: &Actor,
+        agent_mission_id: Uuid,
+        req: UpdateAgentMissionSummaryRequest,
+    ) -> Result<AgentMissionView, AgentApiError>;
+
+    /// Withdraw the work: remove the agent mission and its attempts.
+    ///
+    /// Requires the leader of the project, the same rule the create
+    /// obeys.
+    async fn delete_agent_mission(
+        &self,
+        actor: &Actor,
+        agent_mission_id: Uuid,
     ) -> Result<(), AgentApiError>;
 }

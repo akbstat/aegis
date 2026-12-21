@@ -13,8 +13,8 @@ use apis::agent::{
     CredentialView, CustomAgentList, CustomAgentService, CustomAgentView, ForkRequest,
     ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest, RegisteredToolList,
     RegisteredToolService, RegisteredToolView, SendMessageRequest, SetSystemPromptRequest,
-    SummaryView, SwitchBranchRequest, TurnRole, TurnView, UpdateCredentialRequest,
-    UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
+    SummaryView, SwitchBranchRequest, TurnRole, TurnView, UpdateAgentMissionSummaryRequest,
+    UpdateCredentialRequest, UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
 };
 use async_trait::async_trait;
 
@@ -26,8 +26,8 @@ use crate::domain::{
 use crate::usecase::commands::{
     CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
     CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart,
-    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
-    UpdateRegisteredTool,
+    SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary, UpdateCredential,
+    UpdateCustomAgent, UpdateRegisteredTool,
 };
 use crate::usecase::error::UsecaseError;
 use crate::usecase::{
@@ -881,6 +881,34 @@ where
         attempt_id: uuid::Uuid,
     ) -> Result<(), AgentApiError> {
         self.usecase.delete_attempt(actor, attempt_id).await?;
+        Ok(())
+    }
+
+    async fn update_agent_mission_summary(
+        &self,
+        actor: &Actor,
+        agent_mission_id: uuid::Uuid,
+        req: UpdateAgentMissionSummaryRequest,
+    ) -> Result<AgentMissionView, AgentApiError> {
+        let view = self
+            .usecase
+            .update_summary(
+                actor,
+                UpdateAgentMissionSummary {
+                    agent_mission_id,
+                    mission_summary: req.mission_summary,
+                },
+            )
+            .await?;
+        Ok(agent_mission_view_from(view))
+    }
+
+    async fn delete_agent_mission(
+        &self,
+        actor: &Actor,
+        agent_mission_id: uuid::Uuid,
+    ) -> Result<(), AgentApiError> {
+        self.usecase.delete(actor, agent_mission_id).await?;
         Ok(())
     }
 }

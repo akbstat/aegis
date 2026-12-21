@@ -808,6 +808,36 @@ impl AgentMissionRepository for FakeAgentMissions {
             .cloned()
             .collect())
     }
+
+    async fn update_summary(
+        &self,
+        id: Uuid,
+        mission_summary: String,
+    ) -> Result<AgentMission, DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let agent_mission = store
+            .agent_missions
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or(DomainError::AgentMissionNotFound)?;
+        agent_mission.mission_summary = Some(mission_summary);
+        agent_mission.updated_at = Utc::now();
+        Ok(agent_mission.clone())
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        let mut store = self.store.lock().unwrap();
+        let before = store.agent_missions.len();
+        store.agent_missions.retain(|m| m.id != id);
+        if store.agent_missions.len() == before {
+            return Err(DomainError::AgentMissionNotFound);
+        }
+        // The attempts go with the work they were made on.
+        store
+            .agent_mission_attempts
+            .retain(|a| a.agent_mission_id != id);
+        Ok(())
+    }
 }
 
 /// A project the fake lookup knows about.

@@ -3900,6 +3900,13 @@ pub struct CreateAgentMissionAttemptRequest {
     pub conversation_id: Uuid,
 }
 
+/// Write the agent's account of what it did onto the agent mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAgentMissionSummaryRequest {
+    pub mission_summary: String,
+}
+
 /// Add an agent mission: the work the agent is set to do.
 ///
 /// The kind is captured as a `String` at the wire so a malformed value

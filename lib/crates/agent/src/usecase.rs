@@ -19,8 +19,8 @@ pub use agent_mission_usecase::AgentMissionUsecase;
 pub use commands::{
     CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
     CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart,
-    SendMessage, SetSystemPrompt, SwitchBranch, UpdateCredential, UpdateCustomAgent,
-    UpdateRegisteredTool,
+    SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary, UpdateCredential,
+    UpdateCustomAgent, UpdateRegisteredTool,
 };
 pub use conversation_usecase::{
     ConversationUsecase, DEFAULT_CONVERSATION_TITLE, DEFAULT_SYSTEM_PROMPT,

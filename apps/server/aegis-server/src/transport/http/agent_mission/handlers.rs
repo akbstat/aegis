@@ -322,6 +322,76 @@ pub async fn delete_agent_mission_attempt(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `PATCH /api/agent-mission/{id}/summary` — write the agent's account
+/// of what it did.
+///
+/// A leader of the project may write it, and so may the owner of an
+/// attempt on it: the person who did the work is the person whose
+/// account of it is the mission's account of it.
+#[utoipa::path(
+    patch, path = "/{id}/summary", tag = "agent-mission",
+    operation_id = "agent_mission_update_summary",
+    params(("id" = Uuid, Path, description = "Agent mission id")),
+    request_body = dto::UpdateAgentMissionSummaryRequest,
+    responses(
+        (status = 200, description = "The summary written", body = dto::AgentMissionViewResponse),
+        (status = 400, description = "Blank summary", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller may not write this summary", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Agent mission not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn update_agent_mission_summary(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(agent_mission_id): Path<uuid::Uuid>,
+    Json(req): Json<dto::UpdateAgentMissionSummaryRequest>,
+) -> Result<Json<dto::AgentMissionViewResponse>, ApiError> {
+    let view = state
+        .agent_missions
+        .update_agent_mission_summary(
+            &to_actor(&claims),
+            agent_mission_id,
+            apis::agent::UpdateAgentMissionSummaryRequest {
+                mission_summary: req.mission_summary,
+            },
+        )
+        .await?;
+    Ok(Json(view.into()))
+}
+
+/// `DELETE /api/agent-mission/{id}` — withdraw the work.
+///
+/// Removes the agent mission and the attempts made on it. Only a
+/// leader of the project may do it, and the removal obeys the same
+/// rule the create does.
+#[utoipa::path(
+    delete, path = "/{id}", tag = "agent-mission",
+    operation_id = "agent_mission_delete",
+    params(("id" = Uuid, Path, description = "Agent mission id")),
+    responses(
+        (status = 204, description = "Agent mission removed"),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller does not lead the project", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "Agent mission not found", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn delete_agent_mission(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Path(agent_mission_id): Path<uuid::Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .agent_missions
+        .delete_agent_mission(&to_actor(&claims), agent_mission_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -329,7 +399,7 @@ mod tests {
     use apis::agent::{
         Actor, AgentApiError, AgentMissionAttemptView, AgentMissionKind, AgentMissionService,
         AgentMissionView, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
-        ListAgentMissionsRequest,
+        ListAgentMissionsRequest, UpdateAgentMissionSummaryRequest,
     };
     use async_trait::async_trait;
     use axum::Router;
@@ -339,9 +409,10 @@ mod tests {
 
     use crate::state::AppState;
     use crate::transport::http::agent_mission::handlers::{
-        create_agent_mission, create_agent_mission_attempt, delete_agent_mission_attempt,
-        get_agent_mission, get_agent_mission_attempt, get_agent_mission_by_nature,
-        list_agent_mission_attempts, list_agent_missions,
+        create_agent_mission, create_agent_mission_attempt, delete_agent_mission,
+        delete_agent_mission_attempt, get_agent_mission, get_agent_mission_attempt,
+        get_agent_mission_by_nature, list_agent_mission_attempts, list_agent_missions,
+        update_agent_mission_summary,
     };
 
     /// A service that records what reached it and answers with a
@@ -353,6 +424,8 @@ mod tests {
         get_err: Option<AgentApiError>,
         list_err: Option<AgentApiError>,
         delete_attempt_err: Option<AgentApiError>,
+        update_summary_err: Option<AgentApiError>,
+        delete_mission_err: Option<AgentApiError>,
         last_actor: Arc<Mutex<Option<String>>>,
         last_create: Arc<Mutex<Option<CreateAgentMissionRequest>>>,
         last_list: Arc<Mutex<Option<ListAgentMissionsRequest>>>,
@@ -461,6 +534,31 @@ mod tests {
             }
             Ok(())
         }
+
+        async fn update_agent_mission_summary(
+            &self,
+            actor: &Actor,
+            _agent_mission_id: uuid::Uuid,
+            _req: UpdateAgentMissionSummaryRequest,
+        ) -> Result<AgentMissionView, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            if let Some(err) = self.update_summary_err.clone() {
+                return Err(err);
+            }
+            Ok(sample_agent_mission())
+        }
+
+        async fn delete_agent_mission(
+            &self,
+            actor: &Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<(), AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            if let Some(err) = self.delete_mission_err.clone() {
+                return Err(err);
+            }
+            Ok(())
+        }
     }
 
     fn sample_time() -> chrono::DateTime<chrono::Utc> {
@@ -542,7 +640,11 @@ mod tests {
             )
             .route(
                 "/api/agent-mission/{id}",
-                axum::routing::get(get_agent_mission),
+                axum::routing::get(get_agent_mission).delete(delete_agent_mission),
+            )
+            .route(
+                "/api/agent-mission/{id}/summary",
+                axum::routing::patch(update_agent_mission_summary),
             )
             .route(
                 "/api/agent-mission/by-project/{project_code}",
@@ -1110,5 +1212,85 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), AxStatus::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn update_agent_mission_summary_returns_200_with_the_agent_mission() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "PATCH",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                Some(serde_json::json!({ "missionSummary": "Wrote the programs." })),
+            ))
+            .await
+            .unwrap();
+
+        let (status, _body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::OK);
+    }
+
+    #[tokio::test]
+    async fn a_refused_summary_write_is_403() {
+        let service = MockAgentMissionService {
+            update_summary_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "PATCH",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                Some(serde_json::json!({ "missionSummary": "Wrote the programs." })),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn delete_agent_mission_returns_204() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "DELETE",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn a_refused_withdrawal_is_403() {
+        let service = MockAgentMissionService {
+            delete_mission_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "DELETE",
+                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
     }
 }
