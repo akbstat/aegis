@@ -5,6 +5,7 @@ import {
   type AgentMissionAttemptViewResponse,
   type AgentMissionKind,
   type AgentMissionRow,
+  type AgentMissionViewResponse,
   type ApiError,
 } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query";
@@ -24,6 +25,57 @@ export function useAgentMissions(projectCode: string, kind: AgentMissionKind) {
     // The work carries on in the desktop whether or not the page is
     // open, so the list is read again while the page is watched.
     refetchInterval: 2000,
+  });
+}
+
+/**
+ * The agent missions the server holds for a project and a kind.
+ *
+ * This is the raw list: the missions as they are stored, without the
+ * state the desktop reads. The page reads the missions through the
+ * controller, which knows what it is working on; a caller that only needs
+ * to know which missions are there — the CRF form list, which creates the
+ * ones that are missing — reads them here.
+ */
+export function useProjectAgentMissions(
+  projectCode: string,
+  kind: AgentMissionKind,
+) {
+  return useQuery<AgentMissionViewResponse[], ApiError>({
+    queryKey: queryKeys.agentMission.byProject(projectCode, kind),
+    queryFn: () => api.listAgentMissionsByProject(projectCode, kind),
+  });
+}
+
+/**
+ * Create a batch of agent missions.
+ *
+ * The batch shares one project and one kind, and differs only in its
+ * mission code. It lands whole or not at all: a code that is already
+ * taken is refused, and none of them is made.
+ */
+export function useBatchCreateAgentMissions(
+  projectCode: string,
+  kind: AgentMissionKind,
+) {
+  const qc = useQueryClient();
+  return useMutation<AgentMissionViewResponse[], ApiError, string[]>({
+    mutationFn: (missionCodes: string[]) =>
+      api.batchCreateAgentMissions({
+        projectCode,
+        missionKind: kind,
+        missionCodes,
+      }),
+    onSuccess: () => {
+      // The page of the missions is read again, so that the work the
+      // user is about to watch is the work that was just made.
+      void qc.invalidateQueries({
+        queryKey: queryKeys.agentMission.list(projectCode, kind),
+      });
+      void qc.invalidateQueries({
+        queryKey: queryKeys.agentMission.byProject(projectCode, kind),
+      });
+    },
   });
 }
 

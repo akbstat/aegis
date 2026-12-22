@@ -37,10 +37,13 @@ import {
   useUpdateCrfForm,
 } from "../data/list";
 import {
-  useBatchCreateMissions,
   useIsProjectLeader,
   useListMissionsByProject,
 } from "../../mission";
+import {
+  useBatchCreateAgentMissions,
+  useProjectAgentMissions,
+} from "../../agent-mission";
 import { useCurrentUser } from "../../auth";
 import type { CrfForm } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
@@ -218,7 +221,15 @@ export function CrfFormListPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
 
-  const batchCreate = useBatchCreateMissions(projectCode, "crf");
+  const batchCreate = useBatchCreateAgentMissions(projectCode, "crf");
+
+  // The agent missions the project already has: the control creates only
+  // the ones that are missing.
+  const agentMissionsQuery = useProjectAgentMissions(projectCode, "crf");
+  const agentMissions = useMemo(
+    () => agentMissionsQuery.data ?? [],
+    [agentMissionsQuery.data],
+  );
 
   // The codes of the project's forms, across its versions: a mission is
   // the project's, and it is named by a form's code.
@@ -238,21 +249,21 @@ export function CrfFormListPage() {
   /**
    * Create the agent missions for the project's forms.
    *
-   * A mission belongs to the project and is named by a form's code, so
-   * the control covers the forms of every version of the project — not
+   * An agent mission belongs to the project and is named by a form's code,
+   * so the control covers the forms of every version of the project — not
    * only the ones the page is showing.
    *
-   * Only the forms that have no mission yet are created: the server's
-   * batch create is atomic and refuses a code that is already taken, so
+   * Only the forms that have no agent mission yet are created: the
+   * server's batch is atomic and refuses a code that is already taken, so
    * the control is safe to press twice.
    *
    * When the missions are made the page goes to them: that is where the
-   * work is watched. When every form already has its mission there is
-   * nothing to create, and the page goes there all the same. A failure
+   * work is watched. When every form already has its agent mission there
+   * is nothing to create, and the page goes there all the same. A failure
    * leaves the dialog open, so the user can read what went wrong.
    */
   const handleCreateAgentMissions = useCallback(() => {
-    const taken = new Set(missions.map((mission) => mission.missionCode));
+    const taken = new Set(agentMissions.map((mission) => mission.missionCode));
     const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
     if (codes.length === 0) {
       goToAgentMissions();
@@ -265,7 +276,7 @@ export function CrfFormListPage() {
         goToAgentMissions();
       },
     });
-  }, [projectFormCodes, missions, batchCreate, goToAgentMissions]);
+  }, [projectFormCodes, agentMissions, batchCreate, goToAgentMissions]);
 
   const createMutation = useCreateCrfForm();
   const updateMutation = useUpdateCrfForm();

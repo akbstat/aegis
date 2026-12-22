@@ -8,7 +8,11 @@ import { AegisThemeProvider } from "@aegis/ui/theme";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import type { CrfForm, MissionViewResponse } from "../../../shared/api";
+import type {
+  AgentMissionViewResponse,
+  CrfForm,
+  MissionViewResponse,
+} from "../../../shared/api";
 import {
   computeNewFullOrder,
   matchesStatusFilter,
@@ -96,6 +100,8 @@ function form(id: number, code: string, name: string, approved = false): CrfForm
 function mockCrfListPage(options: {
   forms: CrfForm[];
   missions?: MissionViewResponse[] | Promise<MissionViewResponse[]>;
+  /** The agent missions the project already has. */
+  agentMissions?: AgentMissionViewResponse[];
   /** Commands the page does not normally call, for the test's own ends. */
   extra?: CommandHandlers;
 }) {
@@ -107,6 +113,7 @@ function mockCrfListPage(options: {
     }),
     list_crf_forms_by_version: () => ({ forms: options.forms }),
     list_missions_by_project: () => options.missions ?? [],
+    list_agent_missions_by_project: () => options.agentMissions ?? [],
     get_project_by_code: () => PROJECT,
     ...options.extra,
   });
@@ -700,23 +707,24 @@ describe("the search box", () => {
 });
 
 describe("the agent missions control", () => {
-  it("asks the desktop to create only the missions that do not exist yet", async () => {
+  /** An agent mission the project already holds. */
+  const agentMission = (missionCode: string): AgentMissionViewResponse => ({
+    id: "11111111-1111-4111-8111-111111111111",
+    projectCode: "abc",
+    missionKind: "crf",
+    missionCode,
+    missionSummary: null,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  });
+
+  it("asks the desktop to create only the agent missions that do not exist yet", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events"), form(12, "VS", "Vital Signs")],
-      // The project already has a mission for AE, but not for VS.
-      missions: [
-        {
-          id: 1,
-          projectCode: "abc",
-          missionKind: "crf",
-          missionCode: "AE",
-          assignees: [],
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
+      // The project already has an agent mission for AE, but not for VS.
+      agentMissions: [agentMission("AE")],
       extra: {
-        batch_create_missions: () => [],
+        batch_create_agent_missions: () => [],
       },
     });
 
@@ -729,17 +737,19 @@ describe("the agent missions control", () => {
     );
 
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
-        projectCode: "abc",
-        missionKind: "crf",
-        missionCodes: ["VS"],
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_agent_missions", {
+        body: {
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCodes: ["VS"],
+        },
       });
     });
   });
 
   it("covers the forms of the project's other versions too", async () => {
-    // The mission is the project's, and it is named by a form's code: the
-    // second version's form has a mission of its own to have.
+    // The agent mission is the project's, and it is named by a form's code:
+    // the second version's form has a mission of its own to have.
     mockCommands({
       is_logged_in: () => true,
       current_user: () => USER,
@@ -756,8 +766,9 @@ describe("the agent missions control", () => {
             : [form(11, "AE", "Adverse Events")],
       }),
       list_missions_by_project: () => [],
+      list_agent_missions_by_project: () => [],
       get_project_by_code: () => PROJECT,
-      batch_create_missions: () => [],
+      batch_create_agent_missions: () => [],
     });
 
     renderPage(["/project/abc/crf?versionId=7"]);
@@ -769,32 +780,23 @@ describe("the agent missions control", () => {
     );
 
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
-        projectCode: "abc",
-        missionKind: "crf",
-        missionCodes: ["AE", "LB"],
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_agent_missions", {
+        body: {
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCodes: ["AE", "LB"],
+        },
       });
     });
   });
 
-  it("asks for nothing when every form already has a mission", async () => {
+  it("asks for nothing when every form already has an agent mission", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
-      // The project already has a mission for AE.
-      missions: [
-        {
-          id: 1,
-          projectCode: "abc",
-          missionKind: "crf",
-          missionCode: "AE",
-          assignees: [],
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
+      // The project already has an agent mission for AE.
+      agentMissions: [agentMission("AE")],
       extra: {
-        batch_create_missions: () => [],
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => [],
       },
     });
 
@@ -808,7 +810,7 @@ describe("the agent missions control", () => {
 
     // The desktop is not asked to create a batch that would be empty.
     expect(mockInvoke).not.toHaveBeenCalledWith(
-      "batch_create_missions",
+      "batch_create_agent_missions",
       expect.anything(),
     );
 
@@ -828,8 +830,7 @@ describe("the agent missions control", () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
       extra: {
-        batch_create_missions: () => creating.then(() => []),
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => creating.then(() => []),
       },
     });
 
@@ -853,18 +854,7 @@ describe("the agent missions control", () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
       extra: {
-        batch_create_missions: () => [
-          {
-            id: 1,
-            projectCode: "abc",
-            missionKind: "crf",
-            missionCode: "AE",
-            assignees: [],
-            createdAt: "",
-            updatedAt: "",
-          },
-        ],
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => [agentMission("AE")],
       },
     });
 
@@ -887,7 +877,7 @@ describe("the agent missions control", () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
       extra: {
-        batch_create_missions: () => {
+        batch_create_agent_missions: () => {
           throw httpError(
             500,
             "server_error",

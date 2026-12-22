@@ -799,48 +799,6 @@ export interface CreateMissionInput {
   assignees: AssigneeDataArg[];
 }
 
-// Mission agent note
-
-/**
- * A note an agent left on a mission, without its content.
- *
- * The note names the conversation the agent worked in, so a mission's
- * conversation is found by asking once rather than once per note.
- *
- * Mirrors `http::mission::AgentNoteSummaryViewResponse`.
- */
-export interface AgentNoteSummaryViewResponse {
-  id: number;
-  missionId: number;
-  conversationId: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * A note an agent left on a mission, with its content.
- *
- * Mirrors `http::mission::AgentNoteViewResponse`.
- */
-export interface AgentNoteViewResponse {
-  id: number;
-  missionId: number;
-  conversationId: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * The body of a new agent note.
- *
- * Mirrors `http::mission::CreateAgentNoteRequest`.
- */
-export interface CreateAgentNoteInput {
-  conversationId: string;
-  content: string;
-}
-
 // Agent mission
 
 /**

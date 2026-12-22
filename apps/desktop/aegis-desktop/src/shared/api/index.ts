@@ -8,8 +8,6 @@ import type {
   AgentMissionKind,
   AgentMissionRow,
   AgentMissionViewResponse,
-  AgentNoteSummaryViewResponse,
-  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   Annotation,
   AnnotationListResponse,
@@ -35,7 +33,6 @@ import type {
   CreateDomainAnnotationInput,
   CreateAgentMissionAttemptInput,
   CreateAgentMissionInput,
-  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
@@ -768,22 +765,6 @@ export const api = {
       missionCodes,
     }),
 
-  // mission agent notes
-  listAgentNotesByMission: (
-    missionId: number,
-  ): Promise<AgentNoteSummaryViewResponse[]> =>
-    call<AgentNoteSummaryViewResponse[]>("list_agent_notes_by_mission", {
-      missionId,
-    }),
-  createAgentNote: (
-    missionId: number,
-    body: CreateAgentNoteInput,
-  ): Promise<AgentNoteViewResponse> =>
-    call<AgentNoteViewResponse>("create_agent_note", {
-      missionId,
-      body: { ...body },
-    }),
-
   // agent missions
   listAgentMissions: (
     projectCode: string,
@@ -966,8 +947,6 @@ export type {
   AgentMissionKind,
   AgentMissionRow,
   AgentMissionViewResponse,
-  AgentNoteSummaryViewResponse,
-  AgentNoteViewResponse,
   AgentSubscriptionEvent,
   PartData,
   RunningTurnView,
@@ -995,7 +974,6 @@ export type {
   CreateDomainAnnotationInput,
   CreateAgentMissionAttemptInput,
   CreateAgentMissionInput,
-  CreateAgentNoteInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,

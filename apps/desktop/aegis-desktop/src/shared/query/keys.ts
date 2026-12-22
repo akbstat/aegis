@@ -122,6 +122,10 @@ export const queryKeys = {
     // that is selected and for that one only.
     attempts: (agentMissionId: string | null) =>
       ["agentMission", "attempts", agentMissionId] as const,
+    // The agent missions the server holds for a project and a kind, as
+    // they are stored — without the state the desktop reads.
+    byProject: (projectCode: string, kind: string) =>
+      ["agentMission", "byProject", projectCode, kind] as const,
   },
   structures: {
     list: (level: StructureLevel) => ["structures", "list", level] as const,
