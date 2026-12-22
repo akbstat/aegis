@@ -75,6 +75,59 @@ pub async fn create_agent_mission(
     Ok((StatusCode::CREATED, Json(view.into())))
 }
 
+/// `POST /api/agent/agent-missions/batch` — create several agent
+/// missions at once.
+///
+/// Every agent mission in the batch shares one project and one kind,
+/// and differs only in its mission code. The batch is atomic: either
+/// every code lands or none of them does, and a code that is already
+/// taken fails the whole batch and names the offending code.
+#[utoipa::path(
+    post, path = "/batch", tag = "agent-mission",
+    operation_id = "agent_mission_batch_create",
+    request_body = dto::BatchCreateAgentMissionsRequest,
+    responses(
+        (status = 201, description = "Agent missions created", body = dto::AgentMissionListResponse),
+        (status = 400, description = "Blank field, an empty batch or an unknown kind", body = crate::transport::http::error::ErrorBody),
+        (status = 401, description = "Missing / invalid token", body = crate::transport::http::error::ErrorBody),
+        (status = 403, description = "The caller does not lead the project", body = crate::transport::http::error::ErrorBody),
+        (status = 404, description = "The project is not there", body = crate::transport::http::error::ErrorBody),
+        (status = 409, description = "A code in the batch is already taken", body = crate::transport::http::error::ErrorBody),
+        (status = 500, description = "Repository failure", body = crate::transport::http::error::ErrorBody),
+    ),
+    security(("BearerAuth" = [])),
+)]
+pub async fn batch_create_agent_missions(
+    State(state): State<AppState>,
+    claims: AuthClaims,
+    Json(req): Json<dto::BatchCreateAgentMissionsRequest>,
+) -> Result<(StatusCode, Json<dto::AgentMissionListResponse>), ApiError> {
+    // The kind is carried as a string on the wire so a malformed one
+    // is a validation failure — a 400 — rather than a deserializer
+    // 422.
+    let mission_kind = req
+        .mission_kind
+        .parse::<apis::agent::AgentMissionKind>()
+        .map_err(ApiError::from)?;
+    let views = state
+        .agent_missions
+        .batch_create_agent_missions(
+            &to_actor(&claims),
+            apis::agent::BatchCreateAgentMissionsRequest {
+                project_code: req.project_code,
+                mission_kind,
+                mission_codes: req.mission_codes,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(dto::AgentMissionListResponse {
+            agent_missions: views.into_iter().map(Into::into).collect(),
+        }),
+    ))
+}
+
 /// `GET /api/agent/agent-missions/{id}` — one agent mission.
 ///
 /// Any authenticated caller may read one: the agent mission is the
@@ -399,8 +452,8 @@ mod tests {
 
     use apis::agent::{
         Actor, AgentApiError, AgentMissionAttemptView, AgentMissionKind, AgentMissionService,
-        AgentMissionView, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
-        ListAgentMissionsRequest, UpdateAgentMissionSummaryRequest,
+        AgentMissionView, BatchCreateAgentMissionsRequest, CreateAgentMissionAttemptRequest,
+        CreateAgentMissionRequest, ListAgentMissionsRequest, UpdateAgentMissionSummaryRequest,
     };
     use async_trait::async_trait;
     use axum::Router;
@@ -410,10 +463,10 @@ mod tests {
 
     use crate::state::AppState;
     use crate::transport::http::agent::agent_mission::handlers::{
-        create_agent_mission, create_agent_mission_attempt, delete_agent_mission,
-        delete_agent_mission_attempt, get_agent_mission, get_agent_mission_attempt,
-        get_agent_mission_by_natural_key, list_agent_mission_attempts, list_agent_missions,
-        update_agent_mission_summary,
+        batch_create_agent_missions, create_agent_mission, create_agent_mission_attempt,
+        delete_agent_mission, delete_agent_mission_attempt, get_agent_mission,
+        get_agent_mission_attempt, get_agent_mission_by_natural_key, list_agent_mission_attempts,
+        list_agent_missions, update_agent_mission_summary,
     };
 
     /// A service that records what reached it and answers with a
@@ -421,6 +474,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct MockAgentMissionService {
         create_err: Option<AgentApiError>,
+        batch_err: Option<AgentApiError>,
         create_attempt_err: Option<AgentApiError>,
         get_err: Option<AgentApiError>,
         get_attempt_err: Option<AgentApiError>,
@@ -430,6 +484,7 @@ mod tests {
         delete_mission_err: Option<AgentApiError>,
         last_actor: Arc<Mutex<Option<String>>>,
         last_create: Arc<Mutex<Option<CreateAgentMissionRequest>>>,
+        last_batch: Arc<Mutex<Option<BatchCreateAgentMissionsRequest>>>,
         last_list: Arc<Mutex<Option<ListAgentMissionsRequest>>>,
         last_attempt: Arc<Mutex<Option<CreateAgentMissionAttemptRequest>>>,
     }
@@ -452,13 +507,32 @@ mod tests {
         async fn get_agent_mission(
             &self,
             actor: &Actor,
-            _agent_mission_id: uuid::Uuid,
+            _agent_mmission_id: uuid::Uuid,
         ) -> Result<AgentMissionView, AgentApiError> {
             *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
             if let Some(err) = self.get_err.clone() {
                 return Err(err);
             }
             Ok(sample_agent_mission())
+        }
+
+        async fn batch_create_agent_missions(
+            &self,
+            actor: &Actor,
+            req: BatchCreateAgentMissionsRequest,
+        ) -> Result<Vec<AgentMissionView>, AgentApiError> {
+            *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            *self.last_batch.lock().unwrap() = Some(req);
+            if let Some(err) = self.batch_err.clone() {
+                return Err(err);
+            }
+            Ok(vec![
+                sample_agent_mission(),
+                AgentMissionView {
+                    mission_code: "SDV".into(),
+                    ..sample_agent_mission()
+                },
+            ])
         }
 
         async fn list_agent_missions(
@@ -641,6 +715,10 @@ mod tests {
                 axum::routing::post(create_agent_mission),
             )
             .route(
+                "/api/agent/agent-missions/batch",
+                axum::routing::post(batch_create_agent_missions),
+            )
+            .route(
                 "/api/agent/agent-missions/{id}",
                 axum::routing::get(get_agent_mission).delete(delete_agent_mission),
             )
@@ -695,6 +773,14 @@ mod tests {
             "projectCode": "AEGIS-1",
             "missionKind": "sdtm_programming",
             "missionCode": "DM"
+        })
+    }
+
+    fn batch_body() -> serde_json::Value {
+        serde_json::json!({
+            "projectCode": "AEGIS-1",
+            "missionKind": "sdtm_programming",
+            "missionCodes": ["DM", "SDV"]
         })
     }
 
@@ -853,6 +939,183 @@ mod tests {
         // The body does not parse: there is no plain "sdtm" agent
         // mission, only a specification or a programming job.
         assert_eq!(response.status(), AxStatus::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn batch_create_agent_missions_returns_201_with_the_agent_missions() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CREATED);
+        assert_eq!(body["agentMissions"][0]["missionCode"], "DM");
+        assert_eq!(body["agentMissions"][1]["missionCode"], "SDV");
+    }
+
+    #[tokio::test]
+    async fn the_batch_body_carries_the_project_the_kind_and_the_codes() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service.clone()));
+
+        let _ = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let req = service.last_batch.lock().unwrap().clone().unwrap();
+        assert_eq!(req.project_code, "AEGIS-1");
+        assert_eq!(req.mission_kind, AgentMissionKind::SdtmProgramming);
+        assert_eq!(req.mission_codes, vec!["DM".to_string(), "SDV".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_batch_is_403() {
+        let service = MockAgentMissionService {
+            batch_err: Some(AgentApiError::Forbidden),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::FORBIDDEN);
+        assert_eq!(body["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_taken_code_in_the_batch_is_409() {
+        let service = MockAgentMissionService {
+            batch_err: Some(AgentApiError::DuplicateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            }),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CONFLICT);
+        assert_eq!(body["code"], "duplicate_agent_mission");
+    }
+
+    #[tokio::test]
+    async fn a_blank_field_in_the_batch_is_400() {
+        let service = MockAgentMissionService {
+            batch_err: Some(AgentApiError::Validation("the batch is empty".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::BAD_REQUEST);
+        assert_eq!(body["code"], "validation_failed");
+    }
+
+    #[tokio::test]
+    async fn a_missing_project_in_the_batch_is_404() {
+        let service = MockAgentMissionService {
+            batch_err: Some(AgentApiError::ProjectNotFound("AEGIS-1".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "project_not_found");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_kind_in_the_batch_is_400() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(serde_json::json!({
+                    "projectCode": "AEGIS-1",
+                    "missionKind": "sdtm",
+                    "missionCodes": ["DM"]
+                })),
+            ))
+            .await
+            .unwrap();
+
+        // The body does not parse: there is no plain "sdtm" agent
+        // mission, only a specification or a programming job.
+        assert_eq!(response.status(), AxStatus::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_batch_route_requires_a_token() {
+        let app = app(test_state(MockAgentMissionService::default()));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/agent/agent-missions/batch")
+                    .header("content-type", "application/json")
+                    .body(Body::from(batch_body().to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), AxStatus::UNAUTHORIZED);
     }
 
     #[tokio::test]

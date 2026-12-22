@@ -11,10 +11,11 @@ use uuid::Uuid;
 
 use crate::domain::{AgentMissionKind, DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
-    CreateCustomAgent, CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork,
-    RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary,
-    UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
+    BatchCreateAgentMissions, CreateAgentMission, CreateAgentMissionAttempt, CreateConversation,
+    CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
+    DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt,
+    SwitchBranch, UpdateAgentMissionSummary, UpdateCredential, UpdateCustomAgent,
+    UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -2403,6 +2404,231 @@ async fn the_wrong_kind_does_not_find_the_work() {
         .unwrap_err();
 
     assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+// ---- the batch ------------------------------------------------------------
+
+#[tokio::test]
+async fn a_batch_creates_one_agent_mission_per_code() {
+    let harness = Harness::new();
+
+    let views = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into(), "SDV".into(), "ADVM".into()],
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(views.len(), 3);
+    assert_eq!(views[0].mission_code, "DM");
+    assert_eq!(views[1].mission_code, "SDV");
+    assert_eq!(views[2].mission_code, "ADVM");
+
+    // The batch shares one project and one kind, and the work it
+    // names has not been done yet.
+    for view in &views {
+        assert_eq!(view.project_code, "AEGIS-1");
+        assert_eq!(view.mission_kind, AgentMissionKind::SdtmProgramming);
+        assert_eq!(view.mission_summary, None);
+    }
+}
+
+#[tokio::test]
+async fn a_batch_refuses_an_empty_batch() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionBatch)
+    ));
+}
+
+#[tokio::test]
+async fn a_batch_refuses_a_blank_code_and_names_its_position() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into(), "   ".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // A blank code names nothing, so the position is what identifies
+    // it.
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionCodeAtPosition(1))
+    ));
+}
+
+#[tokio::test]
+async fn a_batch_refuses_a_code_repeated_in_the_batch() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into(), "SDV".into(), "DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // A code that is taken is a taken code, however it was taken.
+    match err {
+        UsecaseError::Validation(DomainError::DuplicateAgentMission { mission_code, .. }) => {
+            assert_eq!(mission_code, "DM");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_batch_refuses_a_code_already_taken_and_leaves_nothing_behind() {
+    let harness = Harness::new();
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["SDV".into(), "DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    match err {
+        UsecaseError::Repository(DomainError::DuplicateAgentMission { mission_code, .. }) => {
+            assert_eq!(mission_code, "DM");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+
+    // The batch is atomic: the code that was free was not written.
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", None)
+        .await
+        .unwrap();
+    assert_eq!(views.len(), 1, "the batch must not land in part");
+    assert_eq!(views[0].mission_code, "DM");
+}
+
+#[tokio::test]
+async fn a_batch_tells_the_caller_the_project_does_not_exist() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-NOT-THERE".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    match err {
+        UsecaseError::Repository(DomainError::ProjectNotFound(code)) => {
+            assert_eq!(code, "AEGIS-NOT-THERE");
+        }
+        other => panic!("expected a missing project, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_batch_refuses_a_blank_project_code() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "  ".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // A blank project code is a blank field, the way the single create
+    // refuses it — not a project that is not there.
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyProjectCode)
+    ));
+}
+
+#[tokio::test]
+async fn a_batch_enforces_leadership() {
+    let harness = Harness::new();
+
+    // The admin does not lead the project, and the role does not
+    // stand in for the leadership.
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &admin(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
 }
 
 // ---- agent mission attempts -----------------------------------------------

@@ -14,13 +14,16 @@
 use apis::agent::Actor;
 use uuid::Uuid;
 
+use std::collections::{HashMap, HashSet};
+
 use crate::domain::{
     AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepository,
-    DomainError, NewAgentMission, NewAgentMissionAttempt, ProjectLookup,
+    DomainError, NewAgentMission, NewAgentMissionAttempt, NewBatchedAgentMission, ProjectLookup,
 };
 use crate::usecase::authority::require_admin_or_root;
 use crate::usecase::commands::{
-    CreateAgentMission, CreateAgentMissionAttempt, UpdateAgentMissionSummary,
+    BatchCreateAgentMissions, CreateAgentMission, CreateAgentMissionAttempt,
+    UpdateAgentMissionSummary,
 };
 use crate::usecase::error::UsecaseError;
 use crate::usecase::views::{AgentMissionAttemptView, AgentMissionView};
@@ -134,6 +137,96 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
     async fn ensure_project_exists(&self, project_code: &str) -> Result<(), UsecaseError> {
         self.projects.get_by_code(project_code).await?;
         Ok(())
+    }
+
+    /// Create several agent missions that share one project and one
+    /// kind, differing only in their mission code.
+    ///
+    /// The batch is atomic: either every code lands or none of them
+    /// does. A code that is blank, or that appears twice in the batch,
+    /// is refused before the repository is reached.
+    pub async fn batch_create_agent_missions(
+        &self,
+        actor: &Actor,
+        cmd: BatchCreateAgentMissions,
+    ) -> Result<Vec<AgentMissionView>, UsecaseError> {
+        // The input is refused before anything is asked of the project,
+        // the way the single create refuses it: a blank project code
+        // is a blank field, not a project that is not there.
+        if cmd.project_code.trim().is_empty() {
+            return Err(UsecaseError::Validation(DomainError::EmptyProjectCode));
+        }
+
+        if cmd.mission_codes.is_empty() {
+            return Err(UsecaseError::Validation(DomainError::EmptyMissionBatch));
+        }
+
+        // The codes are checked against each other in one pass, so
+        // that a long batch costs time proportional to its length
+        // rather than to its square.
+        let mut seen: HashSet<&str> = HashSet::with_capacity(cmd.mission_codes.len());
+        for (index, code) in cmd.mission_codes.iter().enumerate() {
+            if code.trim().is_empty() {
+                return Err(UsecaseError::Validation(
+                    DomainError::EmptyMissionCodeAtPosition(index),
+                ));
+            }
+            if !seen.insert(code.as_str()) {
+                return Err(UsecaseError::Validation(
+                    DomainError::DuplicateAgentMission {
+                        project_code: cmd.project_code.clone(),
+                        mission_kind: cmd.mission_kind,
+                        mission_code: code.clone(),
+                    },
+                ));
+            }
+        }
+
+        // The whole batch was made at one moment, so they all carry
+        // the same one.
+        let created_at = chrono::Utc::now();
+        let missions: Vec<NewBatchedAgentMission> = cmd
+            .mission_codes
+            .iter()
+            .map(|code| NewBatchedAgentMission {
+                id: Uuid::new_v4(),
+                mission_code: code.clone(),
+                created_at,
+            })
+            .collect();
+
+        // The leadership is asked first, as the mission crate's batch
+        // asks it, so that the two crates refuse in the same order.
+        self.ensure_leader(&cmd.project_code, &actor.user_code)
+            .await?;
+        self.ensure_project_exists(&cmd.project_code).await?;
+
+        let agent_missions = self
+            .missions
+            .bulk_create(&cmd.project_code, cmd.mission_kind, &missions)
+            .await?;
+
+        // The order the codes were asked for is the order the agent
+        // missions come back in, so that the caller can match one to
+        // the other. The port does not promise an order — the rows
+        // come back in whatever order the backend answers in — so the
+        // usecase imposes this one.
+        let mut positions: HashMap<&str, usize> = HashMap::with_capacity(cmd.mission_codes.len());
+        for (index, code) in cmd.mission_codes.iter().enumerate() {
+            positions.entry(code.as_str()).or_insert(index);
+        }
+        let mut created: Vec<AgentMissionView> = agent_missions
+            .into_iter()
+            .map(AgentMissionView::from)
+            .collect();
+        created.sort_by_key(|view| {
+            positions
+                .get(view.mission_code.as_str())
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+
+        Ok(created)
     }
 
     /// Only a leader of the project may set the agent to work.

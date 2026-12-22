@@ -13,9 +13,10 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use crate::domain::{
     AgentMission, AgentMissionAttempt, AgentMissionKind, Conversation, Credential, CustomAgent,
-    DomainError, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole,
+    DomainError, NewBatchedAgentMission, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole,
 };
 
+use super::agent_mission_repo::first_skipped_code;
 use super::row::{
     AgentMissionAttemptRow, AgentMissionRow, ConversationRow, CredentialRow, CustomAgentRow,
     PartRow, RegisteredToolRow, SummaryRow, TurnRow,
@@ -443,6 +444,47 @@ fn a_registered_tool_row_becomes_a_registered_tool() {
 }
 
 // ---- agent missions -------------------------------------------------------
+
+#[test]
+fn first_skipped_code_names_the_code_the_insert_did_not_make() {
+    let row = |code: &str| AgentMissionRow {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        project_code: "AEGIS-1".into(),
+        mission_kind: "crf".into(),
+        mission_code: code.into(),
+        mission_summary: None,
+        created_at: now(),
+        updated_at: now(),
+    };
+    let asked = |code: &str| NewBatchedAgentMission {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        mission_code: code.into(),
+        created_at: now(),
+    };
+
+    // A code that was already taken was made fewer times than it was
+    // asked for.
+    let requested = vec![asked("c1"), asked("c2")];
+    let inserted = vec![row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c1"));
+
+    // The same, with the taken code last: the code that was NOT taken
+    // is not the one named.
+    let requested = vec![asked("c1"), asked("c2")];
+    let inserted = vec![row("c1")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c2"));
+
+    // A code that appears twice in the batch is made once and skipped
+    // once — it is still the code to report.
+    let requested = vec![asked("c1"), asked("c2"), asked("c1")];
+    let inserted = vec![row("c1"), row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), Some("c1"));
+
+    // Every requested code was made: nothing was skipped.
+    let requested = vec![asked("c1"), asked("c2")];
+    let inserted = vec![row("c1"), row("c2")];
+    assert_eq!(first_skipped_code(&requested, &inserted), None);
+}
 
 #[test]
 fn an_agent_mission_row_becomes_an_agent_mission() {

@@ -3834,6 +3834,22 @@ pub struct CreateAgentMissionRequest {
     pub mission_code: String,
 }
 
+/// Body for `POST /api/agent/agent-missions/batch`.
+///
+/// Every agent mission in the batch shares one project and one kind,
+/// and differs only in its mission code.
+///
+/// The kind is captured as a `String` at the wire for the same reason
+/// the single create's is: a malformed value is a `400` rather than a
+/// deserializer 422.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCreateAgentMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: String,
+    pub mission_codes: Vec<String>,
+}
+
 /// A record of a tool one client app registered. Mirrors
 /// `apis::agent::RegisteredToolView` field-for-field.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

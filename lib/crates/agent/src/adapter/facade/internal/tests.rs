@@ -6,12 +6,12 @@
 //! on.
 
 use apis::agent::{
-    Actor, AgentApiError, AgentMissionKind, AgentMissionService, ConversationService,
-    CreateAgentMissionAttemptRequest, CreateAgentMissionRequest, CreateConversationRequest,
-    CreateCredentialRequest, CreateCustomAgentRequest, CreateRegisteredToolRequest,
-    CredentialService, CustomAgentService, ListAgentMissionsRequest, PartData, PartKind,
-    RegisteredToolService, SendMessageRequest, UpdateAgentMissionSummaryRequest,
-    UpdateCustomAgentRequest,
+    Actor, AgentApiError, AgentMissionKind, AgentMissionService, BatchCreateAgentMissionsRequest,
+    ConversationService, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
+    CreateConversationRequest, CreateCredentialRequest, CreateCustomAgentRequest,
+    CreateRegisteredToolRequest, CredentialService, CustomAgentService, ListAgentMissionsRequest,
+    PartData, PartKind, RegisteredToolService, SendMessageRequest,
+    UpdateAgentMissionSummaryRequest, UpdateCustomAgentRequest,
 };
 use uuid::Uuid;
 
@@ -498,6 +498,86 @@ async fn the_port_round_trips_an_agent_mission() {
         .await
         .unwrap();
     assert_eq!(read, created);
+}
+
+#[tokio::test]
+async fn the_port_carries_a_batch_of_agent_missions_across() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let created = service
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissionsRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into(), "SDV".into()],
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(created.len(), 2);
+    assert_eq!(created[0].mission_code, "DM");
+    assert_eq!(created[1].mission_code, "SDV");
+    for view in &created {
+        assert_eq!(view.project_code, "AEGIS-1");
+        assert_eq!(view.mission_kind, AgentMissionKind::SdtmProgramming);
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_code_crosses_the_port_as_a_duplicate() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissionsRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into(), "DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // A code that is taken is a taken code, however it was taken: the
+    // usecase found this one before it reached a port, and it still
+    // crosses the port as a duplicate.
+    match err {
+        AgentApiError::DuplicateAgentMission {
+            project_code,
+            mission_kind,
+            mission_code,
+        } => {
+            assert_eq!(project_code, "AEGIS-1");
+            assert_eq!(mission_kind, AgentMissionKind::SdtmProgramming);
+            assert_eq!(mission_code, "DM");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_empty_batch_crosses_the_port_as_a_validation_failure() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissionsRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Validation(_)));
 }
 
 #[tokio::test]

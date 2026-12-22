@@ -4,6 +4,7 @@
 //! the usecase tests and the facade tests can drive the same
 //! implementations.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use apis::agent::Actor;
@@ -16,10 +17,10 @@ use crate::domain::{
     AgentMission, AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind,
     AgentMissionRepository, Conversation, ConversationRepository, Credential, CredentialRepository,
     CredentialUpdate, CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError,
-    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewConversation, NewCredential,
-    NewCustomAgent, NewForkedTurn, NewRegisteredTool, NewSummary, NewUserTurn, Part, PartKind,
-    ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate, Summary, Turn,
-    TurnRole, branch_text,
+    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewBatchedAgentMission, NewConversation,
+    NewCredential, NewCustomAgent, NewForkedTurn, NewRegisteredTool, NewSummary, NewUserTurn, Part,
+    PartKind, ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate,
+    Summary, Turn, TurnRole, branch_text,
 };
 use crate::usecase::{
     AgentMissionUsecase, ConversationUsecase, CredentialUsecase, CustomAgentUsecase,
@@ -771,6 +772,57 @@ impl AgentMissionRepository for FakeAgentMissions {
             .find(|m| m.id == id)
             .cloned()
             .ok_or(DomainError::AgentMissionNotFound)
+    }
+
+    /// Mirrors the live adapter's two observable rules: the batch is
+    /// written whole or not at all, and a code that is already taken —
+    /// against a stored agent mission or against an earlier code in
+    /// the same batch — fails the whole batch, naming the offending
+    /// code.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        missions: &[NewBatchedAgentMission],
+    ) -> Result<Vec<AgentMission>, DomainError> {
+        let mut store = self.store.lock().unwrap();
+
+        // The whole list is checked before the first row is written,
+        // so a code that is taken leaves nothing behind.
+        let mut seen: HashSet<&str> = HashSet::with_capacity(missions.len());
+        for mission in missions {
+            let already_stored = store.agent_missions.iter().any(|m| {
+                m.project_code == project_code
+                    && m.mission_kind == mission_kind
+                    && m.mission_code == mission.mission_code
+            });
+            let repeated = !seen.insert(mission.mission_code.as_str());
+            if already_stored || repeated {
+                return Err(DomainError::DuplicateAgentMission {
+                    project_code: project_code.to_string(),
+                    mission_kind,
+                    mission_code: mission.mission_code.clone(),
+                });
+            }
+        }
+
+        let mut created = Vec::with_capacity(missions.len());
+        for mission in missions {
+            let agent_mission = AgentMission::for_repository(
+                mission.id,
+                project_code.to_string(),
+                mission_kind,
+                mission.mission_code.clone(),
+                // The work has not been done yet, and the account of it
+                // is written when it is.
+                None,
+                mission.created_at,
+                mission.created_at,
+            );
+            store.agent_missions.push(agent_mission.clone());
+            created.push(agent_mission);
+        }
+        Ok(created)
     }
 
     async fn find_by_natural_key(

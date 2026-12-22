@@ -1171,6 +1171,8 @@ mod tests {
         );
         assert!(doc["paths"]["/api/agent/agent-missions/by-mission/{id}/attempts"].is_object());
         assert!(doc["paths"]["/api/agent/agent-missions/attempts/{attempt_id}"].is_object());
+        // The batch is a segment of the agent namespace too.
+        assert!(doc["paths"]["/api/agent/agent-missions/batch"].is_object());
 
         // The Bearer security scheme must be registered so the
         // protected routes advertise the BearerAuth requirement.

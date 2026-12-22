@@ -3,8 +3,11 @@
 use async_trait::async_trait;
 use sqlx::PgPool;
 
+use std::collections::HashMap;
+
 use crate::domain::{
     AgentMission, AgentMissionKind, AgentMissionRepository, DomainError, NewAgentMission,
+    NewBatchedAgentMission,
 };
 
 use super::map_db_error as map_db_error_shared;
@@ -45,6 +48,44 @@ fn map_db_error(
     })
 }
 
+/// The code the batch asked for that the insert did not make.
+///
+/// Counts occurrences rather than presence: a code that appears twice
+/// in the batch is inserted once and skipped once, and is still the
+/// code to report. The first such code in the order the caller asked
+/// for is the one named.
+///
+/// `None` means every requested code was made — which the caller has
+/// already ruled out, since it asks this only when the insert
+/// returned fewer rows than it was asked for.
+pub(crate) fn first_skipped_code<'a>(
+    requested: &'a [NewBatchedAgentMission],
+    inserted: &[AgentMissionRow],
+) -> Option<&'a str> {
+    let mut wanted: HashMap<&str, usize> = HashMap::new();
+    for mission in requested {
+        *wanted.entry(mission.mission_code.as_str()).or_default() += 1;
+    }
+    let mut made: HashMap<&str, usize> = HashMap::new();
+    for row in inserted {
+        *made.entry(row.mission_code.as_str()).or_default() += 1;
+    }
+
+    requested
+        .iter()
+        .find(|mission| {
+            wanted
+                .get(mission.mission_code.as_str())
+                .copied()
+                .unwrap_or(0)
+                > made
+                    .get(mission.mission_code.as_str())
+                    .copied()
+                    .unwrap_or(0)
+        })
+        .map(|mission| mission.mission_code.as_str())
+}
+
 #[async_trait]
 impl AgentMissionRepository for AgentMissionRepo {
     async fn create(&self, input: NewAgentMission) -> Result<AgentMission, DomainError> {
@@ -75,6 +116,81 @@ impl AgentMissionRepository for AgentMissionRepo {
         })?;
 
         Ok(AgentMission::try_from(row)?)
+    }
+
+    /// The whole batch is one statement inside one transaction.
+    ///
+    /// The insert does not fail on a code that is already taken — it
+    /// skips the conflicting row and returns the rows it did insert.
+    /// Comparing what came back against what was asked for tells the
+    /// adapter which code was taken, so the failure names it; the
+    /// transaction is rolled back, so the batch lands whole or not at
+    /// all.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        missions: &[NewBatchedAgentMission],
+    ) -> Result<Vec<AgentMission>, DomainError> {
+        if missions.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|err| map_db_error(err, None))?;
+
+        let mut qb = sqlx::QueryBuilder::new(
+            "INSERT INTO agent_missions \
+             (id, project_code, mission_kind, mission_code, mission_summary, created_at) ",
+        );
+        qb.push_values(missions, |mut b, mission| {
+            b.push_bind(mission.id)
+                .push_bind(project_code)
+                .push_bind(mission_kind.as_str())
+                .push_bind(&mission.mission_code)
+                // The work has not been done yet, and the account of it
+                // is written when it is.
+                .push_bind(None::<Option<String>>)
+                .push_bind(mission.created_at);
+        });
+        qb.push(
+            " ON CONFLICT (project_code, mission_kind, mission_code) DO NOTHING \
+             RETURNING id, project_code, mission_kind, mission_code, mission_summary, \
+             created_at, updated_at",
+        );
+
+        let rows: Vec<AgentMissionRow> = qb
+            .build_query_as::<AgentMissionRow>()
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|err| map_db_error(err, None))?;
+
+        if rows.len() != missions.len() {
+            let duplicate = first_skipped_code(missions, &rows).map(str::to_string);
+            tx.rollback().await.map_err(|err| map_db_error(err, None))?;
+            return Err(match duplicate {
+                Some(mission_code) => DomainError::DuplicateAgentMission {
+                    project_code: project_code.to_string(),
+                    mission_kind,
+                    mission_code,
+                },
+                // Unreachable: the insert returned fewer rows than were
+                // asked for, so some code was made fewer times than it
+                // was asked for. Naming a code that may not be the taken
+                // one would be a lie, so report the adapter's own broken
+                // invariant instead.
+                None => DomainError::Repository(
+                    "bulk create returned fewer rows than it was asked for".into(),
+                ),
+            });
+        }
+
+        tx.commit().await.map_err(|err| map_db_error(err, None))?;
+
+        rows.into_iter().map(AgentMission::try_from).collect()
     }
 
     async fn find_by_id(&self, id: uuid::Uuid) -> Result<AgentMission, DomainError> {

@@ -26,8 +26,9 @@ use agent::{
     AgentMissionAttemptRepo, AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepo,
     AgentMissionRepository, ConversationRepo, ConversationRepository, CredentialRepo,
     CredentialRepository, CustomAgentRepo, CustomAgentRepository, CustomAgentUpdate, DomainError,
-    NewAgentMission, NewAgentMissionAttempt, NewCredential, NewCustomAgent, NewRegisteredTool,
-    PartKind, RegisteredToolRepo, RegisteredToolRepository, RegisteredToolUpdate, TurnRole,
+    NewAgentMission, NewAgentMissionAttempt, NewBatchedAgentMission, NewCredential, NewCustomAgent,
+    NewRegisteredTool, PartKind, RegisteredToolRepo, RegisteredToolRepository,
+    RegisteredToolUpdate, TurnRole,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -992,6 +993,165 @@ async fn the_database_refuses_a_blank_agent_mission_code() {
             .expect_err("a blank code names nothing");
 
         assert!(matches!(err, DomainError::Repository(_)));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_batch_lands_whole() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+        let codes = ["DM".to_string(), "SDV".to_string(), "ADVM".to_string()];
+
+        let created = repo
+            .bulk_create(
+                &project_code,
+                AgentMissionKind::SdtmProgramming,
+                &codes
+                    .iter()
+                    .map(|code| NewBatchedAgentMission {
+                        id: Uuid::new_v4(),
+                        mission_code: code.clone(),
+                        created_at: now(),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .await
+            .expect("create the batch");
+
+        assert_eq!(created.len(), 3);
+        // The repository does not promise an order — the usecase
+        // imposes the order the codes were asked for.
+        let mut codes: Vec<&str> = created.iter().map(|m| m.mission_code.as_str()).collect();
+        codes.sort_unstable();
+        assert_eq!(codes, vec!["ADVM", "DM", "SDV"]);
+
+        // Every agent mission in the batch carries the project and the
+        // kind the batch named once.
+        for agent_mission in &created {
+            assert_eq!(agent_mission.project_code, project_code);
+            assert_eq!(
+                agent_mission.mission_kind,
+                AgentMissionKind::SdtmProgramming
+            );
+            // The work has not been done yet.
+            assert_eq!(agent_mission.mission_summary, None);
+        }
+
+        let listed = repo
+            .list_by_project(&project_code, None)
+            .await
+            .expect("list the project's agent missions");
+        assert_eq!(listed.len(), 3);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_duplicate_fails_the_whole_batch_and_names_the_code() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+        let taken = "DEMOG".to_string();
+        let free = "AE".to_string();
+
+        repo.create(NewAgentMission {
+            id: Uuid::new_v4(),
+            project_code: project_code.clone(),
+            mission_kind: AgentMissionKind::Crf,
+            mission_code: taken.clone(),
+            mission_summary: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the agent mission");
+
+        let err = repo
+            .bulk_create(
+                &project_code,
+                AgentMissionKind::Crf,
+                &[
+                    NewBatchedAgentMission {
+                        id: Uuid::new_v4(),
+                        mission_code: free.clone(),
+                        created_at: now(),
+                    },
+                    NewBatchedAgentMission {
+                        id: Uuid::new_v4(),
+                        mission_code: taken.clone(),
+                        created_at: now(),
+                    },
+                ],
+            )
+            .await
+            .expect_err("the duplicate is refused");
+
+        match err {
+            DomainError::DuplicateAgentMission {
+                project_code: reported_project,
+                mission_kind,
+                mission_code,
+            } => {
+                assert_eq!(reported_project, project_code);
+                assert_eq!(mission_kind, AgentMissionKind::Crf);
+                assert_eq!(mission_code, taken, "the offending code must be named");
+            }
+            other => panic!("expected a duplicate, got {other:?}"),
+        }
+
+        // The batch is atomic: the code that was free was not written.
+        let listed = repo
+            .list_by_project(&project_code, None)
+            .await
+            .expect("list the project's agent missions");
+        assert_eq!(listed.len(), 1, "the batch must not land in part");
+        assert_eq!(listed[0].mission_code, taken);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_code_repeated_in_the_batch_fails_the_whole_batch() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+
+        let err = repo
+            .bulk_create(
+                &project_code,
+                AgentMissionKind::Crf,
+                &[
+                    NewBatchedAgentMission {
+                        id: Uuid::new_v4(),
+                        mission_code: "DM".into(),
+                        created_at: now(),
+                    },
+                    NewBatchedAgentMission {
+                        id: Uuid::new_v4(),
+                        mission_code: "DM".into(),
+                        created_at: now(),
+                    },
+                ],
+            )
+            .await
+            .expect_err("the repeated code is refused");
+
+        match err {
+            DomainError::DuplicateAgentMission { mission_code, .. } => {
+                assert_eq!(mission_code, "DM");
+            }
+            other => panic!("expected a duplicate, got {other:?}"),
+        }
+
+        let listed = repo
+            .list_by_project(&project_code, None)
+            .await
+            .expect("list the project's agent missions");
+        assert!(listed.is_empty(), "the batch must not land in part");
     })
     .await;
 }
