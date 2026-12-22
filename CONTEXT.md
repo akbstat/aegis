@@ -129,7 +129,10 @@ _Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`
 One try at an **Agent mission**: who did it, under which **Custom agent**, and
 in which **Conversation**. It comes into existence when the work starts, so an
 agent mission with no attempt is one nobody has begun. One owner holds one
-attempt on one agent mission.
+attempt on one agent mission. The owner is a person's code, or the reserved
+word `system` for the work the application does on its own — the desktop's
+**Agent mission controller** is the application, so the work it runs is the
+application's.
 _Avoid_: Worker, Runner — a worker is a person on a project team, and a
 runner is the thing that runs a turn
 _Defined in_: `lib/crates/agent/src/domain/agent_mission_attempt.rs`
@@ -144,8 +147,10 @@ _Avoid_: Mission kind — the two are different vocabularies
 _Defined in_: `lib/crates/agent/src/domain/agent_mission_kind.rs`
 
 **Mission summary**:
-The agent's own account of what it did on an **Agent mission**. It is absent
-while the work is still to be done, and it is written when the work is done.
+The application's account of what it did on an **Agent mission**: the agent's
+own words, as the application wrote them down. It is absent while the work is
+still to be done, and it is written when the **Agent mission attempt** that
+recorded the work ends.
 _Avoid_: Summary — that is the agent's account of the turns below a point on
 a branch; this one is the agent's account of what it did
 _Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`
