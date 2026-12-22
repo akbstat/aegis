@@ -106,6 +106,20 @@ missing when they are refused.
 The agent itself runs in the desktop app. This crate stores; it never calls a
 model.
 
+## Writing agent missions
+
+An agent mission is written one at a time, or in a batch. The batch names one
+project and one kind and differs only in the mission code, so a study's worth
+of work is one request rather than thirty.
+
+The batch is atomic: either every code lands or none of them does. A code
+that is already taken — against a stored agent mission or against another code
+in the same batch — fails the whole batch and names the offending code, and
+the codes that were free are not written. A half-created set of work is worse
+than none: the caller cannot tell what exists, and cleaning up means finding
+what landed. See
+[ADR 0025](../../../docs/adr/0025-a-batch-create-is-atomic.md).
+
 ## Database setup
 
 The crate owns its schema. Apply it with:
