@@ -16,8 +16,8 @@ use agent::{
     Summary, Turn, TurnRole,
 };
 use apis::agent::{
-    AgentMissionService, ConversationService, CredentialService, CustomAgentService,
-    ListAgentMissionsRequest, RegisteredToolService,
+    AgentMissionService, BatchCreateAgentMissionsRequest, ConversationService, CredentialService,
+    CustomAgentService, ListAgentMissionsRequest, RegisteredToolService,
 };
 
 use uuid::Uuid;
@@ -167,6 +167,41 @@ fn the_agent_mission_requests_have_the_expected_field_shape() {
         req.mission_kind,
         Some(apis::agent::AgentMissionKind::SdtmProgramming)
     );
+}
+
+// the batch's request type has the shape the crate documents
+#[test]
+fn the_batch_request_has_the_expected_field_shape() {
+    let req = BatchCreateAgentMissionsRequest {
+        project_code: "AEGIS-1".into(),
+        mission_kind: apis::agent::AgentMissionKind::SdtmProgramming,
+        mission_codes: vec!["DM".into(), "SDV".into()],
+    };
+
+    assert_eq!(req.project_code, "AEGIS-1");
+    assert_eq!(
+        req.mission_kind,
+        apis::agent::AgentMissionKind::SdtmProgramming
+    );
+    assert_eq!(req.mission_codes, vec!["DM".to_string(), "SDV".to_string()]);
+}
+
+// the port declares a batch method that takes the actor and returns
+// the agent missions
+#[test]
+fn the_port_declares_a_batch_method() {
+    // The batch method takes the actor — the authority rule travels
+    // with the operation — and returns the agent missions it created
+    // rather than a count. Never called; it exists to pin the
+    // signature.
+    async fn call(
+        service: &dyn AgentMissionService,
+        actor: apis::agent::Actor,
+        req: BatchCreateAgentMissionsRequest,
+    ) -> Result<Vec<apis::agent::AgentMissionView>, apis::agent::AgentApiError> {
+        service.batch_create_agent_missions(&actor, req).await
+    }
+    let _ = call;
 }
 
 // the agent mission's constructor chain

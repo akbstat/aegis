@@ -410,6 +410,13 @@ impl apis::agent::AgentMissionService for NullAgentMissionService {
     ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
         unimplemented!()
     }
+    async fn batch_create_agent_missions(
+        &self,
+        _actor: &apis::agent::Actor,
+        _req: apis::agent::BatchCreateAgentMissionsRequest,
+    ) -> Result<Vec<apis::agent::AgentMissionView>, apis::agent::AgentApiError> {
+        unimplemented!()
+    }
     async fn get_agent_mission(
         &self,
         _actor: &apis::agent::Actor,

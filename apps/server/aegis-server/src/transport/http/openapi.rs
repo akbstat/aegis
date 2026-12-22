@@ -234,6 +234,7 @@ use crate::transport::http::error::ErrorBody;
         dto::CreateCustomAgentRequest,
         dto::UpdateCustomAgentRequest,
         dto::CreateAgentMissionRequest,
+        dto::BatchCreateAgentMissionsRequest,
         dto::CreateAgentMissionAttemptRequest,
         dto::CreateRegisteredToolRequest,
         dto::UpdateRegisteredToolRequest,

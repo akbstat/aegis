@@ -39,10 +39,10 @@ pub use domain::{
     AgentMission, AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind,
     AgentMissionRepository, Conversation, ConversationRepository, Credential, CredentialRepository,
     CredentialUpdate, CustomAgent, CustomAgentRepository, CustomAgentUpdate, DomainError,
-    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewConversation, NewCredential,
-    NewCustomAgent, NewForkedTurn, NewPart, NewRegisteredTool, NewSummary, NewUserTurn, Part,
-    PartKind, ProjectLookup, RegisteredTool, RegisteredToolRepository, RegisteredToolUpdate,
-    SYSTEM_OWNER, Summary, Turn, TurnRole,
+    NewAgentMission, NewAgentMissionAttempt, NewAgentTurn, NewBatchedAgentMission, NewConversation,
+    NewCredential, NewCustomAgent, NewForkedTurn, NewPart, NewRegisteredTool, NewSummary,
+    NewUserTurn, Part, PartKind, ProjectLookup, RegisteredTool, RegisteredToolRepository,
+    RegisteredToolUpdate, SYSTEM_OWNER, Summary, Turn, TurnRole,
 };
 pub use usecase::{
     AgentMissionUsecase, ConversationUsecase, CredentialUsecase, CustomAgentUsecase,

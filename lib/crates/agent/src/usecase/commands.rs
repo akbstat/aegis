@@ -161,6 +161,19 @@ pub struct CreateAgentMission {
     pub mission_code: String,
 }
 
+/// Create several agent missions at once.
+///
+/// Every agent mission in the batch shares one project and one kind,
+/// and differs only in its mission code. The summary is not among the
+/// fields: the work has not been done yet, and the account of it is
+/// written when it is.
+#[derive(Debug, Clone)]
+pub struct BatchCreateAgentMissions {
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 /// Record an attempt: the work that has been started on an agent
 /// mission.
 ///

@@ -539,6 +539,19 @@ pub struct CreateAgentMissionRequest {
     pub mission_code: String,
 }
 
+/// Input for [`AgentMissionService::batch_create_agent_missions`].
+///
+/// Every agent mission in the batch shares one project and one kind,
+/// and differs only in its mission code. The summary is absent: the
+/// work has not been done yet, and the account of it is written when
+/// it is.
+#[derive(Debug, Clone)]
+pub struct BatchCreateAgentMissionsRequest {
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_codes: Vec<String>,
+}
+
 /// One attempt at an agent mission.
 ///
 /// An attempt is the record of work actually done: who did it, under
@@ -855,6 +868,20 @@ pub trait AgentMissionService: Send + Sync {
         actor: &Actor,
         req: CreateAgentMissionRequest,
     ) -> Result<AgentMissionView, AgentApiError>;
+
+    /// Add several agent missions at once: the work the agent is set
+    /// to do, sharing one project and one kind and differing only in
+    /// their mission code.
+    ///
+    /// The batch is atomic: either every code lands or none of them
+    /// does. A code that is already taken — against a stored agent
+    /// mission or against another code in the same batch — fails the
+    /// whole batch and names the offending code.
+    async fn batch_create_agent_missions(
+        &self,
+        actor: &Actor,
+        req: BatchCreateAgentMissionsRequest,
+    ) -> Result<Vec<AgentMissionView>, AgentApiError>;
 
     /// One agent mission by its id.
     async fn get_agent_mission(

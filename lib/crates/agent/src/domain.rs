@@ -28,6 +28,7 @@ pub use agent_mission_attempt::{AgentMissionAttempt, SYSTEM_OWNER};
 pub use agent_mission_kind::AgentMissionKind;
 pub use agent_mission_lookup::{
     AgentMissionAttemptRepository, AgentMissionRepository, NewAgentMission, NewAgentMissionAttempt,
+    NewBatchedAgentMission,
 };
 pub use conversation::Conversation;
 pub use credential::Credential;

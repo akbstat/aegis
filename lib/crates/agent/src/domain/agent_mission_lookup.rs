@@ -23,6 +23,20 @@ pub struct NewAgentMission {
     pub created_at: DateTime<Utc>,
 }
 
+/// Persistence-input DTO for
+/// [`AgentMissionRepository::bulk_create`].
+///
+/// The id is minted by the usecase, as it is for every other agent
+/// mission, so the batch arrives here already prepared. The project
+/// and the kind are stated once for the whole batch, so they do not
+/// travel here.
+#[derive(Debug, Clone)]
+pub struct NewBatchedAgentMission {
+    pub id: Uuid,
+    pub mission_code: String,
+    pub created_at: DateTime<Utc>,
+}
+
 /// Storage port for the agent missions.
 #[async_trait]
 pub trait AgentMissionRepository: Send + Sync {
@@ -31,6 +45,25 @@ pub trait AgentMissionRepository: Send + Sync {
     /// Fails with [`DomainError::DuplicateAgentMission`] when the
     /// project, kind and code are already taken.
     async fn create(&self, input: NewAgentMission) -> Result<AgentMission, DomainError>;
+
+    /// Create several agent missions that share one project and one
+    /// kind, differing only in their mission code.
+    ///
+    /// The project's code and the kind are stated once, for the whole
+    /// batch, so the port itself cannot vary them from one agent
+    /// mission to the next.
+    ///
+    /// The write is atomic: a code that is already taken — against the
+    /// stored agent missions or against another code in the same batch
+    /// — fails the whole batch with
+    /// [`DomainError::DuplicateAgentMission`], naming the offending
+    /// code.
+    async fn bulk_create(
+        &self,
+        project_code: &str,
+        mission_kind: AgentMissionKind,
+        missions: &[NewBatchedAgentMission],
+    ) -> Result<Vec<AgentMission>, DomainError>;
 
     /// One agent mission by its id.
     async fn find_by_id(&self, id: Uuid) -> Result<AgentMission, DomainError>;

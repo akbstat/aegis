@@ -6,6 +6,7 @@
 //! URL map (mounted at `/api/agent/agent-missions`):
 //!
 //! - `POST   /`                                create_agent_mission
+//! - `POST   /batch`                           batch_create_agent_missions
 //! - `GET    /{id}`                            get_agent_mission
 //! - `GET    /by-project/{project_code}`       list_agent_missions (?kind= filter)
 //! - `GET    /by-natural-key/{project_code}/{kind}/{mission_code}` get_agent_mission_by_natural_key
@@ -28,6 +29,7 @@ use crate::transport::http::agent::agent_mission::handlers;
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(handlers::create_agent_mission))
+        .routes(routes!(handlers::batch_create_agent_missions))
         .routes(routes!(handlers::get_agent_mission))
         .routes(routes!(handlers::list_agent_missions))
         .routes(routes!(handlers::get_agent_mission_by_natural_key))

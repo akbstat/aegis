@@ -6,15 +6,16 @@
 
 use apis::agent::{
     Actor, AgentApiError, AgentMissionAttemptView, AgentMissionKind, AgentMissionService,
-    AgentMissionView, ConversationList, ConversationService, ConversationSummaryView,
-    ConversationView, CreateAgentMissionAttemptRequest, CreateAgentMissionRequest,
-    CreateConversationRequest, CreateCredentialRequest, CreateCustomAgentRequest,
-    CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList, CredentialService,
-    CredentialView, CustomAgentList, CustomAgentService, CustomAgentView, ForkRequest,
-    ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest, RegisteredToolList,
-    RegisteredToolService, RegisteredToolView, SendMessageRequest, SetSystemPromptRequest,
-    SummaryView, SwitchBranchRequest, TurnRole, TurnView, UpdateAgentMissionSummaryRequest,
-    UpdateCredentialRequest, UpdateCustomAgentRequest, UpdateRegisteredToolRequest,
+    AgentMissionView, BatchCreateAgentMissionsRequest, ConversationList, ConversationService,
+    ConversationSummaryView, ConversationView, CreateAgentMissionAttemptRequest,
+    CreateAgentMissionRequest, CreateConversationRequest, CreateCredentialRequest,
+    CreateCustomAgentRequest, CreateRegisteredToolRequest, CreateSummaryRequest, CredentialList,
+    CredentialService, CredentialView, CustomAgentList, CustomAgentService, CustomAgentView,
+    ForkRequest, ListAgentMissionsRequest, PartData, PartKind, PartView, RecordReplyRequest,
+    RegisteredToolList, RegisteredToolService, RegisteredToolView, SendMessageRequest,
+    SetSystemPromptRequest, SummaryView, SwitchBranchRequest, TurnRole, TurnView,
+    UpdateAgentMissionSummaryRequest, UpdateCredentialRequest, UpdateCustomAgentRequest,
+    UpdateRegisteredToolRequest,
 };
 use async_trait::async_trait;
 
@@ -24,10 +25,10 @@ use crate::domain::{
     RegisteredToolRepository,
 };
 use crate::usecase::commands::{
-    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
-    CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply, ReplyPart,
-    SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary, UpdateCredential,
-    UpdateCustomAgent, UpdateRegisteredTool,
+    BatchCreateAgentMissions, CreateAgentMission, CreateAgentMissionAttempt, CreateConversation,
+    CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary, Fork, RecordReply,
+    ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary,
+    UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool,
 };
 use crate::usecase::error::UsecaseError;
 use crate::usecase::{
@@ -127,7 +128,23 @@ where
 impl From<UsecaseError> for AgentApiError {
     fn from(err: UsecaseError) -> Self {
         match err {
-            UsecaseError::Validation(domain) => AgentApiError::Validation(domain.to_string()),
+            UsecaseError::Validation(domain) => match domain {
+                // A code that is taken is a conflict with the world,
+                // however it was found: a code already stored, or a
+                // code repeated in the same batch. The usecase found
+                // the second one before it reached a port, but the
+                // caller sees one kind of "taken".
+                DomainError::DuplicateAgentMission {
+                    project_code,
+                    mission_kind,
+                    mission_code,
+                } => AgentApiError::DuplicateAgentMission {
+                    project_code,
+                    mission_kind: to_api_agent_mission_kind(mission_kind),
+                    mission_code,
+                },
+                other => AgentApiError::Validation(other.to_string()),
+            },
             UsecaseError::Forbidden => AgentApiError::Forbidden,
             UsecaseError::Repository(domain) => match domain {
                 DomainError::ConversationNotFound
@@ -797,6 +814,25 @@ where
     ) -> Result<AgentMissionView, AgentApiError> {
         let view = self.usecase.get(actor, agent_mission_id).await?;
         Ok(agent_mission_view_from(view))
+    }
+
+    async fn batch_create_agent_missions(
+        &self,
+        actor: &Actor,
+        req: BatchCreateAgentMissionsRequest,
+    ) -> Result<Vec<AgentMissionView>, AgentApiError> {
+        let views = self
+            .usecase
+            .batch_create_agent_missions(
+                actor,
+                BatchCreateAgentMissions {
+                    project_code: req.project_code,
+                    mission_kind: from_api_agent_mission_kind(req.mission_kind),
+                    mission_codes: req.mission_codes,
+                },
+            )
+            .await?;
+        Ok(views.into_iter().map(agent_mission_view_from).collect())
     }
 
     async fn list_agent_missions(
