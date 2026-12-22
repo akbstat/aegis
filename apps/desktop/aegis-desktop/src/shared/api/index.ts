@@ -6,7 +6,7 @@ import type {
   AgentChatResult,
   AgentMissionAttemptViewResponse,
   AgentMissionKind,
-  AgentMissionView,
+  AgentMissionRow,
   AgentMissionViewResponse,
   AgentNoteSummaryViewResponse,
   AgentNoteViewResponse,
@@ -787,24 +787,24 @@ export const api = {
   // agent missions
   listAgentMissions: (
     projectCode: string,
-    missionKind: MissionKind,
-  ): Promise<AgentMissionView[]> =>
-    call<AgentMissionView[]>("list_agent_missions", {
+    missionKind: AgentMissionKind,
+  ): Promise<AgentMissionRow[]> =>
+    call<AgentMissionRow[]>("list_agent_missions", {
       projectCode,
       missionKind,
     }),
-  startAgentMission: (missionId: number): Promise<void> =>
-    call<void>("start_agent_mission", { missionId }),
+  startAgentMission: (agentMissionId: string): Promise<void> =>
+    call<void>("start_agent_mission", { agentMissionId }),
   startAgentMissions: (
     projectCode: string,
-    missionKind: MissionKind,
+    missionKind: AgentMissionKind,
   ): Promise<number> =>
     call<number>("start_agent_missions", {
       projectCode,
       missionKind,
     }),
-  interruptAgentMission: (missionId: number): Promise<boolean> =>
-    call<boolean>("interrupt_agent_mission", { missionId }),
+  interruptAgentMission: (agentMissionId: string): Promise<boolean> =>
+    call<boolean>("interrupt_agent_mission", { agentMissionId }),
   stopAgentMissions: (): Promise<void> => call<void>("stop_agent_missions"),
 
   // agent mission resource
@@ -964,7 +964,7 @@ export type {
   AgentMissionState,
   AgentMissionAttemptViewResponse,
   AgentMissionKind,
-  AgentMissionView,
+  AgentMissionRow,
   AgentMissionViewResponse,
   AgentNoteSummaryViewResponse,
   AgentNoteViewResponse,

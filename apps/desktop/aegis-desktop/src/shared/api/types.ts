@@ -861,18 +861,16 @@ export type AgentMissionState =
 /**
  * One mission in the agent mission list.
  *
- * Mirrors `agent::mission::AgentMissionView`.
+ * Mirrors `agent::mission::AgentMissionRow`.
  */
-export interface AgentMissionView {
-  id: number;
+export interface AgentMissionRow {
+  id: string;
   missionCode: string;
   state: AgentMissionState;
-  /** The conversation the agent worked in, when the mission has one. */
-  conversationId?: string | null;
   /** Why the mission could not be worked on, when it could not be run. */
-  failure?: string | null;
+  failure: string | null;
   /** The agent's own account of what it did, when the mission has one. */
-  note?: string | null;
+  summary: string | null;
 }
 
 // Agent mission (the agent crate's resource)

@@ -220,8 +220,10 @@ export const en = {
 
   'agentMission.title': 'Agent missions',
   'agentMission.kind.crf': 'CRF',
-  'agentMission.kind.sdtm': 'SDTM',
-  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.sdtm_spec': 'SDTM specification',
+  'agentMission.kind.sdtm_programming': 'SDTM programming',
+  'agentMission.kind.adam_spec': 'ADaM specification',
+  'agentMission.kind.adam_programming': 'ADaM programming',
   'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': 'No missions yet',
   'agentMission.list.loadFailed': 'Failed to load the missions: {message}',

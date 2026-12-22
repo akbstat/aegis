@@ -212,8 +212,10 @@ export const zhCN = {
 
   'agentMission.title': '智能体任务',
   'agentMission.kind.crf': 'CRF',
-  'agentMission.kind.sdtm': 'SDTM',
-  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.sdtm_spec': 'SDTM 规范',
+  'agentMission.kind.sdtm_programming': 'SDTM 程序',
+  'agentMission.kind.adam_spec': 'ADaM 规范',
+  'agentMission.kind.adam_programming': 'ADaM 程序',
   'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': '暂无任务',
   'agentMission.list.loadFailed': '加载任务失败：{message}',
