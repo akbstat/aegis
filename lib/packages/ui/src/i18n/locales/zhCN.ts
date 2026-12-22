@@ -230,6 +230,8 @@ export const zhCN = {
   'agentMission.stopAll': '全部停止',
   'agentMission.conversation.noMission': '选择一个任务，查看智能体与它对话的记录。',
   'agentMission.conversation.notStarted': '该智能体任务尚未开始。',
+  'agentMission.error.mayNotRun': '运行智能体任务需要 Root 或管理员用户：这项工作属于应用本身。',
+  'agentMission.error.mayNotLead': '运行智能体任务需要该项目的负责人：这项工作属于应用本身。',
 
   'agent.credential.title': '智能体凭据',
   'agent.credential.empty': '暂无凭据',

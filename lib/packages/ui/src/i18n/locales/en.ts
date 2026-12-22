@@ -240,6 +240,10 @@ export const en = {
     'Select a mission to read the conversation the agent had about it.',
   'agentMission.conversation.notStarted':
     'The agent mission has not started yet.',
+  'agentMission.error.mayNotRun':
+    "Running an agent mission needs a root or admin user: the work is the application's.",
+  'agentMission.error.mayNotLead':
+    "Running an agent mission needs a leader of this project: the work is the application's.",
 
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',

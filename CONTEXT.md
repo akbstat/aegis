@@ -147,10 +147,10 @@ _Avoid_: Mission kind — the two are different vocabularies
 _Defined in_: `lib/crates/agent/src/domain/agent_mission_kind.rs`
 
 **Mission summary**:
-The application's account of what it did on an **Agent mission**: the agent's
-own words, as the application wrote them down. It is absent while the work is
-still to be done, and it is written when the **Agent mission attempt** that
-recorded the work ends.
+The agent's own account of what it did on an **Agent mission**. It is absent
+while the work is still to be done, and it is written — by the application,
+on its own behalf — when the **Agent mission attempt** that recorded the work
+ends.
 _Avoid_: Summary — that is the agent's account of the turns below a point on
 a branch; this one is the agent's account of what it did
 _Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`

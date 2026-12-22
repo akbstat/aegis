@@ -1,12 +1,16 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Alert, Box, Button, Chip, Paper, Typography } from "@aegis/ui/mui";
-import { useI18n } from "@aegis/ui/i18n";
+import { useI18n, type TranslationKey } from "@aegis/ui/i18n";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 
 import { AgentChat, PageBackButton, useAgentConversation } from "../../agent";
 import { useCurrentUser } from "../../auth";
 import { errorMessage } from "../../../shared/api/error";
-import type { AgentMissionKind } from "../../../shared/api";
+import type {
+  AgentMissionAttemptViewResponse,
+  AgentMissionKind,
+  ApiError,
+} from "../../../shared/api";
 
 import { AgentMissionList } from "../components";
 import {
@@ -17,6 +21,19 @@ import {
   useStartAgentMissions,
   useStopAgentMissions,
 } from "../data";
+
+/**
+ * The refusals the desktop's own controller makes.
+ *
+ * The desktop refuses a run the server's rules would refuse, and it names
+ * the refusal with a code the page knows — so the page says it in the
+ * reader's own words. Everything else, the server's own failures, is left
+ * as it comes: it is the server's words about its own work.
+ */
+const REFUSALS: Record<string, TranslationKey> = {
+  agent_mission_may_not_run: "agentMission.error.mayNotRun",
+  agent_mission_may_not_lead: "agentMission.error.mayNotLead",
+};
 
 /**
  * The agent mission page.
@@ -78,6 +95,19 @@ export function AgentMissionPage() {
     interruptMission.error ??
     stopMissions.error ??
     null;
+
+  /**
+   * What the page says about a failure.
+   *
+   * The desktop's own refusals are named by a code the page knows, so
+   * they are said in the reader's own words. Everything else — the
+   * server's own failures — is left as it comes: it is the server's
+   * words about its own work.
+   */
+  const whatTheFailureSays = (error: ApiError): string => {
+    const refusal = error.kind === "http" ? REFUSALS[error.code] : undefined;
+    return refusal ? t(refusal) : errorMessage(error);
+  };
 
   /**
    * What the page says about the selected mission, when there is no
@@ -193,7 +223,9 @@ export function AgentMissionPage() {
           })}
         </Alert>
       )}
-      {startError && <Alert severity="error">{errorMessage(startError)}</Alert>}
+      {startError && (
+        <Alert severity="error">{whatTheFailureSays(startError)}</Alert>
+      )}
 
       <Box sx={{ display: "flex", gap: 2, flex: 1, minHeight: 0 }}>
         <Paper
@@ -238,7 +270,7 @@ export function AgentMissionPage() {
  * reading about, and the newest is the one to fall back on.
  */
 function conversationOf(
-  attempts: { owner: string; conversationId: string; createdAt: string }[],
+  attempts: AgentMissionAttemptViewResponse[],
   userCode: string | undefined,
 ): string | undefined {
   if (attempts.length === 0) {

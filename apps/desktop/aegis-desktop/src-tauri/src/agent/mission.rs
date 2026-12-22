@@ -213,14 +213,16 @@ pub async fn list(
         agent_mission::list_by_project(app_state.http_client(), project_code, Some(kind)).await?;
     let mut rows = Vec::with_capacity(missions.len());
     for mission in &missions {
-        let (state, summary) = state_of(controller, mission);
+        // The controller's record is read once: it holds the state, the
+        // failure and the account, and the queue's lock is taken once for
+        // all three.
+        let record = controller.record_of(mission.id);
+        let (state, summary) = state_of(record.as_ref(), mission);
         rows.push(AgentMissionRow {
             id: mission.id,
             mission_code: mission.mission_code.clone(),
             state,
-            failure: controller
-                .record_of(mission.id)
-                .and_then(|record| record.failure),
+            failure: record.and_then(|record| record.failure),
             summary,
         });
     }
@@ -301,10 +303,10 @@ pub async fn start_unstarted(
 /// because there is no sixth state for it and because the next run
 /// clears the attempt it replaces anyway.
 fn state_of(
-    controller: &AgentMissionController,
+    record: Option<&MissionRecord>,
     mission: &AgentMissionViewResponse,
 ) -> (AgentMissionState, Option<String>) {
-    if let Some(record) = controller.record_of(mission.id) {
+    if let Some(record) = record {
         let state = match record.phase {
             MissionPhase::Queued => AgentMissionState::Queued,
             MissionPhase::Running => AgentMissionState::Running,
@@ -314,7 +316,7 @@ fn state_of(
             // behind, so it has not been started.
             MissionPhase::Cancelled => AgentMissionState::NotStarted,
         };
-        return (state, record.summary);
+        return (state, record.summary.clone());
     }
     match &mission.mission_summary {
         Some(summary) if summary_failed(summary) => {
@@ -580,9 +582,7 @@ async fn ensure_may_run(app_state: &SharedAppState, project_code: &str) -> Resul
         })?;
     let role = jwt_claims::decode_role(&token)?;
     if !matches!(role, Role::Root | Role::Admin) {
-        return Err(may_not_run(
-            "the agent mission's work is the application's, and a root or admin user has to run it",
-        ));
+        return Err(may_not_run());
     }
     let user_code = jwt_claims::decode_sub(&token)?;
     let project = project::get_by_code(app_state.http_client(), project_code).await?;
@@ -592,19 +592,37 @@ async fn ensure_may_run(app_state: &SharedAppState, project_code: &str) -> Resul
         .iter()
         .any(|leader| leader.code == user_code)
     {
-        return Err(may_not_run(
-            "the agent mission's work is the application's, and a leader of this project has to run it",
-        ));
+        return Err(may_not_lead());
     }
     Ok(())
 }
 
 /// The error a run that may not be made is reported with.
-fn may_not_run(message: &'static str) -> ApiError {
+///
+/// Only an admin or a root may record an attempt the application owns.
+/// The code is one the page knows, so that it says the refusal in the
+/// reader's own words.
+fn may_not_run() -> ApiError {
     ApiError::Http {
         status: 0,
         code: "agent_mission_may_not_run".into(),
-        message: message.into(),
+        message:
+            "the agent mission's work is the application's, and a root or admin user has to run it"
+                .into(),
+    }
+}
+
+/// The error a run that may not be made is reported with.
+///
+/// Only a project leader may write the mission's summary. The code is
+/// one the page knows, so that it says the refusal in the reader's own
+/// words.
+fn may_not_lead() -> ApiError {
+    ApiError::Http {
+        status: 0,
+        code: "agent_mission_may_not_lead".into(),
+        message: "the agent mission's work is the application's, and a leader of this project has to run it"
+            .into(),
     }
 }
 
@@ -1990,7 +2008,7 @@ mod tests {
         let ApiError::Http { code, message, .. } = &error else {
             panic!("the error is an http error: {error:?}");
         };
-        assert_eq!(code, "agent_mission_may_not_run");
+        assert_eq!(code, "agent_mission_may_not_lead");
         assert!(
             message.contains("leader of this project"),
             "the error does not say who has to run it: {message}"

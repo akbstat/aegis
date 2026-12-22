@@ -74,13 +74,14 @@ src-tauri/src/
     auth.rs           ← one #[tauri::command] per public function
     agent.rs          ← `pub mod chat; pub mod conversation; pub mod custom_agent; pub mod mission; …` barrel
     agent/
-      mission.rs      ← the agent missions: list, start, interrupt, stop
+      mission.rs      ← the agent mission controller: list, start, interrupt, stop
+      agent_mission.rs ← the agent missions and their attempts, over the wire
     healthz.rs
     identity.rs
     user.rs
     user_credential.rs
     project.rs
-    mission.rs        ← the missions, their agent notes and their issues
+    mission.rs        ← the missions and their issues
     terminology.rs    ← `pub mod version; pub mod code_list; pub mod code_item; pub mod import;`
     domain_model.rs   ← `pub mod version; pub mod domain; pub mod variable;`
   http.rs             ← `pub mod auth; pub mod …;` barrel
@@ -91,7 +92,9 @@ src-tauri/src/
     auth.rs           ← pure-async functions over &HttpClient
     healthz.rs
     project.rs
-    mission.rs        ← the missions, the agent notes, the issues
+    mission.rs        ← the missions and their issues
+    agent/
+      agent_mission.rs ← the agent missions and their attempts, over the wire
     …
   agent.rs            ← `pub mod history; pub mod mission; pub mod running; pub mod tools; pub mod turn; pub mod view;` barrel
   agent/              ← the desktop's one orchestrating module

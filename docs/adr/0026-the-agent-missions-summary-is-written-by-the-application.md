@@ -1,4 +1,4 @@
-# The agent mission's summary is the application's account
+# The agent mission's summary is written by the application
 
 An **Agent mission attempt** the desktop records is owned by the
 application, under the reserved owner `system` — not by the person who

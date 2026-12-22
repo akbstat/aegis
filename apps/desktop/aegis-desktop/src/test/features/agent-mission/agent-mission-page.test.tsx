@@ -23,7 +23,12 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
-import { mockCommands, mockInvoke, theChannelFor } from "../../helpers/tauri-mock";
+import {
+  mockCommands,
+  mockInvoke,
+  theChannelFor,
+  httpError,
+} from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
 import type { AgentSubscriptionEvent } from "../../../shared/api";
 
@@ -335,6 +340,37 @@ describe("AgentMissionPage", () => {
       expect(mockInvoke).toHaveBeenCalledWith("start_agent_mission", {
         agentMissionId: id(10),
       });
+    });
+  });
+
+  it("says a refusal the desktop made in the reader's own words", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_mission: () => {
+        // The desktop refuses a run the user may not make, and names the
+        // refusal with a code the page knows.
+        throw httpError(
+          0,
+          "agent_mission_may_not_run",
+          "the agent mission's work is the application's, and a root or admin user has to run it",
+        );
+      },
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    const start = screen.getAllByRole("button", { name: "Start" });
+    await userEvent.click(start[0]);
+
+    // The page says it in the page's own words, not in the desktop's.
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Running an agent mission needs a root or admin user",
+      );
     });
   });
 

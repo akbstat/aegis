@@ -805,7 +805,7 @@ export interface CreateMissionInput {
  * How a mission's work stands.
  *
  * The state is read by the desktop: it knows what the controller is
- * working on, and it reads the wording of the notes the missions carry.
+ * working on, and it reads the wording of the summaries the missions carry.
  *
  * Mirrors `agent::mission::AgentMissionState`.
  */
