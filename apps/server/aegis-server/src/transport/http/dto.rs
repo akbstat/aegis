@@ -2757,93 +2757,6 @@ pub struct IssueListQuery {
     pub state: Option<String>,
 }
 
-// ===========================================================================
-// Mission agent-note DTOs
-// ===========================================================================
-//
-// Wire projections of `apis::mission::{AgentNoteSummaryView,
-// AgentNoteView}`. A note's content can be large, so the list
-// projection deliberately omits it — the content is fetched on its
-// own, one note at a time.
-
-/// Wire projection of [`apis::mission::AgentNoteSummaryView`] — the
-/// listing shape, without the note's content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentNoteSummaryViewResponse {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<apis::mission::AgentNoteSummaryView> for AgentNoteSummaryViewResponse {
-    fn from(v: apis::mission::AgentNoteSummaryView) -> Self {
-        Self {
-            id: v.id,
-            mission_id: v.mission_id,
-            conversation_id: v.conversation_id,
-            created_at: v.created_at,
-            updated_at: v.updated_at,
-        }
-    }
-}
-
-/// Wire projection of [`apis::mission::AgentNoteView`] — one note in
-/// full, including its content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentNoteViewResponse {
-    pub id: i64,
-    pub mission_id: i64,
-    /// The id of the conversation the agent worked in.
-    pub conversation_id: Uuid,
-    pub content: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<apis::mission::AgentNoteView> for AgentNoteViewResponse {
-    fn from(v: apis::mission::AgentNoteView) -> Self {
-        Self {
-            id: v.id,
-            mission_id: v.mission_id,
-            conversation_id: v.conversation_id,
-            content: v.content,
-            created_at: v.created_at,
-            updated_at: v.updated_at,
-        }
-    }
-}
-
-/// Wrapper for `GET /api/mission/by-mission/{mission_id}/agent-notes`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentNoteListResponse {
-    pub agent_notes: Vec<AgentNoteSummaryViewResponse>,
-}
-
-/// Body for `POST /api/mission/by-mission/{mission_id}/agent-notes`.
-/// The `conversation_id` names the conversation the agent worked in;
-/// the note does not record the invoker, because the conversation
-/// records its own owner.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateAgentNoteRequest {
-    pub conversation_id: Uuid,
-    pub content: String,
-}
-
-/// Body for `PATCH /api/mission/agent-notes/{note_id}`. Only the
-/// content is mutable.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateAgentNoteRequest {
-    pub content: String,
-}
-
 /// Wire shape for `POST /api/log-ingest/submit`. Mirrors
 /// `logging_utils::LogIngestor::submit` semantics: `batch_id` is
 /// the dedup key, `entries` are the UTF-8 log lines (one per
@@ -3763,6 +3676,162 @@ pub struct UpdateCustomAgentRequest {
     /// A missing value leaves the tools alone; an empty list names no
     /// tools.
     pub tools: Option<Vec<String>>,
+}
+
+/// The kind of work an agent mission covers. Mirrors
+/// `apis::agent::AgentMissionKind`.
+///
+/// The kinds are finer than the mission crate's kinds: writing a
+/// specification and writing the programs that follow it are different
+/// work, and the agent is set to one of them at a time. There is no
+/// plain "sdtm" and no plain "adam".
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentMissionKind {
+    Crf,
+    SdtmSpec,
+    SdtmProgramming,
+    AdamSpec,
+    AdamProgramming,
+    Tfl,
+}
+
+impl From<apis::agent::AgentMissionKind> for AgentMissionKind {
+    fn from(kind: apis::agent::AgentMissionKind) -> Self {
+        match kind {
+            apis::agent::AgentMissionKind::Crf => AgentMissionKind::Crf,
+            apis::agent::AgentMissionKind::SdtmSpec => AgentMissionKind::SdtmSpec,
+            apis::agent::AgentMissionKind::SdtmProgramming => AgentMissionKind::SdtmProgramming,
+            apis::agent::AgentMissionKind::AdamSpec => AgentMissionKind::AdamSpec,
+            apis::agent::AgentMissionKind::AdamProgramming => AgentMissionKind::AdamProgramming,
+            apis::agent::AgentMissionKind::Tfl => AgentMissionKind::Tfl,
+        }
+    }
+}
+
+impl From<AgentMissionKind> for apis::agent::AgentMissionKind {
+    fn from(kind: AgentMissionKind) -> Self {
+        match kind {
+            AgentMissionKind::Crf => apis::agent::AgentMissionKind::Crf,
+            AgentMissionKind::SdtmSpec => apis::agent::AgentMissionKind::SdtmSpec,
+            AgentMissionKind::SdtmProgramming => apis::agent::AgentMissionKind::SdtmProgramming,
+            AgentMissionKind::AdamSpec => apis::agent::AgentMissionKind::AdamSpec,
+            AgentMissionKind::AdamProgramming => apis::agent::AgentMissionKind::AdamProgramming,
+            AgentMissionKind::Tfl => apis::agent::AgentMissionKind::Tfl,
+        }
+    }
+}
+
+/// A unit of work the agent is set to do inside a project. Mirrors
+/// `apis::agent::AgentMissionView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionViewResponse {
+    pub id: Uuid,
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
+    /// The agent's own account of what it did on the work. Absent
+    /// while the work is still to be done.
+    pub mission_summary: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<apis::agent::AgentMissionView> for AgentMissionViewResponse {
+    fn from(view: apis::agent::AgentMissionView) -> Self {
+        Self {
+            id: view.id,
+            project_code: view.project_code,
+            mission_kind: view.mission_kind.into(),
+            mission_code: view.mission_code,
+            mission_summary: view.mission_summary,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+/// List of a project's agent missions.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionListResponse {
+    pub agent_missions: Vec<AgentMissionViewResponse>,
+}
+
+/// One attempt at an agent mission. Mirrors
+/// `apis::agent::AgentMissionAttemptView` field-for-field.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionAttemptViewResponse {
+    pub id: Uuid,
+    /// The work being attempted.
+    pub agent_mission_id: Uuid,
+    /// Who owns the attempt: a user's code, or the reserved `system`
+    /// word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work ran under.
+    pub custom_agent_code: String,
+    /// The conversation the work happened in.
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<apis::agent::AgentMissionAttemptView> for AgentMissionAttemptViewResponse {
+    fn from(view: apis::agent::AgentMissionAttemptView) -> Self {
+        Self {
+            id: view.id,
+            agent_mission_id: view.agent_mission_id,
+            owner: view.owner,
+            custom_agent_code: view.custom_agent_code,
+            conversation_id: view.conversation_id,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+        }
+    }
+}
+
+/// List of the attempts made on one agent mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMissionAttemptListResponse {
+    pub attempts: Vec<AgentMissionAttemptViewResponse>,
+}
+
+/// Record an attempt: the work that has been started on an agent
+/// mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAgentMissionAttemptRequest {
+    /// Who owns the attempt: the caller's own code, or the reserved
+    /// `system` word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work runs under.
+    pub custom_agent_code: String,
+    /// The conversation the work happens in.
+    pub conversation_id: Uuid,
+}
+
+/// Write the agent's account of what it did onto the agent mission.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAgentMissionSummaryRequest {
+    pub mission_summary: String,
+}
+
+/// Add an agent mission: the work the agent is set to do.
+///
+/// The kind is captured as a `String` at the wire so a malformed value
+/// can be surfaced as a `400` through the validation failure rather
+/// than as a deserializer 422 — the same choice the mission
+/// namespace's kind query parameter makes.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAgentMissionRequest {
+    pub project_code: String,
+    pub mission_kind: String,
+    pub mission_code: String,
 }
 
 /// A record of a tool one client app registered. Mirrors

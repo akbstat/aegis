@@ -3,6 +3,6 @@
 mod internal;
 
 pub use internal::{
-    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
-    RegisteredToolServiceImpl,
+    AgentMissionServiceImpl, ConversationServiceImpl, CredentialServiceImpl,
+    CustomAgentServiceImpl, RegisteredToolServiceImpl,
 };

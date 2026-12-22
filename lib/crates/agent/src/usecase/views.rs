@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::{CustomAgent, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole};
+use crate::domain::{
+    AgentMission, AgentMissionAttempt, AgentMissionKind, CustomAgent, Part, PartKind,
+    RegisteredTool, Summary, Turn, TurnRole,
+};
 
 /// One ordered component of a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,6 +176,65 @@ impl From<RegisteredTool> for RegisteredToolView {
             client: registered_tool.client,
             created_at: registered_tool.created_at,
             updated_at: registered_tool.updated_at,
+        }
+    }
+}
+
+/// A unit of work the agent is set to do inside a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMissionView {
+    pub id: Uuid,
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
+    /// The agent's own account of what it did on the work. `None`
+    /// while the work is still to be done.
+    pub mission_summary: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<AgentMission> for AgentMissionView {
+    fn from(agent_mission: AgentMission) -> Self {
+        Self {
+            id: agent_mission.id,
+            project_code: agent_mission.project_code,
+            mission_kind: agent_mission.mission_kind,
+            mission_code: agent_mission.mission_code,
+            mission_summary: agent_mission.mission_summary,
+            created_at: agent_mission.created_at,
+            updated_at: agent_mission.updated_at,
+        }
+    }
+}
+
+/// One attempt at an agent mission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMissionAttemptView {
+    pub id: Uuid,
+    /// The work being attempted.
+    pub agent_mission_id: Uuid,
+    /// Who owns the attempt: a user's code, or the reserved `system`
+    /// word for the work the application does on its own.
+    pub owner: String,
+    /// The custom agent the work ran under.
+    pub custom_agent_code: String,
+    /// The conversation the work happened in.
+    pub conversation_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<AgentMissionAttempt> for AgentMissionAttemptView {
+    fn from(attempt: AgentMissionAttempt) -> Self {
+        Self {
+            id: attempt.id,
+            agent_mission_id: attempt.agent_mission_id,
+            owner: attempt.owner,
+            custom_agent_code: attempt.custom_agent_code,
+            conversation_id: attempt.conversation_id,
+            created_at: attempt.created_at,
+            updated_at: attempt.updated_at,
         }
     }
 }

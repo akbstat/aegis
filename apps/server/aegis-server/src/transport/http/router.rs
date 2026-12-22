@@ -14,6 +14,7 @@
 //! - `/api/mission/*`                    Mission CRUD (leader-only writes)
 //! - `/api/sdtm-project/*`               per-project SDTM model tree CRUD
 //! - `/api/structures/*`                  directory-structure CRUD
+//! - `/api/agent/*`                       agent namespace — conversations, credentials, custom agents, registered tools, agent missions
 //! - `/healthz`                         liveness probe
 //! - `/swagger-ui/`                      swagger-ui HTML
 //! - `/swagger-ui/{*rest}`               swagger-ui assets
@@ -398,6 +399,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -435,6 +438,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -471,6 +476,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -1132,7 +1139,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), AxStatus::OK);
-        let body = axum::body::to_bytes(response.into_body(), 256 * 1024)
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
             .await
             .unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -1153,6 +1160,17 @@ mod tests {
         assert!(doc["paths"]["/api/domain-model/variables"].is_object());
         assert!(doc["paths"]["/api/domain-model/variables/{id}"].is_object());
         assert!(doc["paths"]["/api/domain-model/domains/{domain_id}/variables"].is_object());
+        // The agent mission is a segment of the agent namespace, and
+        // the nest composes the prefix into the document.
+        assert!(doc["paths"]["/api/agent/agent-missions"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/{id}"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/by-project/{project_code}"].is_object());
+        assert!(
+            doc["paths"]["/api/agent/agent-missions/by-natural-key/{project_code}/{kind}/{mission_code}"]
+                .is_object()
+        );
+        assert!(doc["paths"]["/api/agent/agent-missions/by-mission/{id}/attempts"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/attempts/{attempt_id}"].is_object());
 
         // The Bearer security scheme must be registered so the
         // protected routes advertise the BearerAuth requirement.
@@ -1875,6 +1893,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }
@@ -2412,6 +2432,8 @@ mod tests {
             agent_registered_tools: std::sync::Arc::new(
                 crate::state::test_support::NullAgentRegisteredToolService,
             ) as Arc<dyn apis::agent::RegisteredToolService>,
+            agent_missions: std::sync::Arc::new(crate::state::test_support::NullAgentMissionService)
+                as Arc<dyn apis::agent::AgentMissionService>,
             log_ingestor: crate::state::test_support::unused_log_ingestor(),
         }
     }

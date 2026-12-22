@@ -5,10 +5,15 @@
 //! expressed as pure functions over the turns, so they can be tested
 //! without a database.
 
+mod agent_mission;
+mod agent_mission_attempt;
+mod agent_mission_kind;
+mod agent_mission_lookup;
 mod conversation;
 mod credential;
 mod custom_agent;
 mod error;
+mod project_lookup;
 mod registered_tool;
 mod repository;
 mod summary;
@@ -18,10 +23,17 @@ mod turn;
 #[cfg(test)]
 mod tests;
 
+pub use agent_mission::AgentMission;
+pub use agent_mission_attempt::{AgentMissionAttempt, SYSTEM_OWNER};
+pub use agent_mission_kind::AgentMissionKind;
+pub use agent_mission_lookup::{
+    AgentMissionAttemptRepository, AgentMissionRepository, NewAgentMission, NewAgentMissionAttempt,
+};
 pub use conversation::Conversation;
 pub use credential::Credential;
 pub use custom_agent::CustomAgent;
 pub use error::DomainError;
+pub use project_lookup::ProjectLookup;
 pub use registered_tool::RegisteredTool;
 pub use repository::{
     ConversationRepository, CredentialRepository, CredentialUpdate, CustomAgentRepository,

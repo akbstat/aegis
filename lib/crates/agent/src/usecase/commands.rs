@@ -3,7 +3,7 @@
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::PartKind;
+use crate::domain::{AgentMissionKind, PartKind};
 
 /// Create a conversation.
 #[derive(Debug, Clone, Default)]
@@ -148,4 +148,37 @@ pub struct UpdateRegisteredTool {
     pub code: String,
     pub description: Option<String>,
     pub client: Option<String>,
+}
+
+/// Add an agent mission: the work the agent is set to do.
+///
+/// The summary is not among the fields: the work has not been done
+/// yet, and the account of it is written when it is.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMission {
+    pub project_code: String,
+    pub mission_kind: AgentMissionKind,
+    pub mission_code: String,
+}
+
+/// Record an attempt: the work that has been started on an agent
+/// mission.
+///
+/// The owner is the caller's own code, or the reserved `system` word
+/// for the work the application does on its own. The conversation is
+/// the one the work happens in, and the custom agent is the one it
+/// runs under.
+#[derive(Debug, Clone)]
+pub struct CreateAgentMissionAttempt {
+    pub agent_mission_id: Uuid,
+    pub owner: String,
+    pub custom_agent_code: String,
+    pub conversation_id: Uuid,
+}
+
+/// Write the agent's account of what it did onto the agent mission.
+#[derive(Debug, Clone)]
+pub struct UpdateAgentMissionSummary {
+    pub agent_mission_id: Uuid,
+    pub mission_summary: String,
 }

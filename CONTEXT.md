@@ -116,22 +116,39 @@ The thing a **mission issue** is raised against inside its mission.
 _Avoid_: Subject, Target
 _Defined in_: `lib/crates/mission/src/domain/issue.rs`
 
-**Mission agent note**:
-A note an agent leaves on a mission, recording what it did on the mission
-and why it decided to do it that way. It names the **conversation** the
-agent worked in — the conversation that produced it. Its content is editable
-and it can be deleted; only a mission assignee or the project's leader may
-change or remove it. Any authenticated user may read one.
-_Avoid_: Comment, Memo, Log, Journal entry
-_Defined in_: `lib/crates/mission/src/domain/mission_agent_note.rs`
-
 **Agent mission**:
-A **Mission** the agent is set to work on: the mission, the **Custom agent**
-that runs it, and the prompt that starts it. It is the desktop's own work
-item and is not stored — the **Mission** and the **Mission agent note** are
-what survive.
+A unit of work the agent is set to do inside a project. It is named by its
+project, its **Agent mission kind** and its code, and it carries the
+**Mission summary** the agent wrote about it. It is stored, in the agent
+crate — beside the **Conversation** the work happens in, because the two are
+one area of the domain.
 _Avoid_: Agent task, Agent job, Queue item
-_Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/mission.rs`
+_Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`
+
+**Agent mission attempt**:
+One try at an **Agent mission**: who did it, under which **Custom agent**, and
+in which **Conversation**. It comes into existence when the work starts, so an
+agent mission with no attempt is one nobody has begun. One owner holds one
+attempt on one agent mission.
+_Avoid_: Worker, Runner — a worker is a person on a project team, and a
+runner is the thing that runs a turn
+_Defined in_: `lib/crates/agent/src/domain/agent_mission_attempt.rs`
+
+**Agent mission kind**:
+The kind of work an **Agent mission** covers: CRF, an SDTM specification, an
+SDTM programming job, an ADaM specification, an ADaM programming job, or TFL.
+It is finer than a **Mission kind**: writing a specification and writing the
+programs that follow it are different work, and the agent is set to one of
+them at a time.
+_Avoid_: Mission kind — the two are different vocabularies
+_Defined in_: `lib/crates/agent/src/domain/agent_mission_kind.rs`
+
+**Mission summary**:
+The agent's own account of what it did on an **Agent mission**. It is absent
+while the work is still to be done, and it is written when the work is done.
+_Avoid_: Summary — that is the agent's account of the turns below a point on
+a branch; this one is the agent's account of what it did
+_Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`
 
 **Agent mission controller**:
 The desktop's queue of **Agent mission**s: it holds the ones waiting to run,
@@ -559,7 +576,9 @@ _Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/`
 
 **Summary**:
 The agent's account of the turns below a point on a branch, given to it in
-place of those turns. Derived from those turns; not one of them.
+place of those turns. Derived from those turns; not one of them. It is not the
+**Mission summary**, which is the agent's account of what it did rather than
+of what it was given.
 _Avoid_: Compaction, Condensation, Digest
 _Defined in_: `lib/crates/agent/src/domain/summary.rs`
 

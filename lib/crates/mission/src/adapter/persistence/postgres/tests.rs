@@ -3,15 +3,13 @@ use std::fs;
 
 use chrono::{DateTime, Utc};
 use sqlx::types::Json;
-use uuid::Uuid;
 
 use crate::domain::{
-    Assignee, IssueComment, IssueState, Mission, MissionAgentNote, MissionIssue, MissionKind,
-    MissionRole,
+    Assignee, IssueComment, IssueState, Mission, MissionIssue, MissionKind, MissionRole,
 };
 
 use super::mission_repo::first_skipped_code;
-use super::row::{AgentNoteRow, AssigneeRow, IssueRow, MissionRow};
+use super::row::{AssigneeRow, IssueRow, MissionRow};
 
 #[test]
 fn mission_row_to_domain() {
@@ -140,25 +138,6 @@ fn mission_issues_migration_has_checks_and_trigger() {
     assert!(sql.contains("mission_issues_set_updated_at"));
     assert!(sql.contains("BEFORE UPDATE ON mission_issues"));
     assert!(sql.contains("mission_issues_by_mission_state"));
-}
-
-#[test]
-fn agent_note_row_to_domain() {
-    let now = DateTime::<Utc>::from_timestamp(0, 0).unwrap();
-    let conversation_id = Uuid::new_v4();
-    let row = AgentNoteRow {
-        id: 5,
-        mission_id: 2,
-        conversation_id,
-        content: "Fixed the AE form's date picker.".into(),
-        created_at: now,
-        updated_at: now,
-    };
-    let note = MissionAgentNote::try_from(row).unwrap();
-    assert_eq!(note.id, 5);
-    assert_eq!(note.mission_id, 2);
-    assert_eq!(note.conversation_id, conversation_id);
-    assert_eq!(note.content, "Fixed the AE form's date picker.");
 }
 
 #[test]

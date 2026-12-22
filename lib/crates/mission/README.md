@@ -1,9 +1,8 @@
 # mission
 
 Lifecycle for project-scoped `Mission` aggregates, their
-`Assignee` join rows, the `MissionIssue` thread attached to
-each mission, and the `MissionAgentNote` an agent leaves on a
-mission. Each mission belongs to exactly one project,
+`Assignee` join rows, and the `MissionIssue` thread attached to
+each mission. Each mission belongs to exactly one project,
 carries a `MissionKind` (`crf` | `sdtm` | `adam` | `tfl`), and
 names a human-readable `mission_code` (e.g. `CRF-V1`).
 Assignees attach users to a mission under a `MissionRole`
@@ -12,13 +11,6 @@ mission. Each mission has an append-only thread of
 `MissionIssue`s, each carrying an `IssueState` (`opened` |
 `closed`), an optional `target_item`, an `issuer`, a mutable
 `description`, and an ordered `Vec<IssueComment>` thread.
-
-Each mission also carries `MissionAgentNote`s — an agent's
-working notes, recording what the agent did on the mission and
-why it decided to do it that way. A note names the
-`conversation` the agent worked in (by its id, supplied by the
-caller) and holds a mutable `content`. It does not record the
-invoker: the conversation records its own owner.
 
 Mission write operations (create mission, delete mission, add
 assignee, remove assignee) are gated on the caller being a
@@ -34,15 +26,6 @@ Mission-issue write operations use a finer-grained rule:
   assignee (allowed even on closed issues);
 - **append comment** — project leader OR any assignee (DEV or
   QC) on the mission.
-
-Mission agent notes use one rule for every write:
-- **create / update / delete** — project leader OR any
-  assignee (DEV or QC) on the mission.
-
-Reading a note is open to any authenticated user, like
-reading a mission or an issue. The note's content can be
-large, so listing a mission's notes returns a summary without
-the content; the content is fetched one note at a time.
 
 This crate is a business lib crate; see
 `docs/guidelines/lib-crate-development.md` for the cross-cutting
@@ -66,8 +49,6 @@ covers the issue + comment aggregate.
     │   ├── issue_state.rs                      # Opened | Closed
     │   ├── issue_comment.rs                    # IssueComment (Serialize/Deserialize for jsonb)
     │   ├── issue.rs                            # MissionIssue aggregate
-    │   ├── mission_agent_note.rs               # MissionAgentNote aggregate
-    │   ├── mission_agent_note_lookup.rs        # MissionAgentNoteRepository port
     │   ├── project_lookup.rs                   # is_leader lookup port
     │   ├── user_lookup.rs                      # get_by_code lookup port
     │   ├── mission_lookup.rs                   # MissionRepository port
@@ -82,7 +63,6 @@ covers the issue + comment aggregate.
     │   ├── error.rs                            # UsecaseError + From<DomainError>
     │   ├── mission_usecase.rs                  # MissionUsecase<R, A, P, U>
     │   ├── issue_usecase.rs                    # MissionIssueUsecase<R, A, P, I>
-    │   ├── mission_agent_note_usecase.rs       # MissionAgentNoteUsecase<M, A, P, N>
     │   └── tests.rs                            # in-memory wire-up tests
     ├── adapter.rs
     ├── adapter/
@@ -98,8 +78,7 @@ covers the issue + comment aggregate.
     │       ├── mission_repo.rs                 # MissionRepository impl
     │       ├── assignee_repo.rs                # AssigneeRepository impl (+ is_assignee)
     │       ├── issue_repo.rs                   # MissionIssueRepository impl
-    │       ├── agent_note_repo.rs              # MissionAgentNoteRepository impl
-    │       └── row.rs                          # MissionRow + AssigneeRow + IssueRow + AgentNoteRow
+    │       └── row.rs                          # MissionRow + AssigneeRow + IssueRow
     ├── service/
     │   ├── project.rs                          # MissionProjectLookupImpl
     │   └── user.rs                             # MissionUserLookupImpl
@@ -118,15 +97,18 @@ timestamp prefix is the migration's version.
 sqlx migrate add --source lib/crates/mission/migrations --timestamp <description>
 ```
 
-The migration for the mission agent notes table has been rewritten in
-place: the note's `invoker` column became `conversation_id`, and its
-check constraint went with it. That table had never been created in
-any database, so rewriting the file recorded the schema that actually
-exists rather than a history of a shape that never shipped. Should a
-database still carry the earlier version of that file, sqlx checksums
-every applied migration and refuses to run a file whose checksum has
-changed, so it fails with a version mismatch — recreate the database,
-or drop the table and the migration rows by hand:
+The `mission_agent_notes` table is left behind deliberately: the agent
+note concept has been retired in favour of the `agent` crate's
+`AgentMission` + `AgentMissionAttempt` pair, and no code owns the
+table any more. Its migration stays as it is — nothing drops it, and
+nothing reads it.
+
+Should a database still carry an earlier version of that migration
+file — the one before the note's `invoker` column became
+`conversation_id` — sqlx checksums every applied migration and
+refuses to run a file whose checksum has changed, so it fails with a
+version mismatch. Recreate the database, or drop the table and the
+migration rows by hand:
 
 ```bash
 psql "$AEGIS_DATABASE_URL" -c \
@@ -147,7 +129,7 @@ live-DB integration tests use the disposable `AEGIS_TEST_DATABASE_URL`
 ```rust
 use sqlx::postgres::PgPoolOptions;
 use mission::{
-    AgentNoteRepo, AssigneeRepo, IssueRepo, MissionRepo, MissionServiceImpl,
+    AssigneeRepo, IssueRepo, MissionRepo, MissionServiceImpl,
 };
 use mission::service::project::ProjectLookupImpl;
 use mission::service::user::UserLookupImpl;
@@ -157,7 +139,7 @@ let pool = PgPoolOptions::new()
     .connect(&std::env::var("AEGIS_DATABASE_URL")?)
     .await?;
 
-// All five repos share the same pool; `from_repos` builds both
+// All three repos share the same pool; `from_repos` builds both
 // usecases from these and returns a single `MissionServiceImpl`.
 // `ProjectLookupImpl` + `UserLookupImpl` adapt the already-wired
 // apis `ProjectService` + `UserService` to the mission domain
@@ -165,7 +147,6 @@ let pool = PgPoolOptions::new()
 let mission_repo = Arc::new(MissionRepo::new(pool.clone()));
 let assignee_repo = Arc::new(AssigneeRepo::new(pool.clone()));
 let issue_repo = Arc::new(IssueRepo::new(pool.clone()));
-let agent_note_repo = Arc::new(AgentNoteRepo::new(pool));
 let projects = Arc::new(ProjectLookupImpl::new(project_service));
 let users = Arc::new(UserLookupImpl::new(user_service));
 
@@ -176,7 +157,6 @@ let service: Arc<dyn apis::mission::MissionService> =
         projects,
         users,
         issue_repo,
-        agent_note_repo,
     ));
 ```
 
@@ -205,56 +185,6 @@ state-change and description-update methods require the caller
 to be either a project leader or a mission QC assignee; the
 comment-append method additionally accepts a mission DEV
 assignee.
-
-## Mission agent notes
-
-Each `MissionAgentNote` is an agent's working note on a mission:
-what it did on the mission, and why it decided to do it that
-way. The aggregate is hydrated from a single Postgres row; the
-`conversation_id` names the conversation the agent worked in,
-written once at insert and never rewritten. Editing a note
-changes its `content` only.
-
-The five `apis::mission::MissionService` methods are:
-
-- `list_agent_notes_by_mission({ mission_id })` — the notes on a
-  mission, as summaries **without** their content
-- `get_agent_note_by_id(note_id)` — one note, with its content
-- `create_agent_note(actor, { mission_id, conversation_id, content })`
-- `update_agent_note(actor, note_id, { content })`
-- `delete_agent_note(actor, note_id)` — hard delete
-
-They are served at these routes, mounted under `/api/mission`:
-
-| Method | Path | Body | Response |
-|---|---|---|---|
-| `GET` | `/by-mission/{mission_id}/agent-notes` | — | 200, the notes as summaries |
-| `GET` | `/agent-notes/{note_id}` | — | 200, one note with its content |
-| `POST` | `/by-mission/{mission_id}/agent-notes` | `{ conversation_id, content }` | 201, the note |
-| `PATCH` | `/agent-notes/{note_id}` | `{ content }` | 200, the updated note |
-| `DELETE` | `/agent-notes/{note_id}` | — | 204, no body |
-
-The create body carries the conversation the note names. It does not
-carry a user: the note records no invoker, because the conversation
-records its own owner.
-
-Authorisation is enforced inside
-`MissionAgentNoteUsecase::ensure_can_manage` (see
-`usecase/mission_agent_note_usecase.rs`): every write requires
-the caller to be a project leader or an assignee of the mission
-in either mission role. Reads are open to any authenticated
-caller.
-
-The `conversation_id` is **opaque** to this crate. The mission
-crate does not check that the conversation exists, and it does
-not resolve the conversation's owner back onto the note; the
-`agent` crate's `owner_code` is the one record of who the
-conversation belongs to, and the note does not keep a second
-copy of it. The column carries no foreign key — every foreign
-key in this codebase points inside its own crate. See
-`docs/adr/0018-a-mission-agent-note-names-its-conversation.md`,
-which amends
-`docs/adr/0011-a-mission-agent-note-links-to-nothing.md`.
 
 ## Tests
 

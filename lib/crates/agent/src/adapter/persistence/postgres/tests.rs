@@ -12,12 +12,13 @@ use uuid::Uuid;
 use chrono::{DateTime, TimeZone, Utc};
 
 use crate::domain::{
-    Conversation, Credential, CustomAgent, DomainError, Part, PartKind, RegisteredTool, Summary,
-    Turn, TurnRole,
+    AgentMission, AgentMissionAttempt, AgentMissionKind, Conversation, Credential, CustomAgent,
+    DomainError, Part, PartKind, RegisteredTool, Summary, Turn, TurnRole,
 };
 
 use super::row::{
-    ConversationRow, CredentialRow, CustomAgentRow, PartRow, RegisteredToolRow, SummaryRow, TurnRow,
+    AgentMissionAttemptRow, AgentMissionRow, ConversationRow, CredentialRow, CustomAgentRow,
+    PartRow, RegisteredToolRow, SummaryRow, TurnRow,
 };
 
 fn now() -> DateTime<Utc> {
@@ -64,7 +65,7 @@ fn table_block(sql: &str, table: &str) -> String {
 }
 
 #[test]
-fn the_schema_declares_the_seven_agent_tables() {
+fn the_schema_declares_the_agent_tables() {
     let sql = migration_sql();
     for table in [
         "agent_credentials",
@@ -74,6 +75,7 @@ fn the_schema_declares_the_seven_agent_tables() {
         "agent_summaries",
         "agent_custom_agents",
         "agent_registered_tools",
+        "agent_missions",
     ] {
         assert!(
             sql.contains(&format!("CREATE TABLE {table} (")),
@@ -91,6 +93,7 @@ fn the_schema_uses_uuid_primary_keys() {
         "agent_turns",
         "agent_parts",
         "agent_summaries",
+        "agent_missions",
     ] {
         let block = table_block(&sql, table);
         assert!(
@@ -437,4 +440,224 @@ fn a_registered_tool_row_becomes_a_registered_tool() {
         "List the projects in the workspace."
     );
     assert_eq!(registered_tool.client, "aegis-desktop");
+}
+
+// ---- agent missions -------------------------------------------------------
+
+#[test]
+fn an_agent_mission_row_becomes_an_agent_mission() {
+    let row = AgentMissionRow {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        project_code: "AEGIS-1".into(),
+        mission_kind: "sdtm_programming".into(),
+        mission_code: "DM".into(),
+        mission_summary: Some("Wrote the programs.".into()),
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let agent_mission = AgentMission::try_from(row).unwrap();
+
+    assert_eq!(agent_mission.project_code, "AEGIS-1");
+    assert_eq!(
+        agent_mission.mission_kind,
+        AgentMissionKind::SdtmProgramming
+    );
+    assert_eq!(agent_mission.mission_code, "DM");
+    assert_eq!(
+        agent_mission.mission_summary.as_deref(),
+        Some("Wrote the programs.")
+    );
+}
+
+#[test]
+fn an_agent_mission_row_with_an_unknown_kind_is_rejected() {
+    let row = AgentMissionRow {
+        id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        project_code: "AEGIS-1".into(),
+        // There is no plain "sdtm" agent mission, only a specification
+        // or a programming job.
+        mission_kind: "sdtm".into(),
+        mission_code: "DM".into(),
+        mission_summary: None,
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    assert!(matches!(
+        AgentMission::try_from(row),
+        Err(DomainError::UnknownAgentMissionKind(_))
+    ));
+}
+
+#[test]
+fn an_agent_mission_attempt_row_becomes_an_agent_mission_attempt() {
+    let row = AgentMissionAttemptRow {
+        id: Uuid::parse_str("66666666-7777-8888-9999-000000000000").unwrap(),
+        agent_mission_id: Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap(),
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap(),
+        created_at: now(),
+        updated_at: now(),
+    };
+
+    let attempt = AgentMissionAttempt::try_from(row).unwrap();
+
+    assert_eq!(
+        attempt.agent_mission_id,
+        Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap()
+    );
+    assert_eq!(attempt.owner, "user1");
+    assert_eq!(attempt.custom_agent_code, "sdtm-reviewer");
+    assert_eq!(
+        attempt.conversation_id,
+        Uuid::parse_str("99999999-8888-7777-6666-555555555555").unwrap()
+    );
+}
+
+#[test]
+fn the_schema_names_an_agent_mission_by_its_project_kind_and_code() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("UNIQUE (project_code, mission_kind, mission_code)"),
+        "the project, the kind and the code name the work, and name it together"
+    );
+}
+
+#[test]
+fn the_schema_keeps_the_agent_mission_project_free_of_a_foreign_key() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("project_code    TEXT NOT NULL"),
+        "the project is a bare value"
+    );
+    assert!(
+        !block.contains("project_code    TEXT NOT NULL REFERENCES"),
+        "the projects belong to another crate, and every foreign key points inside its own crate"
+    );
+}
+
+#[test]
+fn the_schema_checks_an_agent_mission_kind_against_the_six_the_domain_knows() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(block.contains("CHECK (mission_kind IN ("));
+    for kind in [
+        "'crf'",
+        "'sdtm_spec'",
+        "'sdtm_programming'",
+        "'adam_spec'",
+        "'adam_programming'",
+        "'tfl'",
+    ] {
+        assert!(
+            block.contains(kind),
+            "the kind {kind} should be one the domain knows"
+        );
+    }
+}
+
+#[test]
+fn the_schema_keeps_a_blank_agent_mission_summary_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("CHECK (mission_summary IS NULL OR length(btrim(mission_summary)) > 0)"),
+        "an empty summary is not a summary, and 'not done yet' is not 'said nothing'"
+    );
+}
+
+#[test]
+fn the_schema_keeps_a_blank_agent_mission_code_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_missions");
+
+    assert!(
+        block.contains("CHECK (length(btrim(mission_code)) > 0)"),
+        "a blank code names nothing"
+    );
+    assert!(
+        block.contains("CHECK (length(btrim(project_code)) > 0)"),
+        "a blank project code names nothing"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_an_agent_missions_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+
+    assert!(
+        sql.contains("CREATE TRIGGER agent_missions_set_updated_at"),
+        "the trigger is what keeps the timestamp honest on every write path"
+    );
+    assert!(
+        sql.contains("FUNCTION agent_missions_set_updated_at()"),
+        "the trigger needs its function"
+    );
+}
+
+// ---- agent mission attempts -----------------------------------------------
+
+#[test]
+fn the_schema_names_an_attempt_by_its_owner_and_its_work() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    assert!(
+        block.contains("UNIQUE (agent_mission_id, owner)"),
+        "one owner holds one attempt on one agent mission"
+    );
+}
+
+#[test]
+fn the_schema_points_the_attempt_at_the_conversation_and_the_custom_agent() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    // The attempt lives in the same crate as the conversation and the
+    // custom agent, so both links are real references.
+    assert!(
+        block.contains("REFERENCES agent_missions(id) ON DELETE CASCADE"),
+        "the attempt goes when the work goes"
+    );
+    assert!(
+        block.contains("REFERENCES agent_custom_agents(code) ON DELETE CASCADE"),
+        "an attempt names the agent it ran under, and without the agent it says nothing"
+    );
+    assert!(
+        block.contains("REFERENCES agent_conversations(id) ON DELETE CASCADE"),
+        "the attempt goes when the conversation it happened in goes"
+    );
+}
+
+#[test]
+fn the_schema_keeps_a_blank_attempt_owner_out() {
+    let sql = migration_sql();
+    let block = table_block(&sql, "agent_mission_attempts");
+
+    assert!(
+        block.contains("CHECK (length(btrim(owner)) > 0)"),
+        "an attempt always names who did the work"
+    );
+    assert!(
+        block.contains("CHECK (length(btrim(custom_agent_code)) > 0)"),
+        "an attempt always names the agent it ran under"
+    );
+}
+
+#[test]
+fn the_schema_refreshes_an_attempts_updated_at_with_a_trigger() {
+    let sql = migration_sql();
+
+    assert!(
+        sql.contains("CREATE TRIGGER agent_mission_attempts_set_updated_at"),
+        "the trigger is what keeps the timestamp honest on every write path"
+    );
 }

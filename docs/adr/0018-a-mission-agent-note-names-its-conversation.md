@@ -67,3 +67,13 @@ than forbidden, and the mission crate's actor carries no account role to
 build one. That is the shape of the work, and it is deliberately not done
 here: the desktop does not write mission agent notes yet, so nothing today
 depends on the answer.
+
+**The note this governs is retired by
+[ADR 0024](0024-the-agent-mission-is-stored.md).** The mission agent note no
+longer exists: the agent's account of what it did is the **mission summary**
+on the agent mission, and the conversation it happened in is named by the
+**agent mission attempt**, which lives in the agent crate and can therefore
+link to the conversation with a real foreign key — the thing this decision
+recorded as impossible. The reasoning above about opaque identifiers across a
+crate boundary still stands for every other cross-crate reference; it is the
+conclusion about this one link that has been overtaken.

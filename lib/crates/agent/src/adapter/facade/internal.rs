@@ -11,6 +11,6 @@ mod service;
 mod tests;
 
 pub use service::{
-    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
-    RegisteredToolServiceImpl,
+    AgentMissionServiceImpl, ConversationServiceImpl, CredentialServiceImpl,
+    CustomAgentServiceImpl, RegisteredToolServiceImpl,
 };

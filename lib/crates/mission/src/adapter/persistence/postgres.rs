@@ -18,7 +18,6 @@
 
 #![allow(dead_code, unused_imports)]
 
-pub(crate) mod agent_note_repo;
 pub(crate) mod assignee_repo;
 pub(crate) mod issue_repo;
 pub(crate) mod mission_repo;
@@ -26,7 +25,6 @@ pub(crate) mod row;
 #[cfg(test)]
 mod tests;
 
-pub use agent_note_repo::AgentNoteRepo;
 pub use assignee_repo::AssigneeRepo;
 pub use issue_repo::IssueRepo;
 pub use mission_repo::MissionRepo;

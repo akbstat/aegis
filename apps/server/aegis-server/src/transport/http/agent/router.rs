@@ -5,17 +5,25 @@
 //! share the same HTTP method, so we split the surface into one call
 //! per verb. The resulting `OpenApiRouter<AppState>` is then merged
 //! into the API sub-tree in `transport::http::router`.
+//!
+//! The agent crate's resources each take a segment of their own, and
+//! the agent mission is one of them: it keeps its own handlers and its
+//! own router, and this router nests them under `agent-missions`, the
+//! way the auth namespace nests its user-credential resource.
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
+use crate::transport::http::agent::agent_mission;
 use crate::transport::http::agent::handlers;
 
 /// Compose every handler under `/`; the caller (`transport::http::router`)
 /// is responsible for nesting this under `/api/agent`.
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        // ---- AgentMission ----
+        .nest("/agent-missions", agent_mission::router())
         // ---- Conversation ----
         .routes(routes!(handlers::list_conversations))
         .routes(routes!(handlers::create_conversation))

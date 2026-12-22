@@ -9,11 +9,12 @@
 use apis::user::Role;
 use uuid::Uuid;
 
-use crate::domain::{DomainError, PartKind, TurnRole};
+use crate::domain::{AgentMissionKind, DomainError, PartKind, TurnRole};
 use crate::usecase::{
-    CreateConversation, CreateCredential, CreateCustomAgent, CreateRegisteredTool, CreateSummary,
-    DEFAULT_SYSTEM_PROMPT, Fork, RecordReply, ReplyPart, SendMessage, SetSystemPrompt,
-    SwitchBranch, UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
+    CreateAgentMission, CreateAgentMissionAttempt, CreateConversation, CreateCredential,
+    CreateCustomAgent, CreateRegisteredTool, CreateSummary, DEFAULT_SYSTEM_PROMPT, Fork,
+    RecordReply, ReplyPart, SendMessage, SetSystemPrompt, SwitchBranch, UpdateAgentMissionSummary,
+    UpdateCredential, UpdateCustomAgent, UpdateRegisteredTool, UsecaseError,
 };
 
 use super::test_support::{Harness, actor, admin, general, root};
@@ -1970,4 +1971,994 @@ async fn an_unknown_registered_tool_code_is_not_found() {
         err,
         UsecaseError::Repository(DomainError::RegisteredToolNotFound)
     ));
+}
+
+// ---- agent missions --------------------------------------------------------
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_set_the_agent_to_work() {
+    let harness = Harness::new();
+
+    let view = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.project_code, "AEGIS-1");
+    assert_eq!(view.mission_kind, AgentMissionKind::Crf);
+    assert_eq!(view.mission_code, "DEMOG");
+    assert!(!view.id.is_nil());
+}
+
+#[tokio::test]
+async fn a_created_agent_mission_carries_no_summary_yet() {
+    let harness = Harness::new();
+
+    let view = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // The work has not been done yet, and the account of it is
+    // written when it is.
+    assert_eq!(view.mission_summary, None);
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_may_not_set_the_agent_to_work() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &actor("stranger1", Role::General),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_refused_create_writes_nothing() {
+    let harness = Harness::new();
+
+    let _ = harness
+        .agent_mission_usecase
+        .create(
+            &actor("stranger1", Role::General),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await;
+
+    let err = harness
+        .agent_mission_usecase
+        .get(&general(), uuid::Uuid::nil())
+        .await
+        .unwrap_err();
+
+    // Nothing was written, so there is nothing to read.
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_project_that_does_not_exist_is_told_so() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "NOPE-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::ProjectNotFound(code)) if code == "NOPE-1"
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_project_code_is_refused_before_anything_is_written() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "   ".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyProjectCode)
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_mission_code_is_refused_before_anything_is_written() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "  ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionCode)
+    ));
+}
+
+#[tokio::test]
+async fn a_second_agent_mission_for_the_same_project_kind_and_code_is_refused() {
+    let harness = Harness::new();
+    let cmd = CreateAgentMission {
+        project_code: "AEGIS-1".into(),
+        mission_kind: AgentMissionKind::Crf,
+        mission_code: "DEMOG".into(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::DuplicateAgentMission { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_duplicate_refusal_names_the_project_the_kind_and_the_code() {
+    let harness = Harness::new();
+    let cmd = CreateAgentMission {
+        project_code: "AEGIS-1".into(),
+        mission_kind: AgentMissionKind::SdtmSpec,
+        mission_code: "DM".into(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    match err {
+        UsecaseError::Repository(DomainError::DuplicateAgentMission {
+            project_code,
+            mission_kind,
+            mission_code,
+        }) => {
+            assert_eq!(project_code, "AEGIS-1");
+            assert_eq!(mission_kind, AgentMissionKind::SdtmSpec);
+            assert_eq!(mission_code, "DM");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_same_code_under_a_different_kind_is_a_different_piece_of_work() {
+    let harness = Harness::new();
+
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmSpec,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Writing the specification and writing the programs are two
+    // kinds of work, and the same code under the other kind is not a
+    // duplicate.
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_mission_is_readable_by_any_authenticated_caller() {
+    let harness = Harness::new();
+
+    let created = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get(&actor("stranger1", Role::General), created.id)
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, created.id);
+    assert_eq!(read.mission_code, "DEMOG");
+}
+
+#[tokio::test]
+async fn the_list_is_ordered_by_project_then_kind_then_code() {
+    let harness = Harness::new();
+    for (kind, code) in [
+        (AgentMissionKind::AdamSpec, "ZZ"),
+        (AgentMissionKind::Crf, "DEMOG"),
+        (AgentMissionKind::Crf, "AE"),
+        (AgentMissionKind::SdtmSpec, "DM"),
+    ] {
+        harness
+            .agent_mission_usecase
+            .create(
+                &general(),
+                CreateAgentMission {
+                    project_code: "AEGIS-1".into(),
+                    mission_kind: kind,
+                    mission_code: code.into(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", None)
+        .await
+        .unwrap();
+
+    let seen: Vec<(AgentMissionKind, &str)> = views
+        .iter()
+        .map(|v| (v.mission_kind, v.mission_code.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (AgentMissionKind::Crf, "AE"),
+            (AgentMissionKind::Crf, "DEMOG"),
+            (AgentMissionKind::SdtmSpec, "DM"),
+            (AgentMissionKind::AdamSpec, "ZZ"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_list_can_be_narrowed_to_one_kind() {
+    let harness = Harness::new();
+    for (kind, code) in [
+        (AgentMissionKind::Crf, "DEMOG"),
+        (AgentMissionKind::SdtmSpec, "DM"),
+    ] {
+        harness
+            .agent_mission_usecase
+            .create(
+                &general(),
+                CreateAgentMission {
+                    project_code: "AEGIS-1".into(),
+                    mission_kind: kind,
+                    mission_code: code.into(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", Some(AgentMissionKind::SdtmSpec))
+        .await
+        .unwrap();
+
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].mission_kind, AgentMissionKind::SdtmSpec);
+    assert_eq!(views[0].mission_code, "DM");
+}
+
+#[tokio::test]
+async fn the_list_of_a_project_that_holds_no_work_is_empty() {
+    let harness = Harness::new();
+
+    let views = harness
+        .agent_mission_usecase
+        .list(&general(), "AEGIS-1", None)
+        .await
+        .unwrap();
+
+    assert!(views.is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_mission_is_readable_by_its_project_kind_and_code() {
+    let harness = Harness::new();
+    let created = harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get_by_natural_key(
+            &general(),
+            "AEGIS-1",
+            AgentMissionKind::SdtmProgramming,
+            "DM",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, created.id);
+    assert_eq!(read.mission_code, "DM");
+}
+
+#[tokio::test]
+async fn the_wrong_kind_does_not_find_the_work() {
+    let harness = Harness::new();
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // The specification and the programming job are two kinds of work,
+    // and the same code under the other kind is a different one.
+    let err = harness
+        .agent_mission_usecase
+        .get_by_natural_key(&general(), "AEGIS-1", AgentMissionKind::SdtmSpec, "DM")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+// ---- agent mission attempts -----------------------------------------------
+
+/// An agent mission the attempts hang off.
+async fn an_agent_mission(harness: &Harness) -> Uuid {
+    harness
+        .agent_mission_usecase
+        .create(
+            &general(),
+            CreateAgentMission {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .id
+}
+
+#[tokio::test]
+async fn an_owner_records_an_attempt_on_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.agent_mission_id, agent_mission_id);
+    assert_eq!(view.owner, "user1");
+    assert_eq!(view.custom_agent_code, "sdtm-reviewer");
+}
+
+#[tokio::test]
+async fn a_caller_may_not_record_an_attempt_in_someone_elses_name() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn an_admin_may_record_the_applications_own_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &admin(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "system".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.owner, "system");
+}
+
+#[tokio::test]
+async fn a_general_caller_may_not_record_the_applications_own_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "system".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // The application cannot be impersonated.
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_second_attempt_by_the_same_owner_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+    let cmd = CreateAgentMissionAttempt {
+        agent_mission_id,
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: uuid::Uuid::new_v4(),
+    };
+
+    harness
+        .agent_mission_usecase
+        .create_attempt(&general(), cmd.clone())
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(&general(), cmd)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Repository(DomainError::DuplicateAgentMissionAttempt { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_blank_attempt_owner_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "  ".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyOwner)
+    ));
+}
+
+#[tokio::test]
+async fn an_attempt_on_work_that_is_not_there_is_refused() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id: uuid::Uuid::new_v4(),
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_sees_every_attempt_on_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    for owner in ["user1", "stranger1"] {
+        harness
+            .agent_mission_usecase
+            .create_attempt(
+                &actor(owner, Role::General),
+                CreateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner: owner.into(),
+                    custom_agent_code: "sdtm-reviewer".into(),
+                    conversation_id: uuid::Uuid::new_v4(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list_attempts(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    assert_eq!(views.len(), 2);
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_sees_only_their_own_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    for owner in ["user1", "stranger1"] {
+        harness
+            .agent_mission_usecase
+            .create_attempt(
+                &actor(owner, Role::General),
+                CreateAgentMissionAttempt {
+                    agent_mission_id,
+                    owner: owner.into(),
+                    custom_agent_code: "sdtm-reviewer".into(),
+                    conversation_id: uuid::Uuid::new_v4(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let views = harness
+        .agent_mission_usecase
+        .list_attempts(&actor("stranger1", Role::General), agent_mission_id)
+        .await
+        .unwrap();
+
+    // The conversations of other people are not there to browse.
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].owner, "stranger1");
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_cannot_read_someone_elses_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_read_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = harness
+        .agent_mission_usecase
+        .get_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, attempt.id);
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_remove_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap();
+
+    // A work that was started and abandoned leaves nothing behind.
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&general(), attempt.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_remove_any_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete_attempt(&general(), attempt.id)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_cannot_remove_someone_elses_attempt() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .delete_attempt(&actor("stranger1", Role::General), attempt.id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let view = harness
+        .agent_mission_usecase
+        .update_summary(
+            &general(),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the SDTM programs for the domains.".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        view.mission_summary.as_deref(),
+        Some("Wrote the SDTM programs for the domains.")
+    );
+}
+
+#[tokio::test]
+async fn the_owner_of_an_attempt_may_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    harness
+        .agent_mission_usecase
+        .create_attempt(
+            &actor("stranger1", Role::General),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "stranger1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let view = harness
+        .agent_mission_usecase
+        .update_summary(
+            &actor("stranger1", Role::General),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.mission_summary.as_deref(), Some("Wrote the programs."));
+}
+
+#[tokio::test]
+async fn a_caller_with_no_attempt_may_not_write_the_summary() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .update_summary(
+            &actor("stranger1", Role::General),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn a_blank_summary_is_refused() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .update_summary(
+            &general(),
+            UpdateAgentMissionSummary {
+                agent_mission_id,
+                mission_summary: "   ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyMissionSummary)
+    ));
+}
+
+#[tokio::test]
+async fn a_leader_of_the_project_may_withdraw_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    harness
+        .agent_mission_usecase
+        .delete(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    // The work is gone, and so is anything made on it.
+    let err = harness
+        .agent_mission_usecase
+        .get(&general(), agent_mission_id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_may_not_withdraw_the_work() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let err = harness
+        .agent_mission_usecase
+        .delete(&actor("stranger1", Role::General), agent_mission_id)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, UsecaseError::Forbidden));
+}
+
+#[tokio::test]
+async fn withdrawing_the_work_takes_the_attempts_made_on_it_with_it() {
+    let harness = Harness::new();
+    let agent_mission_id = an_agent_mission(&harness).await;
+
+    let attempt = harness
+        .agent_mission_usecase
+        .create_attempt(
+            &general(),
+            CreateAgentMissionAttempt {
+                agent_mission_id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    harness
+        .agent_mission_usecase
+        .delete(&general(), agent_mission_id)
+        .await
+        .unwrap();
+
+    let err = harness
+        .agent_mission_usecase
+        .get_attempt(&general(), attempt.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, UsecaseError::Repository(_)));
 }

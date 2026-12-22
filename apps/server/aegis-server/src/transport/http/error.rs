@@ -405,7 +405,6 @@ fn mission_status(e: &apis::mission::MissionApiError) -> StatusCode {
         MissionApiError::NotFound
         | MissionApiError::AssigneeNotFound
         | MissionApiError::IssueNotFound
-        | MissionApiError::AgentNoteNotFound
         | MissionApiError::MissionNotFoundForIssue(_) => StatusCode::NOT_FOUND,
         MissionApiError::ProjectNotFound(_) | MissionApiError::UserNotFound(_) => {
             StatusCode::NOT_FOUND
@@ -425,7 +424,6 @@ fn mission_code(e: &apis::mission::MissionApiError) -> &'static str {
         MissionApiError::NotFound => "not_found",
         MissionApiError::AssigneeNotFound => "assignee_not_found",
         MissionApiError::IssueNotFound => "issue_not_found",
-        MissionApiError::AgentNoteNotFound => "agent_note_not_found",
         MissionApiError::MissionNotFoundForIssue(_) => "mission_not_found_for_issue",
         MissionApiError::ProjectNotFound(_) => "project_not_found",
         MissionApiError::UserNotFound(_) => "user_not_found",
@@ -444,7 +442,10 @@ fn agent_status(e: &apis::agent::AgentApiError) -> StatusCode {
         AgentApiError::Forbidden => StatusCode::FORBIDDEN,
         AgentApiError::DuplicateName(_)
         | AgentApiError::DuplicateCode(_)
-        | AgentApiError::DuplicateRegisteredToolCode(_) => StatusCode::CONFLICT,
+        | AgentApiError::DuplicateRegisteredToolCode(_)
+        | AgentApiError::DuplicateAgentMission { .. }
+        | AgentApiError::DuplicateAgentMissionAttempt { .. } => StatusCode::CONFLICT,
+        AgentApiError::ProjectNotFound(_) => StatusCode::NOT_FOUND,
         AgentApiError::Repository(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -463,6 +464,9 @@ fn agent_code(e: &apis::agent::AgentApiError) -> &'static str {
         // The register's duplicate code is the same stable code the
         // custom agent's is — only the message names the entity.
         AgentApiError::DuplicateRegisteredToolCode(_) => "duplicate_code",
+        AgentApiError::DuplicateAgentMission { .. } => "duplicate_agent_mission",
+        AgentApiError::DuplicateAgentMissionAttempt { .. } => "duplicate_agent_mission_attempt",
+        AgentApiError::ProjectNotFound(_) => "project_not_found",
         AgentApiError::Repository(_) => "repository_error",
     }
 }

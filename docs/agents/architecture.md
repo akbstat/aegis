@@ -73,8 +73,9 @@ change lands on both sides in one commit.
 
 ## Rust modules
 
-**`apis`** — the port every backend implements. Its interface is thirteen
-traits, one per domain area; its implementation is DTOs and error enums,
+**`apis`** — the port every backend implements. Its interface is fourteen
+traits, spread across the domain areas; its implementation is DTOs and error
+enums,
 nothing else. It is deliberately the shallowest module in the repository:
 it exists to hold a contract, and it depends on no other workspace crate
 so that any backend could satisfy it by adapting its own types.

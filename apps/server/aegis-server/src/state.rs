@@ -30,6 +30,9 @@ pub struct AppState {
     /// client apps offer. Shared by everyone; writing one requires the
     /// admin or root role.
     pub agent_registered_tools: Arc<dyn apis::agent::RegisteredToolService>,
+    /// The work the agent is set to do inside a project. Writing one
+    /// requires the leader of that project; reading one is open.
+    pub agent_missions: Arc<dyn apis::agent::AgentMissionService>,
     pub log_ingestor: Arc<logging_utils::LogIngestor>,
 }
 
@@ -619,41 +622,6 @@ pub(crate) mod test_support {
             _issue_id: i64,
             _req: apis::mission::AppendCommentRequest,
         ) -> Result<apis::mission::IssueView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn list_agent_notes_by_mission(
-            &self,
-            _req: apis::mission::ListAgentNotesByMissionRequest,
-        ) -> Result<Vec<apis::mission::AgentNoteSummaryView>, apis::mission::MissionApiError>
-        {
-            unimplemented!()
-        }
-        async fn get_agent_note_by_id(
-            &self,
-            _note_id: i64,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn create_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _req: apis::mission::CreateAgentNoteRequest,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn update_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _note_id: i64,
-            _req: apis::mission::UpdateAgentNoteRequest,
-        ) -> Result<apis::mission::AgentNoteView, apis::mission::MissionApiError> {
-            unimplemented!()
-        }
-        async fn delete_agent_note(
-            &self,
-            _actor: &apis::mission::Actor,
-            _note_id: i64,
-        ) -> Result<(), apis::mission::MissionApiError> {
             unimplemented!()
         }
     }
@@ -1695,6 +1663,89 @@ pub(crate) mod test_support {
     /// `unimplemented!()`, like the other null doubles in this module.
     #[derive(Clone)]
     pub(crate) struct NullAgentCustomAgentService;
+
+    /// An `AgentMissionService` for tests that need an `AppState` but
+    /// never touch the agent mission endpoints. Every method is
+    /// `unimplemented!()`, like the other null doubles in this module.
+    #[derive(Clone)]
+    pub(crate) struct NullAgentMissionService;
+
+    #[async_trait]
+    impl apis::agent::AgentMissionService for NullAgentMissionService {
+        async fn create_agent_mission(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateAgentMissionRequest,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_agent_mission(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn list_agent_missions(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::ListAgentMissionsRequest,
+        ) -> Result<Vec<apis::agent::AgentMissionView>, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_agent_mission_by_natural_key(
+            &self,
+            _actor: &apis::agent::Actor,
+            _project_code: &str,
+            _mission_kind: apis::agent::AgentMissionKind,
+            _mission_code: &str,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn create_agent_mission_attempt(
+            &self,
+            _actor: &apis::agent::Actor,
+            _req: apis::agent::CreateAgentMissionAttemptRequest,
+        ) -> Result<apis::agent::AgentMissionAttemptView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn get_agent_mission_attempt(
+            &self,
+            _actor: &apis::agent::Actor,
+            _attempt_id: uuid::Uuid,
+        ) -> Result<apis::agent::AgentMissionAttemptView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn list_agent_mission_attempts(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<Vec<apis::agent::AgentMissionAttemptView>, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_agent_mission_attempt(
+            &self,
+            _actor: &apis::agent::Actor,
+            _attempt_id: uuid::Uuid,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn update_agent_mission_summary(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+            _req: apis::agent::UpdateAgentMissionSummaryRequest,
+        ) -> Result<apis::agent::AgentMissionView, apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+        async fn delete_agent_mission(
+            &self,
+            _actor: &apis::agent::Actor,
+            _agent_mission_id: uuid::Uuid,
+        ) -> Result<(), apis::agent::AgentApiError> {
+            unimplemented!()
+        }
+    }
 
     #[async_trait]
     impl apis::agent::CustomAgentService for NullAgentCustomAgentService {

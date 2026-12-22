@@ -7,14 +7,17 @@
 use std::sync::Arc;
 
 use agent::{
-    Conversation, ConversationRepository, ConversationServiceImpl, ConversationUsecase, Credential,
-    CredentialRepository, CredentialServiceImpl, CredentialUsecase, CustomAgent,
-    CustomAgentRepository, CustomAgentServiceImpl, CustomAgentUsecase, DomainError, Part, PartKind,
+    AgentMission, AgentMissionKind, AgentMissionRepository, AgentMissionServiceImpl,
+    AgentMissionUsecase, Conversation, ConversationRepository, ConversationServiceImpl,
+    ConversationUsecase, Credential, CredentialRepository, CredentialServiceImpl,
+    CredentialUsecase, CustomAgent, CustomAgentRepository, CustomAgentServiceImpl,
+    CustomAgentUsecase, DomainError, Part, PartKind, ProjectLookup, ProjectLookupImpl,
     RegisteredTool, RegisteredToolRepository, RegisteredToolServiceImpl, RegisteredToolUsecase,
     Summary, Turn, TurnRole,
 };
 use apis::agent::{
-    ConversationService, CredentialService, CustomAgentService, RegisteredToolService,
+    AgentMissionService, ConversationService, CredentialService, CustomAgentService,
+    ListAgentMissionsRequest, RegisteredToolService,
 };
 
 use uuid::Uuid;
@@ -112,6 +115,7 @@ fn the_aggregates_compile() {
     let _: Option<Credential> = None;
     let _: Option<CustomAgent> = None;
     let _: Option<RegisteredTool> = None;
+    let _: Option<AgentMission> = None;
 }
 
 // the domain enums keep their variants
@@ -125,6 +129,12 @@ fn the_domain_enums_compile() {
     let _ = PartKind::ToolCall;
     let _ = PartKind::ToolResult;
     let _ = PartKind::Error;
+    let _ = AgentMissionKind::Crf;
+    let _ = AgentMissionKind::SdtmSpec;
+    let _ = AgentMissionKind::SdtmProgramming;
+    let _ = AgentMissionKind::AdamSpec;
+    let _ = AgentMissionKind::AdamProgramming;
+    let _ = AgentMissionKind::Tfl;
 }
 
 // the ports are nameable and object-safe
@@ -134,6 +144,67 @@ fn the_ports_are_object_safe() {
     fn _takes_credential_repo(_repo: Box<dyn CredentialRepository>) {}
     fn _takes_custom_agent_repo(_repo: Box<dyn CustomAgentRepository>) {}
     fn _takes_registered_tool_repo(_repo: Box<dyn RegisteredToolRepository>) {}
+    fn _takes_agent_mission_repo(_repo: Box<dyn AgentMissionRepository>) {}
+}
+
+// the agent mission's own ports are nameable and object-safe
+#[test]
+fn the_agent_mission_ports_are_object_safe() {
+    fn _takes_project_lookup(_lookup: Box<dyn ProjectLookup>) {}
+    fn _takes_agent_mission_service(_service: Box<dyn AgentMissionService>) {}
+}
+
+// the agent mission's request types have the shape the crate documents
+#[test]
+fn the_agent_mission_requests_have_the_expected_field_shape() {
+    let req = ListAgentMissionsRequest {
+        project_code: "AEGIS-1".into(),
+        mission_kind: Some(apis::agent::AgentMissionKind::SdtmProgramming),
+    };
+
+    assert_eq!(req.project_code, "AEGIS-1");
+    assert_eq!(
+        req.mission_kind,
+        Some(apis::agent::AgentMissionKind::SdtmProgramming)
+    );
+}
+
+// the agent mission's constructor chain
+#[test]
+fn the_agent_mission_chain_compiles() {
+    fn _agent_mission_repo_new(pool: sqlx::PgPool) -> agent::AgentMissionRepo {
+        agent::AgentMissionRepo::new(pool)
+    }
+
+    fn _agent_mission_usecase_new(
+        missions: agent::AgentMissionRepo,
+        attempts: agent::AgentMissionAttemptRepo,
+        projects: ProjectLookupImpl,
+    ) -> AgentMissionUsecase<
+        agent::AgentMissionRepo,
+        agent::AgentMissionAttemptRepo,
+        ProjectLookupImpl,
+    > {
+        AgentMissionUsecase::new(missions, attempts, projects)
+    }
+
+    fn _agent_mission_service_new(
+        usecase: AgentMissionUsecase<
+            agent::AgentMissionRepo,
+            agent::AgentMissionAttemptRepo,
+            ProjectLookupImpl,
+        >,
+    ) -> AgentMissionServiceImpl<
+        agent::AgentMissionRepo,
+        agent::AgentMissionAttemptRepo,
+        ProjectLookupImpl,
+    > {
+        AgentMissionServiceImpl::new(usecase)
+    }
+
+    fn _project_lookup_new(projects: Arc<dyn apis::project::ProjectService>) -> ProjectLookupImpl {
+        ProjectLookupImpl::new(projects)
+    }
 }
 
 // the actor the port takes

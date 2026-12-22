@@ -6,15 +6,18 @@
 //! on.
 
 use apis::agent::{
-    Actor, AgentApiError, ConversationService, CreateConversationRequest, CreateCredentialRequest,
-    CreateCustomAgentRequest, CreateRegisteredToolRequest, CredentialService, CustomAgentService,
-    PartData, PartKind, RegisteredToolService, SendMessageRequest, UpdateCustomAgentRequest,
+    Actor, AgentApiError, AgentMissionKind, AgentMissionService, ConversationService,
+    CreateAgentMissionAttemptRequest, CreateAgentMissionRequest, CreateConversationRequest,
+    CreateCredentialRequest, CreateCustomAgentRequest, CreateRegisteredToolRequest,
+    CredentialService, CustomAgentService, ListAgentMissionsRequest, PartData, PartKind,
+    RegisteredToolService, SendMessageRequest, UpdateAgentMissionSummaryRequest,
+    UpdateCustomAgentRequest,
 };
 use uuid::Uuid;
 
 use crate::adapter::facade::internal::{
-    ConversationServiceImpl, CredentialServiceImpl, CustomAgentServiceImpl,
-    RegisteredToolServiceImpl,
+    AgentMissionServiceImpl, ConversationServiceImpl, CredentialServiceImpl,
+    CustomAgentServiceImpl, RegisteredToolServiceImpl,
 };
 use crate::domain::DomainError;
 use crate::usecase::error::UsecaseError;
@@ -460,4 +463,407 @@ fn the_actor_carries_the_caller_and_their_role() {
     let actor: Actor = general();
     assert_eq!(actor.user_code, "user1");
     assert_eq!(actor.role, apis::user::Role::General);
+}
+
+// ---- the agent mission port -----------------------------------------------
+
+#[test]
+fn the_agent_mission_service_is_send_and_sync() {
+    _assert_send_sync::<Box<dyn AgentMissionService>>();
+}
+
+#[tokio::test]
+async fn the_port_round_trips_an_agent_mission() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let created = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(created.project_code, "AEGIS-1");
+    assert_eq!(created.mission_kind, AgentMissionKind::SdtmProgramming);
+    assert_eq!(created.mission_code, "DM");
+
+    let read = service
+        .get_agent_mission(&general(), created.id)
+        .await
+        .unwrap();
+    assert_eq!(read, created);
+}
+
+#[tokio::test]
+async fn a_duplicate_agent_mission_crosses_the_port_as_a_duplicate() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+    let req = CreateAgentMissionRequest {
+        project_code: "AEGIS-1".into(),
+        mission_kind: AgentMissionKind::Crf,
+        mission_code: "DEMOG".into(),
+    };
+
+    service
+        .create_agent_mission(&general(), req.clone())
+        .await
+        .unwrap();
+
+    let err = service
+        .create_agent_mission(&general(), req)
+        .await
+        .unwrap_err();
+
+    match err {
+        AgentApiError::DuplicateAgentMission {
+            project_code,
+            mission_kind,
+            mission_code,
+        } => {
+            assert_eq!(project_code, "AEGIS-1");
+            assert_eq!(mission_kind, AgentMissionKind::Crf);
+            assert_eq!(mission_code, "DEMOG");
+        }
+        other => panic!("expected a duplicate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_missing_agent_mission_crosses_the_port_as_not_found() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .get_agent_mission(&general(), Uuid::nil())
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::NotFound));
+}
+
+#[tokio::test]
+async fn a_missing_project_crosses_the_port_as_project_not_found() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "NOPE-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::ProjectNotFound(code) if code == "NOPE-1"));
+}
+
+#[tokio::test]
+async fn a_caller_who_does_not_lead_the_project_crosses_the_port_as_forbidden() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .create_agent_mission(
+            &actor("stranger1", apis::user::Role::General),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_port_lists_a_projects_agent_missions() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::Crf,
+                mission_code: "DEMOG".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let list = service
+        .list_agent_missions(
+            &general(),
+            ListAgentMissionsRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].mission_code, "DEMOG");
+    assert_eq!(list[0].mission_kind, AgentMissionKind::Crf);
+}
+
+#[tokio::test]
+async fn the_port_reads_an_agent_mission_by_its_nature() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let created = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let read = service
+        .get_agent_mission_by_natural_key(
+            &general(),
+            "AEGIS-1",
+            AgentMissionKind::SdtmProgramming,
+            "DM",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(read.id, created.id);
+}
+
+#[tokio::test]
+async fn a_missing_agent_mission_by_natural_key_crosses_the_port_as_not_found() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let err = service
+        .get_agent_mission_by_natural_key(&general(), "AEGIS-1", AgentMissionKind::Crf, "NOTHING")
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::NotFound));
+}
+
+#[tokio::test]
+async fn the_port_round_trips_an_agent_mission_attempt() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let attempt = service
+        .create_agent_mission_attempt(
+            &general(),
+            CreateAgentMissionAttemptRequest {
+                agent_mission_id: agent_mission.id,
+                owner: "user1".into(),
+                custom_agent_code: "sdtm-reviewer".into(),
+                conversation_id: Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(attempt.agent_mission_id, agent_mission.id);
+    assert_eq!(attempt.owner, "user1");
+    assert_eq!(attempt.custom_agent_code, "sdtm-reviewer");
+
+    let read = service
+        .get_agent_mission_attempt(&general(), attempt.id)
+        .await
+        .unwrap();
+    assert_eq!(read, attempt);
+}
+
+#[tokio::test]
+async fn a_duplicate_attempt_crosses_the_port_as_a_duplicate() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let req = CreateAgentMissionAttemptRequest {
+        agent_mission_id: agent_mission.id,
+        owner: "user1".into(),
+        custom_agent_code: "sdtm-reviewer".into(),
+        conversation_id: Uuid::new_v4(),
+    };
+    service
+        .create_agent_mission_attempt(&general(), req.clone())
+        .await
+        .unwrap();
+
+    let err = service
+        .create_agent_mission_attempt(&general(), req)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        AgentApiError::DuplicateAgentMissionAttempt { .. }
+    ));
+}
+
+#[tokio::test]
+async fn the_port_writes_the_summary_onto_the_agent_mission() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let written = service
+        .update_agent_mission_summary(
+            &general(),
+            agent_mission.id,
+            UpdateAgentMissionSummaryRequest {
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        written.mission_summary.as_deref(),
+        Some("Wrote the programs.")
+    );
+}
+
+#[tokio::test]
+async fn a_blank_summary_crosses_the_port_as_a_validation_failure() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = service
+        .update_agent_mission_summary(
+            &general(),
+            agent_mission.id,
+            UpdateAgentMissionSummaryRequest {
+                mission_summary: "   ".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Validation(_)));
+}
+
+#[tokio::test]
+async fn a_refused_summary_write_crosses_the_port_as_forbidden() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let err = service
+        .update_agent_mission_summary(
+            &actor("stranger1", apis::user::Role::General),
+            agent_mission.id,
+            UpdateAgentMissionSummaryRequest {
+                mission_summary: "Wrote the programs.".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, AgentApiError::Forbidden));
+}
+
+#[tokio::test]
+async fn the_port_withdraws_the_agent_mission() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    let agent_mission = service
+        .create_agent_mission(
+            &general(),
+            CreateAgentMissionRequest {
+                project_code: "AEGIS-1".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_code: "DM".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    service
+        .delete_agent_mission(&general(), agent_mission.id)
+        .await
+        .unwrap();
+
+    let err = service
+        .get_agent_mission(&general(), agent_mission.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AgentApiError::NotFound));
 }
