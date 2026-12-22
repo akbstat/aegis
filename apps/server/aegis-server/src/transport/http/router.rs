@@ -14,6 +14,7 @@
 //! - `/api/mission/*`                    Mission CRUD (leader-only writes)
 //! - `/api/sdtm-project/*`               per-project SDTM model tree CRUD
 //! - `/api/structures/*`                  directory-structure CRUD
+//! - `/api/agent/*`                       agent namespace — conversations, credentials, custom agents, registered tools, agent missions
 //! - `/healthz`                         liveness probe
 //! - `/swagger-ui/`                      swagger-ui HTML
 //! - `/swagger-ui/{*rest}`               swagger-ui assets
@@ -30,7 +31,6 @@ use logging_utils::TraceIdGenerator;
 
 use crate::state::AppState;
 use crate::transport::http::agent::router as agent_router;
-use crate::transport::http::agent_mission::router as agent_mission_router;
 use crate::transport::http::auth;
 use crate::transport::http::crf::router as crf_router;
 use crate::transport::http::domain_model::router as domain_model_router;
@@ -62,7 +62,6 @@ pub fn router(state: AppState) -> axum::Router {
     let sdtm_project_routes = sdtm_project_router::router();
     let structures_routes = structures_router::router();
     let agent_routes = agent_router::router();
-    let agent_mission_routes = agent_mission_router::router();
     let api_routers = OpenApiRouter::new()
         .nest("/auth", auth::router())
         .nest("/user", user::router())
@@ -74,7 +73,6 @@ pub fn router(state: AppState) -> axum::Router {
         .nest("/sdtm-project", sdtm_project_routes)
         .nest("/structures", structures_routes)
         .nest("/agent", agent_routes)
-        .nest("/agent-mission", agent_mission_routes)
         .nest("/log-ingest", log_ingest_router::router());
 
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
@@ -1162,6 +1160,17 @@ mod tests {
         assert!(doc["paths"]["/api/domain-model/variables"].is_object());
         assert!(doc["paths"]["/api/domain-model/variables/{id}"].is_object());
         assert!(doc["paths"]["/api/domain-model/domains/{domain_id}/variables"].is_object());
+        // The agent mission is a segment of the agent namespace, and
+        // the nest composes the prefix into the document.
+        assert!(doc["paths"]["/api/agent/agent-missions"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/{id}"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/by-project/{project_code}"].is_object());
+        assert!(
+            doc["paths"]["/api/agent/agent-missions/by-natural-key/{project_code}/{kind}/{mission_code}"]
+                .is_object()
+        );
+        assert!(doc["paths"]["/api/agent/agent-missions/by-mission/{id}/attempts"].is_object());
+        assert!(doc["paths"]["/api/agent/agent-missions/attempts/{attempt_id}"].is_object());
 
         // The Bearer security scheme must be registered so the
         // protected routes advertise the BearerAuth requirement.

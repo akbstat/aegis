@@ -31,7 +31,7 @@ fn to_actor(claims: &AuthClaims) -> apis::agent::Actor {
     }
 }
 
-/// `POST /api/agent-mission` — record the work the agent is set to do.
+/// `POST /api/agent/agent-missions` — record the work the agent is set to do.
 ///
 /// Only a leader of the project may do this, and the project must
 /// exist. The refusal comes from the crate rather than from here.
@@ -75,7 +75,7 @@ pub async fn create_agent_mission(
     Ok((StatusCode::CREATED, Json(view.into())))
 }
 
-/// `GET /api/agent-mission/{id}` — one agent mission.
+/// `GET /api/agent/agent-missions/{id}` — one agent mission.
 ///
 /// Any authenticated caller may read one: the agent mission is the
 /// project's work, and its existence is not a secret.
@@ -103,7 +103,7 @@ pub async fn get_agent_mission(
     Ok(Json(view.into()))
 }
 
-/// `GET /api/agent-mission/by-project/{project_code}` — the agent
+/// `GET /api/agent/agent-missions/by-project/{project_code}` — the agent
 /// missions of a project.
 ///
 /// The `kind` query parameter narrows the list to one kind of work.
@@ -150,7 +150,7 @@ pub async fn list_agent_missions(
     }))
 }
 
-/// `GET /api/agent-mission/by-natural-key/{project_code}/{kind}/{mission_code}`
+/// `GET /api/agent/agent-missions/by-natural-key/{project_code}/{kind}/{mission_code}`
 /// — one agent mission by the three things that name it.
 ///
 /// The kind is carried as a string on the wire so a malformed one is a
@@ -192,7 +192,7 @@ pub async fn get_agent_mission_by_natural_key(
     Ok(Json(view.into()))
 }
 
-/// `POST /api/agent-mission/by-mission/{id}/attempts` — record the
+/// `POST /api/agent/agent-missions/by-mission/{id}/attempts` — record the
 /// attempt: the work that has been started.
 ///
 /// The owner is the caller's own code, or the reserved `system` word
@@ -235,7 +235,7 @@ pub async fn create_agent_mission_attempt(
     Ok((StatusCode::CREATED, Json(view.into())))
 }
 
-/// `GET /api/agent-mission/attempts/{attempt_id}` — one attempt.
+/// `GET /api/agent/agent-missions/attempts/{attempt_id}` — one attempt.
 #[utoipa::path(
     get, path = "/attempts/{attempt_id}", tag = "agent-mission",
     operation_id = "agent_mission_get_attempt",
@@ -261,7 +261,7 @@ pub async fn get_agent_mission_attempt(
     Ok(Json(view.into()))
 }
 
-/// `GET /api/agent-mission/by-mission/{id}/attempts` — the attempts
+/// `GET /api/agent/agent-missions/by-mission/{id}/attempts` — the attempts
 /// made on one agent mission.
 ///
 /// A leader of the project sees all of them; anybody else sees only
@@ -293,7 +293,7 @@ pub async fn list_agent_mission_attempts(
     }))
 }
 
-/// `DELETE /api/agent-mission/attempts/{attempt_id}` — remove an
+/// `DELETE /api/agent/agent-missions/attempts/{attempt_id}` — remove an
 /// attempt.
 ///
 /// The owner who holds it may remove it, and so may a leader of the
@@ -323,7 +323,7 @@ pub async fn delete_agent_mission_attempt(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `PATCH /api/agent-mission/{id}/summary` — write the agent's account
+/// `PATCH /api/agent/agent-missions/{id}/summary` — write the agent's account
 /// of what it did.
 ///
 /// A leader of the project may write it, and so may the owner of an
@@ -363,7 +363,7 @@ pub async fn update_agent_mission_summary(
     Ok(Json(view.into()))
 }
 
-/// `DELETE /api/agent-mission/{id}` — withdraw the work.
+/// `DELETE /api/agent/agent-missions/{id}` — withdraw the work.
 ///
 /// Removes the agent mission and the attempts made on it. Only a
 /// leader of the project may do it, and the removal obeys the same
@@ -409,7 +409,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::state::AppState;
-    use crate::transport::http::agent_mission::handlers::{
+    use crate::transport::http::agent::agent_mission::handlers::{
         create_agent_mission, create_agent_mission_attempt, delete_agent_mission,
         delete_agent_mission_attempt, get_agent_mission, get_agent_mission_attempt,
         get_agent_mission_by_natural_key, list_agent_mission_attempts, list_agent_missions,
@@ -637,31 +637,31 @@ mod tests {
     fn app(state: AppState) -> Router {
         Router::new()
             .route(
-                "/api/agent-mission",
+                "/api/agent/agent-missions",
                 axum::routing::post(create_agent_mission),
             )
             .route(
-                "/api/agent-mission/{id}",
+                "/api/agent/agent-missions/{id}",
                 axum::routing::get(get_agent_mission).delete(delete_agent_mission),
             )
             .route(
-                "/api/agent-mission/{id}/summary",
+                "/api/agent/agent-missions/{id}/summary",
                 axum::routing::patch(update_agent_mission_summary),
             )
             .route(
-                "/api/agent-mission/by-project/{project_code}",
+                "/api/agent/agent-missions/by-project/{project_code}",
                 axum::routing::get(list_agent_missions),
             )
             .route(
-                "/api/agent-mission/by-natural-key/{project_code}/{kind}/{mission_code}",
+                "/api/agent/agent-missions/by-natural-key/{project_code}/{kind}/{mission_code}",
                 axum::routing::get(get_agent_mission_by_natural_key),
             )
             .route(
-                "/api/agent-mission/by-mission/{id}/attempts",
+                "/api/agent/agent-missions/by-mission/{id}/attempts",
                 axum::routing::post(create_agent_mission_attempt).get(list_agent_mission_attempts),
             )
             .route(
-                "/api/agent-mission/attempts/{attempt_id}",
+                "/api/agent/agent-missions/attempts/{attempt_id}",
                 axum::routing::get(get_agent_mission_attempt).delete(delete_agent_mission_attempt),
             )
             .with_state(state)
@@ -704,7 +704,11 @@ mod tests {
         let app = app(test_state(service));
 
         let response = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -724,7 +728,11 @@ mod tests {
         let app = app(test_state(service.clone()));
 
         let _ = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -740,7 +748,11 @@ mod tests {
         let app = app(test_state(service.clone()));
 
         let _ = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -757,7 +769,11 @@ mod tests {
         let app = app(test_state(service));
 
         let response = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -780,7 +796,11 @@ mod tests {
         let app = app(test_state(service));
 
         let response = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -799,7 +819,11 @@ mod tests {
         let app = app(test_state(service));
 
         let response = app
-            .oneshot(authed("POST", "/api/agent-mission", Some(create_body())))
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(create_body()),
+            ))
             .await
             .unwrap();
 
@@ -816,7 +840,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission",
+                "/api/agent/agent-missions",
                 Some(serde_json::json!({
                     "projectCode": "AEGIS-1",
                     "missionKind": "sdtm",
@@ -838,7 +862,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555",
                 None,
             ))
             .await
@@ -861,7 +885,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555",
                 None,
             ))
             .await
@@ -881,7 +905,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/api/agent-mission/11111111-2222-3333-4444-555555555555")
+                    .uri("/api/agent/agent-missions/11111111-2222-3333-4444-555555555555")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -896,7 +920,11 @@ mod tests {
         let app = app(test_state(MockAgentMissionService::default()));
 
         let response = app
-            .oneshot(authed("GET", "/api/agent-mission/by-project/AEGIS-1", None))
+            .oneshot(authed(
+                "GET",
+                "/api/agent/agent-missions/by-project/AEGIS-1",
+                None,
+            ))
             .await
             .unwrap();
 
@@ -914,7 +942,7 @@ mod tests {
         let _ = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-project/AEGIS-1?kind=sdtm_programming",
+                "/api/agent/agent-missions/by-project/AEGIS-1?kind=sdtm_programming",
                 None,
             ))
             .await
@@ -931,7 +959,11 @@ mod tests {
         let app = app(test_state(service.clone()));
 
         let _ = app
-            .oneshot(authed("GET", "/api/agent-mission/by-project/AEGIS-1", None))
+            .oneshot(authed(
+                "GET",
+                "/api/agent/agent-missions/by-project/AEGIS-1",
+                None,
+            ))
             .await
             .unwrap();
 
@@ -946,7 +978,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-project/AEGIS-1?kind=sdtm",
+                "/api/agent/agent-missions/by-project/AEGIS-1?kind=sdtm",
                 None,
             ))
             .await
@@ -964,7 +996,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-natural-key/AEGIS-1/sdtm_programming/DM",
+                "/api/agent/agent-missions/by-natural-key/AEGIS-1/sdtm_programming/DM",
                 None,
             ))
             .await
@@ -983,7 +1015,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-natural-key/AEGIS-1/sdtm/DM",
+                "/api/agent/agent-missions/by-natural-key/AEGIS-1/sdtm/DM",
                 None,
             ))
             .await
@@ -1003,7 +1035,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-natural-key/AEGIS-1/crf/NOTHING",
+                "/api/agent/agent-missions/by-natural-key/AEGIS-1/crf/NOTHING",
                 None,
             ))
             .await
@@ -1030,7 +1062,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 Some(attempt_body()),
             ))
             .await
@@ -1051,7 +1083,7 @@ mod tests {
         let _ = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 Some(attempt_body()),
             ))
             .await
@@ -1081,7 +1113,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 Some(attempt_body()),
             ))
             .await
@@ -1104,7 +1136,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 Some(attempt_body()),
             ))
             .await
@@ -1130,7 +1162,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "POST",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 Some(attempt_body()),
             ))
             .await
@@ -1149,7 +1181,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1172,7 +1204,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1195,7 +1227,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1214,7 +1246,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "GET",
-                "/api/agent-mission/by-mission/11111111-2222-3333-4444-555555555555/attempts",
+                "/api/agent/agent-missions/by-mission/11111111-2222-3333-4444-555555555555/attempts",
                 None,
             ))
             .await
@@ -1233,7 +1265,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1253,7 +1285,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1276,7 +1308,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/attempts/66666666-7777-8888-9999-000000000000",
+                "/api/agent/agent-missions/attempts/66666666-7777-8888-9999-000000000000",
                 None,
             ))
             .await
@@ -1292,7 +1324,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "PATCH",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555/summary",
                 Some(serde_json::json!({ "missionSummary": "Wrote the programs." })),
             ))
             .await
@@ -1314,7 +1346,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "PATCH",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555/summary",
                 Some(serde_json::json!({ "missionSummary": "Wrote the programs." })),
             ))
             .await
@@ -1337,7 +1369,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "PATCH",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555/summary",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555/summary",
                 Some(serde_json::json!({ "missionSummary": "" })),
             ))
             .await
@@ -1356,7 +1388,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555",
                 None,
             ))
             .await
@@ -1376,7 +1408,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555",
                 None,
             ))
             .await
@@ -1399,7 +1431,7 @@ mod tests {
         let response = app
             .oneshot(authed(
                 "DELETE",
-                "/api/agent-mission/11111111-2222-3333-4444-555555555555",
+                "/api/agent/agent-missions/11111111-2222-3333-4444-555555555555",
                 None,
             ))
             .await

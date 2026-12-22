@@ -1,8 +1,9 @@
 //! Agent mission HTTP routes.
 //!
-//! Mounted at `/api/agent-mission` by the top-level router.
+//! Mounted at `/api/agent/agent-missions` by the agent namespace's
+//! router.
 //!
-//! URL map (mounted at `/api/agent-mission`):
+//! URL map (mounted at `/api/agent/agent-missions`):
 //!
 //! - `POST   /`                                create_agent_mission
 //! - `GET    /{id}`                            get_agent_mission
@@ -19,11 +20,11 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
-use crate::transport::http::agent_mission::handlers;
+use crate::transport::http::agent::agent_mission::handlers;
 
 /// Compose every handler under `/`; the caller
-/// (`transport::http::router`) is responsible for nesting this under
-/// `/api/agent-mission`.
+/// (`transport::http::agent::router`) is responsible for nesting this
+/// under `/api/agent/agent-missions`.
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(handlers::create_agent_mission))
