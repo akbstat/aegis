@@ -1055,6 +1055,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_project_in_the_batch_is_404() {
+        let service = MockAgentMissionService {
+            batch_err: Some(AgentApiError::ProjectNotFound("AEGIS-1".into())),
+            ..Default::default()
+        };
+        let app = app(test_state(service));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions/batch",
+                Some(batch_body()),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::NOT_FOUND);
+        assert_eq!(body["code"], "project_not_found");
+    }
+
+    #[tokio::test]
     async fn an_unknown_kind_in_the_batch_is_400() {
         let app = app(test_state(MockAgentMissionService::default()));
 

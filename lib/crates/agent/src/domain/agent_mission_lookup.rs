@@ -34,6 +34,8 @@ pub struct NewAgentMission {
 pub struct NewBatchedAgentMission {
     pub id: Uuid,
     pub mission_code: String,
+    /// The moment the batch was made. Every agent mission in a batch
+    /// carries the same one, because they were made together.
     pub created_at: DateTime<Utc>,
 }
 
@@ -58,6 +60,9 @@ pub trait AgentMissionRepository: Send + Sync {
     /// — fails the whole batch with
     /// [`DomainError::DuplicateAgentMission`], naming the offending
     /// code.
+    ///
+    /// The rows come back in whatever order the backend answers in;
+    /// the order the usecase presents them in is the usecase's own.
     async fn bulk_create(
         &self,
         project_code: &str,

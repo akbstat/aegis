@@ -157,6 +157,15 @@ drops the one the user interrupts.
 _Avoid_: Scheduler, Worker, Runner
 _Defined in_: `apps/desktop/aegis-desktop/src-tauri/src/agent/mission.rs`
 
+**Batch**:
+Several things created in one request, sharing what they share and differing
+only in what differs. A batch of agent missions shares one project and one
+kind, and differs only in its mission code. A batch lands whole or not at
+all: it is either all there or none of it.
+_Avoid_: Bulk — a bulk is what the storage writes, and a batch is what a
+caller asks for
+_Defined in_: `lib/crates/agent/src/usecase/agent_mission_usecase.rs`
+
 ## CRF
 
 **CRF version**:

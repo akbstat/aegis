@@ -35,9 +35,11 @@ which codes landed and which did not, and a failure carries no list of what
 was created. It does not span two projects or two kinds — the port states the
 project and the kind once, so the port itself cannot vary them from one row
 to the next. And it carries no cap on how many codes one request may hold:
-the duplicate check is one pass against a set rather than a scan of a growing
-list, so a long batch costs time proportional to its length and not to its
-square. A limit is a policy, and the mission crate has not made one.
+the agent crate's duplicate check is one pass against a set rather than a scan
+of a growing list, so a long batch there costs time proportional to its length
+and not to its square. The mission crate's check scans a growing list, so its
+batch is quadratic in the number of codes — a difference between the two
+crates, and not a rule. A limit is a policy, and neither crate has made one.
 
 **The naming.** The operation is called a **batch** at every layer above the
 repository and a **bulk create** at the repository port. This follows the

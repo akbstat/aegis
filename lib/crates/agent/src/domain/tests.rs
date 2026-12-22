@@ -681,6 +681,25 @@ fn an_attempt_is_the_applications_own_only_when_it_is_the_reserved_word() {
 }
 
 #[test]
+fn a_batch_with_no_codes_is_refused() {
+    // The domain owns the failure, and the refusal says the batch was
+    // empty rather than naming a code — there is no code to name.
+    let err = DomainError::EmptyMissionBatch;
+    assert_eq!(err.to_string(), "agent mission batch must not be empty");
+}
+
+#[test]
+fn a_blank_code_in_a_batch_names_its_position() {
+    // A blank code names nothing, so the position is what identifies
+    // it.
+    let err = DomainError::EmptyMissionCodeAtPosition(2);
+    assert_eq!(
+        err.to_string(),
+        "mission code at position 2 must not be empty"
+    );
+}
+
+#[test]
 fn an_attempt_knows_whether_it_is_its_owners() {
     let attempt = bare_attempt();
 

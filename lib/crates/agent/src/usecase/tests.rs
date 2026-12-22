@@ -2560,6 +2560,56 @@ async fn a_batch_refuses_a_code_already_taken_and_leaves_nothing_behind() {
 }
 
 #[tokio::test]
+async fn a_batch_tells_the_caller_the_project_does_not_exist() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "AEGIS-NOT-THERE".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    match err {
+        UsecaseError::Repository(DomainError::ProjectNotFound(code)) => {
+            assert_eq!(code, "AEGIS-NOT-THERE");
+        }
+        other => panic!("expected a missing project, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_batch_refuses_a_blank_project_code() {
+    let harness = Harness::new();
+
+    let err = harness
+        .agent_mission_usecase
+        .batch_create_agent_missions(
+            &general(),
+            BatchCreateAgentMissions {
+                project_code: "  ".into(),
+                mission_kind: AgentMissionKind::SdtmProgramming,
+                mission_codes: vec!["DM".into()],
+            },
+        )
+        .await
+        .unwrap_err();
+
+    // A blank project code is a blank field, the way the single create
+    // refuses it — not a project that is not there.
+    assert!(matches!(
+        err,
+        UsecaseError::Validation(DomainError::EmptyProjectCode)
+    ));
+}
+
+#[tokio::test]
 async fn a_batch_enforces_leadership() {
     let harness = Harness::new();
 

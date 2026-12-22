@@ -1022,9 +1022,11 @@ async fn the_batch_lands_whole() {
             .expect("create the batch");
 
         assert_eq!(created.len(), 3);
-        assert_eq!(created[0].mission_code, "DM");
-        assert_eq!(created[1].mission_code, "SDV");
-        assert_eq!(created[2].mission_code, "ADVM");
+        // The repository does not promise an order — the usecase
+        // imposes the order the codes were asked for.
+        let mut codes: Vec<&str> = created.iter().map(|m| m.mission_code.as_str()).collect();
+        codes.sort_unstable();
+        assert_eq!(codes, vec!["ADVM", "DM", "SDV"]);
 
         // Every agent mission in the batch carries the project and the
         // kind the batch named once.

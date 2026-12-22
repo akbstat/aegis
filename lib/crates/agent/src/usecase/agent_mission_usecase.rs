@@ -14,7 +14,7 @@
 use apis::agent::Actor;
 use uuid::Uuid;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::domain::{
     AgentMissionAttempt, AgentMissionAttemptRepository, AgentMissionKind, AgentMissionRepository,
@@ -150,11 +150,12 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
         actor: &Actor,
         cmd: BatchCreateAgentMissions,
     ) -> Result<Vec<AgentMissionView>, UsecaseError> {
-        // The leadership is asked first, so that the batch asks the
-        // project about the caller once rather than twice.
-        self.ensure_leader(&cmd.project_code, &actor.user_code)
-            .await?;
-        self.ensure_project_exists(&cmd.project_code).await?;
+        // The input is refused before anything is asked of the project,
+        // the way the single create refuses it: a blank project code
+        // is a blank field, not a project that is not there.
+        if cmd.project_code.trim().is_empty() {
+            return Err(UsecaseError::Validation(DomainError::EmptyProjectCode));
+        }
 
         if cmd.mission_codes.is_empty() {
             return Err(UsecaseError::Validation(DomainError::EmptyMissionBatch));
@@ -194,15 +195,38 @@ impl<M: AgentMissionRepository, A: AgentMissionAttemptRepository, P: ProjectLook
             })
             .collect();
 
+        // The leadership is asked first, as the mission crate's batch
+        // asks it, so that the two crates refuse in the same order.
+        self.ensure_leader(&cmd.project_code, &actor.user_code)
+            .await?;
+        self.ensure_project_exists(&cmd.project_code).await?;
+
         let agent_missions = self
             .missions
             .bulk_create(&cmd.project_code, cmd.mission_kind, &missions)
             .await?;
 
-        Ok(agent_missions
+        // The order the codes were asked for is the order the agent
+        // missions come back in, so that the caller can match one to
+        // the other. The port does not promise an order — the rows
+        // come back in whatever order the backend answers in — so the
+        // usecase imposes this one.
+        let mut positions: HashMap<&str, usize> = HashMap::with_capacity(cmd.mission_codes.len());
+        for (index, code) in cmd.mission_codes.iter().enumerate() {
+            positions.entry(code.as_str()).or_insert(index);
+        }
+        let mut created: Vec<AgentMissionView> = agent_missions
             .into_iter()
             .map(AgentMissionView::from)
-            .collect())
+            .collect();
+        created.sort_by_key(|view| {
+            positions
+                .get(view.mission_code.as_str())
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+
+        Ok(created)
     }
 
     /// Only a leader of the project may set the agent to work.
