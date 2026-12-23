@@ -132,6 +132,14 @@ export function CrfFormListPage() {
   const isLeader = useIsProjectLeader(projectCode);
   const canManageVersions = isLeader === true;
 
+  // The agent missions are the application's work on the project's forms,
+  // and setting that work going is a leader's call: the server refuses
+  // to record an agent mission for anybody who does not lead the
+  // project, and the mission page shows a leader every attempt and the
+  // summary while showing anybody else only the attempts of their own.
+  // So the entry is not offered to a user who does not lead the project.
+  const canSendFormsToAgent = isLeader === true;
+
   const currentUserQuery = useCurrentUser();
 
   // Reconcile ?versionId URL ↔ first version fallback.
@@ -344,18 +352,20 @@ export function CrfFormListPage() {
         disabled={versions.length === 0}
       />
       <Box sx={{ flexGrow: 1 }} />
-      <Tooltip title={t("crf.toolbar.agentMissions")}>
-        <IconButton
-          size="small"
-          aria-label={t("crf.toolbar.agentMissions")}
-          // The control cannot know which codes to create until the
-          // project's forms are read.
-          disabled={projectFormCodes.loading}
-          onClick={handleCreateAgentMissions}
-        >
-          <SmartToyIcon />
-        </IconButton>
-      </Tooltip>
+      {canSendFormsToAgent && (
+        <Tooltip title={t("crf.toolbar.agentMissions")}>
+          <IconButton
+            size="small"
+            aria-label={t("crf.toolbar.agentMissions")}
+            // The control cannot know which codes to create until the
+            // project's forms are read.
+            disabled={projectFormCodes.loading}
+            onClick={handleCreateAgentMissions}
+          >
+            <SmartToyIcon />
+          </IconButton>
+        </Tooltip>
+      )}
       <CrfToolsMenu projectCode={projectCode} versionId={selectedVersionId} />
     </Box>
 
