@@ -86,8 +86,8 @@ export function CrfReferenceFormTable({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <TableContainer component={Paper}>
-        <Table size="small">
+      <TableContainer component={Paper} sx={{ maxHeight: "calc(100vh - 200px)" }}>
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>{t("crf.table.column.code")}</TableCell>

@@ -177,6 +177,30 @@ describe("CrfReferenceFormDetailPage", () => {
     expect(
       screen.getByRole("heading", { name: "Adverse Events" }),
     ).not.toHaveAttribute("aria-haspopup", "menu");
+    // No not-submitted tag: this form is not marked not submitted.
+    expect(
+      screen.queryByTestId("not-submitted-chip"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the form's not-submitted tag, with no way to clear it", async () => {
+    mockBackend({
+      get_crf_form_details: () => ({
+        ...detail,
+        form: { ...referenceForm, notSubmitted: true },
+      }),
+    });
+
+    await renderPage(["/references/crf/11"]);
+
+    const chip = await screen.findByTestId("not-submitted-chip");
+    expect(chip).toHaveTextContent("[NOT SUBMITTED]");
+    // The reference view is read-only: the tag carries no delete
+    // affordance, because there is nowhere here to clear the flag.
+    // MUI drops the delete icon — and the chip's button root — when
+    // `onDelete` is unset.
+    expect(chip.querySelector(".MuiChip-deleteIcon")).toBeNull();
+    expect(chip.tagName).toBe("DIV");
   });
 
   it("opens the reference form from the catalogue", async () => {
