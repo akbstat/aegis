@@ -194,6 +194,15 @@ open **mission issue**.
 _Avoid_: Approval state, Review status, Sign-off, Not submitted
 _Defined in_: `lib/crates/crf/src/domain/crf_form.rs`
 
+**Not submitted**:
+Whether a **CRF form**, **CRF item**, **CRF option** or **CRF unit** was
+submitted for review. It is a submission flag, not an **approval** — a form
+can be approved and not submitted, or submitted and not approved. Marking an
+owner not submitted clears the annotations written against it and everything
+under it, and while the flag stands no annotation is written there.
+_Avoid_: Not approved, Pending, Unsubmitted
+_Defined in_: `lib/crates/crf/src/domain/crf_form.rs`
+
 **Reference**:
 Material kept to be offered to the user or the AI that maps **CRF** contents
 onto **project SDTM variables**. A reference comes in kinds; the kind defined

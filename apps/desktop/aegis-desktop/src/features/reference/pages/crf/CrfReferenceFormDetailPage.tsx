@@ -15,6 +15,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   CrfAnnotationArea,
   CrfItemRow,
+  NotSubmittedChip,
   annotationColor,
   sortByDomainAnnotationOrder,
   sortItemDetailAnnotations,
@@ -123,6 +124,11 @@ export function CrfReferenceFormDetailPage() {
         >
           {form?.name ?? t("reference.crf.detail.title")}
         </Typography>
+        {/* The form's submission flag, read from the form the detail
+            carries — the same tag the project's form view shows beside
+            the name. This view is read-only, so the tag comes with no
+            delete affordance: there is nowhere here to clear it. */}
+        {detail?.form.notSubmitted && <NotSubmittedChip />}
         {/* The domain annotations, coloured by their position in the
             form's own list — the same order the project's form view
             colours them in. */}
@@ -201,7 +207,7 @@ export function CrfReferenceFormDetailPage() {
                 )}
                 colorByDomainAnnotationId={colorByDomainAnnotationId}
                 canEditAnnotations={false}
-                formNotSubmitted={Boolean(form?.notSubmitted)}
+                formNotSubmitted={detail.form.notSubmitted}
                 itemNotSubmitted={Boolean(itemDetail.item.notSubmitted)}
                 noDomainAnnotations={noDomainAnnotations}
                 openIssueCount={0}
