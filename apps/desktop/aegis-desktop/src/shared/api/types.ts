@@ -799,55 +799,13 @@ export interface CreateMissionInput {
   assignees: AssigneeDataArg[];
 }
 
-// Mission agent note
-
-/**
- * A note an agent left on a mission, without its content.
- *
- * The note names the conversation the agent worked in, so a mission's
- * conversation is found by asking once rather than once per note.
- *
- * Mirrors `http::mission::AgentNoteSummaryViewResponse`.
- */
-export interface AgentNoteSummaryViewResponse {
-  id: number;
-  missionId: number;
-  conversationId: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * A note an agent left on a mission, with its content.
- *
- * Mirrors `http::mission::AgentNoteViewResponse`.
- */
-export interface AgentNoteViewResponse {
-  id: number;
-  missionId: number;
-  conversationId: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * The body of a new agent note.
- *
- * Mirrors `http::mission::CreateAgentNoteRequest`.
- */
-export interface CreateAgentNoteInput {
-  conversationId: string;
-  content: string;
-}
-
 // Agent mission
 
 /**
  * How a mission's work stands.
  *
  * The state is read by the desktop: it knows what the controller is
- * working on, and it reads the wording of the notes the missions carry.
+ * working on, and it reads the wording of the summaries the missions carry.
  *
  * Mirrors `agent::mission::AgentMissionState`.
  */
@@ -861,18 +819,123 @@ export type AgentMissionState =
 /**
  * One mission in the agent mission list.
  *
- * Mirrors `agent::mission::AgentMissionView`.
+ * Mirrors `agent::mission::AgentMissionRow`.
  */
-export interface AgentMissionView {
-  id: number;
+export interface AgentMissionRow {
+  id: string;
   missionCode: string;
   state: AgentMissionState;
-  /** The conversation the agent worked in, when the mission has one. */
-  conversationId?: string | null;
   /** Why the mission could not be worked on, when it could not be run. */
-  failure?: string | null;
+  failure: string | null;
   /** The agent's own account of what it did, when the mission has one. */
-  note?: string | null;
+  summary: string | null;
+}
+
+// Agent mission (the agent crate's resource)
+
+/**
+ * The kind of work an agent mission covers.
+ *
+ * The kinds are finer than the mission crate's kinds: writing a
+ * specification and writing the programs that follow it are different
+ * work, and the agent is set to one of them at a time. There is no plain
+ * "sdtm" and no plain "adam".
+ *
+ * Mirrors `http::agent::agent_mission::AgentMissionKind`.
+ */
+export type AgentMissionKind =
+  | "crf"
+  | "sdtm_spec"
+  | "sdtm_programming"
+  | "adam_spec"
+  | "adam_programming"
+  | "tfl";
+
+/**
+ * One agent mission, as the server holds it.
+ *
+ * Mirrors `http::agent::agent_mission::AgentMissionViewResponse`.
+ */
+export interface AgentMissionViewResponse {
+  id: string;
+  projectCode: string;
+  missionKind: AgentMissionKind;
+  missionCode: string;
+  /**
+   * The agent's own account of what it did on the work. Absent while the
+   * work is still to be done.
+   */
+  missionSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * One attempt at an agent mission.
+ *
+ * Mirrors `http::agent::agent_mission::AgentMissionAttemptViewResponse`.
+ */
+export interface AgentMissionAttemptViewResponse {
+  id: string;
+  /** The work being attempted. */
+  agentMissionId: string;
+  /**
+   * Who owns the attempt: a user's code, or the reserved `system` word for
+   * the work the application does on its own.
+   */
+  owner: string;
+  /** The custom agent the work ran under. */
+  customAgentCode: string;
+  /** The conversation the work happened in. */
+  conversationId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * The fields a create may set.
+ *
+ * Mirrors `http::agent::agent_mission::CreateAgentMissionRequest`.
+ */
+export interface CreateAgentMissionInput {
+  projectCode: string;
+  /**
+   * The kind is a plain string at the wire, as the server takes it: a
+   * malformed value is the server's validation failure.
+   */
+  missionKind: string;
+  missionCode: string;
+}
+
+/**
+ * The body of a batch create.
+ *
+ * Mirrors `http::agent::agent_mission::BatchCreateAgentMissionsRequest`.
+ */
+export interface BatchCreateAgentMissionsInput {
+  projectCode: string;
+  missionKind: string;
+  missionCodes: string[];
+}
+
+/**
+ * The body of a new attempt.
+ *
+ * Mirrors `http::agent::agent_mission::CreateAgentMissionAttemptRequest`.
+ */
+export interface CreateAgentMissionAttemptInput {
+  owner: string;
+  customAgentCode: string;
+  conversationId: string;
+}
+
+/**
+ * The body of a summary write.
+ *
+ * Mirrors `http::agent::agent_mission::UpdateAgentMissionSummaryRequest`.
+ */
+export interface UpdateAgentMissionSummaryInput {
+  missionSummary: string;
 }
 
 // Mission issue

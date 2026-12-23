@@ -1,6 +1,14 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState, type ReactNode } from "react";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
 
@@ -18,6 +26,48 @@ function renderPage(initialEntries: string[]) {
         <TestQueryProvider>
           <AegisI18nProvider>{children}</AegisI18nProvider>
         </TestQueryProvider>
+      </AegisThemeProvider>
+    ),
+  });
+}
+
+/**
+ * A provider that keeps ONE cache for the life of the test.
+ *
+ * The production client caches forever (`staleTime: Infinity`) and is
+ * refreshed only when one of the desktop's own writes invalidates it.
+ * The agent's writes are not the desktop's own — the `crf-annotator`
+ * writes annotations from the desktop's Rust side, where there is no
+ * cache to invalidate — so the page asks the server again whenever it
+ * is entered.
+ *
+ * A test of that rule needs the cache to survive the round trip, and it
+ * needs the production `staleTime`, or the page would refetch anyway and
+ * the test would prove nothing. `TestQueryProvider` builds a fresh client
+ * per render with the default `staleTime: 0`, so this provider is its
+ * own.
+ */
+function StableCacheProvider({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { staleTime: Infinity, retry: false },
+          mutations: { retry: false },
+        },
+      }),
+  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+function renderPageWithStableCache(initialEntries: string[]) {
+  return renderWithFullRouter({
+    initialEntries,
+    wrapper: ({ children }) => (
+      <AegisThemeProvider>
+        <StableCacheProvider>
+          <AegisI18nProvider>{children}</AegisI18nProvider>
+        </StableCacheProvider>
       </AegisThemeProvider>
     ),
   });
@@ -1512,5 +1562,91 @@ describe("CrfDetailPage — role-based restrictions", () => {
     const chip = await screen.findByTestId("not-submitted-chip");
     const root = chip.closest(".MuiChip-root")!;
     expect(root.querySelector(".MuiChip-deleteIcon")).not.toBeNull();
+  });
+});
+
+describe("CrfDetailPage — arriving again shows what the server holds now", () => {
+  it("shows what the agent wrote while the reader was away", async () => {
+    // The `crf-annotator` writes annotations from the desktop's Rust
+    // side, which has no query cache to invalidate — so the page must
+    // ask the server again when it is entered. The test walks the
+    // reader's round trip: the agent's work lands while the reader is
+    // on another page, and the reader comes back to a form that says
+    // so.
+    //
+    // Two queries carry what the agent wrote, and the page must not
+    // contradict itself about either: the annotations and the domain
+    // annotations arrive in the form's detail, while the submitted flag
+    // arrives with the form itself. So the round trip has to refresh
+    // both, or the header chip and the annotations disagree.
+    let form = fakeForm;
+    let detail = fakeDetail;
+    const detailCalls = () =>
+      mockInvoke.mock.calls.filter((c) => c[0] === "get_crf_form_details")
+        .length;
+    mockCommands({
+      is_logged_in: () => true,
+      current_user: () => fakeUser,
+      get_crf_form_by_id: () => form,
+      get_crf_form_details: () => detail,
+      get_project_by_code: () => leaderProject,
+      list_missions_by_project: () => [],
+      list_issues_by_mission: () => [],
+      // The list page, which the reader visits on the way out.
+      list_crf_versions: () => ({ versions: [] }),
+      list_crf_forms_by_version: () => ({ forms: [] }),
+      list_agent_missions_by_project: () => [],
+    });
+
+    const { router } = await renderPageWithStableCache([
+      "/project/abc/crf/11",
+    ]);
+
+    // The first arrival: the form as it was.
+    expect(await screen.findByText("form-level note")).toBeInTheDocument();
+    expect(screen.queryByTestId("not-submitted-chip")).not.toBeInTheDocument();
+    // Arriving once fetches once — the refetch on mount is a refetch, not
+    // a second load.
+    expect(detailCalls()).toBe(1);
+
+    // The agent's work lands: an annotation of its own, and the form
+    // marked as not submitted.
+    form = { ...fakeForm, notSubmitted: true };
+    detail = {
+      ...fakeDetail,
+      form: { ...fakeDetail.form, notSubmitted: true },
+      formAnnotations: [
+        {
+          id: 101,
+          domainAnnotationId: 50,
+          content: "the agent's note",
+          assign: false,
+          owner: { kind: "form", id: 11 },
+          createdAt: "2026-01-03T00:00:00Z",
+          updatedAt: "2026-01-03T00:00:00Z",
+        },
+      ],
+    };
+
+    // The reader goes to the list and comes back.
+    await act(async () => {
+      await router.navigate({
+        to: "/project/$projectCode/crf",
+        params: { projectCode: "abc" },
+      });
+    });
+    await act(async () => {
+      await router.navigate({
+        to: "/project/$projectCode/crf/$formId",
+        params: { projectCode: "abc", formId: "11" },
+      });
+    });
+
+    // The form now carries the agent's annotation and the agent's flag.
+    // It can know either of them only if it asked the server again — the
+    // cache still held the answers from the first arrival.
+    expect(await screen.findByText("the agent's note")).toBeInTheDocument();
+    expect(await screen.findByTestId("not-submitted-chip")).toBeInTheDocument();
+    expect(detailCalls()).toBe(2);
   });
 });

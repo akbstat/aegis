@@ -119,7 +119,7 @@ _Defined in_: `lib/crates/mission/src/domain/issue.rs`
 **Agent mission**:
 A unit of work the agent is set to do inside a project. It is named by its
 project, its **Agent mission kind** and its code, and it carries the
-**Mission summary** the agent wrote about it. It is stored, in the agent
+**Mission summary** of what the agent did on it. It is stored, in the agent
 crate — beside the **Conversation** the work happens in, because the two are
 one area of the domain.
 _Avoid_: Agent task, Agent job, Queue item
@@ -129,7 +129,10 @@ _Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`
 One try at an **Agent mission**: who did it, under which **Custom agent**, and
 in which **Conversation**. It comes into existence when the work starts, so an
 agent mission with no attempt is one nobody has begun. One owner holds one
-attempt on one agent mission.
+attempt on one agent mission. The owner is a person's code, or the reserved
+word `system` for the work the application does on its own — the desktop's
+**Agent mission controller** is the application, so the work it runs is the
+application's.
 _Avoid_: Worker, Runner — a worker is a person on a project team, and a
 runner is the thing that runs a turn
 _Defined in_: `lib/crates/agent/src/domain/agent_mission_attempt.rs`
@@ -145,7 +148,9 @@ _Defined in_: `lib/crates/agent/src/domain/agent_mission_kind.rs`
 
 **Mission summary**:
 The agent's own account of what it did on an **Agent mission**. It is absent
-while the work is still to be done, and it is written when the work is done.
+while the work is still to be done, and it is written — by the application,
+on its own behalf — when the **Agent mission attempt** that recorded the work
+ends.
 _Avoid_: Summary — that is the agent's account of the turns below a point on
 a branch; this one is the agent's account of what it did
 _Defined in_: `lib/crates/agent/src/domain/agent_mission.rs`

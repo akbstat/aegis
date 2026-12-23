@@ -8,7 +8,11 @@ import { AegisThemeProvider } from "@aegis/ui/theme";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import type { CrfForm, MissionViewResponse } from "../../../shared/api";
+import type {
+  AgentMissionViewResponse,
+  CrfForm,
+  MissionViewResponse,
+} from "../../../shared/api";
 import {
   computeNewFullOrder,
   matchesStatusFilter,
@@ -39,11 +43,11 @@ function renderPage(initialEntries: string[]) {
  * A variant of `renderPage` that hands back the query client, so a
  * test can invalidate a query the way a mutation does.
  */
-function renderPageWithClient(initialEntries: string[]) {
+async function renderPageWithClient(initialEntries: string[]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const result = renderWithFullRouter({
+  const result = await renderWithFullRouter({
     initialEntries,
     wrapper: ({ children }) => (
       <AegisThemeProvider>
@@ -66,7 +70,30 @@ const USER = {
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
-const PROJECT = {
+/**
+ * The project as the page reads it. Only the members matter here — the
+ * leader check reads them — so the fixture carries what it needs and no
+ * more.
+ */
+type MockProject = {
+  id: number;
+  code: string;
+  description: string;
+  members: {
+    leaders: { code: string; name: string }[];
+    workers: unknown[];
+  };
+  unblindMembers: {
+    leaders: { code: string; name: string }[];
+    workers: unknown[];
+  };
+  tags: unknown[];
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const PROJECT: MockProject = {
   id: 1,
   code: "abc",
   description: "",
@@ -76,6 +103,18 @@ const PROJECT = {
   active: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
+};
+
+/**
+ * The same project, with the signed-in user among its leaders.
+ *
+ * The page offers the agent-missions entry only to a leader, so a test
+ * that wants the control asks for this project.
+ */
+const LEADER_PROJECT: MockProject = {
+  ...PROJECT,
+  members: { leaders: [{ code: "u", name: "U" }], workers: [] },
+  unblindMembers: { leaders: [{ code: "u", name: "U" }], workers: [] },
 };
 
 function form(id: number, code: string, name: string, approved = false): CrfForm {
@@ -96,6 +135,14 @@ function form(id: number, code: string, name: string, approved = false): CrfForm
 function mockCrfListPage(options: {
   forms: CrfForm[];
   missions?: MissionViewResponse[] | Promise<MissionViewResponse[]>;
+  /** The agent missions the project already has. */
+  agentMissions?: AgentMissionViewResponse[];
+  /**
+   * The project as the page reads it. A project with no leaders, unless
+   * the test asks for `LEADER_PROJECT` — the page offers the
+   * agent-missions entry only to a leader.
+   */
+  project?: MockProject;
   /** Commands the page does not normally call, for the test's own ends. */
   extra?: CommandHandlers;
 }) {
@@ -107,7 +154,8 @@ function mockCrfListPage(options: {
     }),
     list_crf_forms_by_version: () => ({ forms: options.forms }),
     list_missions_by_project: () => options.missions ?? [],
-    get_project_by_code: () => PROJECT,
+    list_agent_missions_by_project: () => options.agentMissions ?? [],
+    get_project_by_code: () => options.project ?? PROJECT,
     ...options.extra,
   });
 }
@@ -310,7 +358,9 @@ describe("the Involved filter", () => {
       get_project_by_code: () => PROJECT,
     });
 
-    const { client } = renderPageWithClient(["/project/abc/crf?versionId=7"]);
+    const { client } = await renderPageWithClient([
+      "/project/abc/crf?versionId=7",
+    ]);
 
     await screen.findByText("Adverse Events");
 
@@ -700,23 +750,25 @@ describe("the search box", () => {
 });
 
 describe("the agent missions control", () => {
-  it("asks the desktop to create only the missions that do not exist yet", async () => {
+  /** An agent mission the project already holds. */
+  const agentMission = (missionCode: string): AgentMissionViewResponse => ({
+    id: "11111111-1111-4111-8111-111111111111",
+    projectCode: "abc",
+    missionKind: "crf",
+    missionCode,
+    missionSummary: null,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  });
+
+  it("asks the desktop to create only the agent missions that do not exist yet", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events"), form(12, "VS", "Vital Signs")],
-      // The project already has a mission for AE, but not for VS.
-      missions: [
-        {
-          id: 1,
-          projectCode: "abc",
-          missionKind: "crf",
-          missionCode: "AE",
-          assignees: [],
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
+      // The project already has an agent mission for AE, but not for VS.
+      agentMissions: [agentMission("AE")],
+      project: LEADER_PROJECT,
       extra: {
-        batch_create_missions: () => [],
+        batch_create_agent_missions: () => [],
       },
     });
 
@@ -725,21 +777,25 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
-        projectCode: "abc",
-        missionKind: "crf",
-        missionCodes: ["VS"],
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_agent_missions", {
+        body: {
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCodes: ["VS"],
+        },
       });
     });
   });
 
   it("covers the forms of the project's other versions too", async () => {
-    // The mission is the project's, and it is named by a form's code: the
-    // second version's form has a mission of its own to have.
+    // The agent mission is the project's, and it is named by a form's code:
+    // the second version's form has a mission of its own to have.
     mockCommands({
       is_logged_in: () => true,
       current_user: () => USER,
@@ -756,8 +812,9 @@ describe("the agent missions control", () => {
             : [form(11, "AE", "Adverse Events")],
       }),
       list_missions_by_project: () => [],
-      get_project_by_code: () => PROJECT,
-      batch_create_missions: () => [],
+      list_agent_missions_by_project: () => [],
+      get_project_by_code: () => LEADER_PROJECT,
+      batch_create_agent_missions: () => [],
     });
 
     renderPage(["/project/abc/crf?versionId=7"]);
@@ -765,36 +822,30 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     await waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
-        projectCode: "abc",
-        missionKind: "crf",
-        missionCodes: ["AE", "LB"],
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_agent_missions", {
+        body: {
+          projectCode: "abc",
+          missionKind: "crf",
+          missionCodes: ["AE", "LB"],
+        },
       });
     });
   });
 
-  it("asks for nothing when every form already has a mission", async () => {
+  it("asks for nothing when every form already has an agent mission", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
-      // The project already has a mission for AE.
-      missions: [
-        {
-          id: 1,
-          projectCode: "abc",
-          missionKind: "crf",
-          missionCode: "AE",
-          assignees: [],
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
+      // The project already has an agent mission for AE.
+      agentMissions: [agentMission("AE")],
+      project: LEADER_PROJECT,
       extra: {
-        batch_create_missions: () => [],
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => [],
       },
     });
 
@@ -803,12 +854,14 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     // The desktop is not asked to create a batch that would be empty.
     expect(mockInvoke).not.toHaveBeenCalledWith(
-      "batch_create_missions",
+      "batch_create_agent_missions",
       expect.anything(),
     );
 
@@ -827,9 +880,9 @@ describe("the agent missions control", () => {
 
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
+      project: LEADER_PROJECT,
       extra: {
-        batch_create_missions: () => creating.then(() => []),
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => creating.then(() => []),
       },
     });
 
@@ -838,7 +891,9 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     expect(await screen.findByText("Agent missions")).toBeInTheDocument();
@@ -852,19 +907,9 @@ describe("the agent missions control", () => {
   it("opens the agent mission page once the missions are made", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
+      project: LEADER_PROJECT,
       extra: {
-        batch_create_missions: () => [
-          {
-            id: 1,
-            projectCode: "abc",
-            missionKind: "crf",
-            missionCode: "AE",
-            assignees: [],
-            createdAt: "",
-            updatedAt: "",
-          },
-        ],
-        list_agent_missions: () => [],
+        batch_create_agent_missions: () => [agentMission("AE")],
       },
     });
 
@@ -873,7 +918,9 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     // The dialog closes by itself and the page goes to the missions.
@@ -886,8 +933,9 @@ describe("the agent missions control", () => {
   it("keeps the dialog open when the creation fails", async () => {
     mockCrfListPage({
       forms: [form(11, "AE", "Adverse Events")],
+      project: LEADER_PROJECT,
       extra: {
-        batch_create_missions: () => {
+        batch_create_agent_missions: () => {
           throw httpError(
             500,
             "server_error",
@@ -902,7 +950,9 @@ describe("the agent missions control", () => {
     await screen.findByText("Adverse Events");
 
     await userEvent.click(
-      screen.getByRole("button", { name: /send the forms to the agent/i }),
+      await screen.findByRole("button", {
+        name: /send the forms to the agent/i,
+      }),
     );
 
     // The failure is there to be read, and the page has not changed.
@@ -910,6 +960,46 @@ describe("the agent missions control", () => {
       await screen.findByText(/the server could not create the missions/i),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/project/abc/crf");
+  });
+
+  it("is not offered to a user who does not lead the project", async () => {
+    // The work is the application's, and the server's rules leave it to
+    // a leader of the project — so the entry is not offered to anyone
+    // else. The default project has no leaders.
+    //
+    // The signed-in user is held back so the test can see both moments:
+    // the page's answer is unknown, and the page's answer is no.
+    let releaseUser: () => void = () => {};
+    const userRead = new Promise<typeof USER>((resolve) => {
+      releaseUser = () => resolve(USER);
+    });
+
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      extra: { current_user: () => userRead },
+    });
+
+    renderPage(["/project/abc/crf?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    // The user has not arrived, so the page does not yet know who leads
+    // the project — and the control is offered to nobody, the same as
+    // the create-version affordance beside it.
+    expect(
+      screen.queryByRole("button", { name: /send the forms to the agent/i }),
+    ).not.toBeInTheDocument();
+
+    // Now the user arrives, and the page reads the project.
+    await act(async () => {
+      releaseUser();
+      await userRead;
+    });
+
+    // The page knows now, and the answer is no.
+    expect(
+      screen.queryByRole("button", { name: /send the forms to the agent/i }),
+    ).not.toBeInTheDocument();
   });
 });
 

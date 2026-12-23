@@ -4,15 +4,17 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   AgentChatInput,
   AgentChatResult,
-  AgentMissionView,
-  AgentNoteSummaryViewResponse,
-  AgentNoteViewResponse,
+  AgentMissionAttemptViewResponse,
+  AgentMissionKind,
+  AgentMissionRow,
+  AgentMissionViewResponse,
   AgentSubscriptionEvent,
   Annotation,
   AnnotationListResponse,
   AppendCommentInput,
   AssigneeDataArg,
   AssigneeViewResponse,
+  BatchCreateAgentMissionsInput,
   CodeItemListQuery,
   CodeItemListResponse,
   CodeItemView,
@@ -29,7 +31,8 @@ import type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
-  CreateAgentNoteInput,
+  CreateAgentMissionAttemptInput,
+  CreateAgentMissionInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
@@ -91,6 +94,7 @@ import type {
   UpdateCredentialBody,
   UpdateCustomAgentBody,
   UpdateRegisteredToolBody,
+  UpdateAgentMissionSummaryInput,
   UpdateCodeListInput,
   UpdateCrfFormInput,
   UpdateCrfItemInput,
@@ -761,44 +765,94 @@ export const api = {
       missionCodes,
     }),
 
-  // mission agent notes
-  listAgentNotesByMission: (
-    missionId: number,
-  ): Promise<AgentNoteSummaryViewResponse[]> =>
-    call<AgentNoteSummaryViewResponse[]>("list_agent_notes_by_mission", {
-      missionId,
-    }),
-  createAgentNote: (
-    missionId: number,
-    body: CreateAgentNoteInput,
-  ): Promise<AgentNoteViewResponse> =>
-    call<AgentNoteViewResponse>("create_agent_note", {
-      missionId,
-      body: { ...body },
-    }),
-
   // agent missions
   listAgentMissions: (
     projectCode: string,
-    missionKind: MissionKind,
-  ): Promise<AgentMissionView[]> =>
-    call<AgentMissionView[]>("list_agent_missions", {
+    missionKind: AgentMissionKind,
+  ): Promise<AgentMissionRow[]> =>
+    call<AgentMissionRow[]>("list_agent_missions", {
       projectCode,
       missionKind,
     }),
-  startAgentMission: (missionId: number): Promise<void> =>
-    call<void>("start_agent_mission", { missionId }),
+  startAgentMission: (agentMissionId: string): Promise<void> =>
+    call<void>("start_agent_mission", { agentMissionId }),
   startAgentMissions: (
     projectCode: string,
-    missionKind: MissionKind,
+    missionKind: AgentMissionKind,
   ): Promise<number> =>
     call<number>("start_agent_missions", {
       projectCode,
       missionKind,
     }),
-  interruptAgentMission: (missionId: number): Promise<boolean> =>
-    call<boolean>("interrupt_agent_mission", { missionId }),
+  interruptAgentMission: (agentMissionId: string): Promise<boolean> =>
+    call<boolean>("interrupt_agent_mission", { agentMissionId }),
   stopAgentMissions: (): Promise<void> => call<void>("stop_agent_missions"),
+
+  // agent mission resource
+  listAgentMissionsByProject: (
+    projectCode: string,
+    kind?: AgentMissionKind,
+  ): Promise<AgentMissionViewResponse[]> =>
+    call<AgentMissionViewResponse[]>("list_agent_missions_by_project", {
+      projectCode,
+      kind,
+    }),
+  getAgentMission: (id: string): Promise<AgentMissionViewResponse> =>
+    call<AgentMissionViewResponse>("get_agent_mission", { id }),
+  getAgentMissionByNaturalKey: (
+    projectCode: string,
+    kind: AgentMissionKind,
+    missionCode: string,
+  ): Promise<AgentMissionViewResponse> =>
+    call<AgentMissionViewResponse>("get_agent_mission_by_natural_key", {
+      projectCode,
+      kind,
+      missionCode,
+    }),
+  createAgentMission: (
+    body: CreateAgentMissionInput,
+  ): Promise<AgentMissionViewResponse> =>
+    call<AgentMissionViewResponse>("create_agent_mission", {
+      body: { ...body },
+    }),
+  batchCreateAgentMissions: (
+    body: BatchCreateAgentMissionsInput,
+  ): Promise<AgentMissionViewResponse[]> =>
+    call<AgentMissionViewResponse[]>("batch_create_agent_missions", {
+      body: { ...body },
+    }),
+  updateAgentMissionSummary: (
+    id: string,
+    body: UpdateAgentMissionSummaryInput,
+  ): Promise<AgentMissionViewResponse> =>
+    call<AgentMissionViewResponse>("update_agent_mission_summary", {
+      id,
+      body: { ...body },
+    }),
+  deleteAgentMission: (id: string): Promise<void> =>
+    call<void>("delete_agent_mission", { id }),
+  createAgentMissionAttempt: (
+    agentMissionId: string,
+    body: CreateAgentMissionAttemptInput,
+  ): Promise<AgentMissionAttemptViewResponse> =>
+    call<AgentMissionAttemptViewResponse>("create_agent_mission_attempt", {
+      agentMissionId,
+      body: { ...body },
+    }),
+  listAgentMissionAttempts: (
+    agentMissionId: string,
+  ): Promise<AgentMissionAttemptViewResponse[]> =>
+    call<AgentMissionAttemptViewResponse[]>("list_agent_mission_attempts", {
+      agentMissionId,
+    }),
+  getAgentMissionAttempt: (
+    attemptId: string,
+  ): Promise<AgentMissionAttemptViewResponse> =>
+    call<AgentMissionAttemptViewResponse>("get_agent_mission_attempt", {
+      attemptId,
+    }),
+  deleteAgentMissionAttempt: (attemptId: string): Promise<void> =>
+    call<void>("delete_agent_mission_attempt", { attemptId }),
 
   // mission issues
   listIssuesByMission: (
@@ -889,9 +943,10 @@ export type {
   AgentChatInput,
   AgentChatResult,
   AgentMissionState,
-  AgentMissionView,
-  AgentNoteSummaryViewResponse,
-  AgentNoteViewResponse,
+  AgentMissionAttemptViewResponse,
+  AgentMissionKind,
+  AgentMissionRow,
+  AgentMissionViewResponse,
   AgentSubscriptionEvent,
   PartData,
   RunningTurnView,
@@ -901,6 +956,7 @@ export type {
   AssigneeDataArg,
   AssigneeViewResponse,
   AnnotationOwner,
+  BatchCreateAgentMissionsInput,
   CodeItemListQuery,
   CodeItemListResponse,
   CodeItemView,
@@ -916,7 +972,8 @@ export type {
   CreateIssueInput,
   CreateCrfFormInput,
   CreateDomainAnnotationInput,
-  CreateAgentNoteInput,
+  CreateAgentMissionAttemptInput,
+  CreateAgentMissionInput,
   CreateMissionInput,
   CreateProjectBranchInput,
   CreateProjectInput,
@@ -934,6 +991,7 @@ export type {
   RegisteredToolView,
   UpdateCustomAgentBody,
   UpdateRegisteredToolBody,
+  UpdateAgentMissionSummaryInput,
   CrfEdcType,
   CrfForm,
   CrfFormDetail,

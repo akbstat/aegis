@@ -212,8 +212,10 @@ export const zhCN = {
 
   'agentMission.title': '智能体任务',
   'agentMission.kind.crf': 'CRF',
-  'agentMission.kind.sdtm': 'SDTM',
-  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.sdtm_spec': 'SDTM 规范',
+  'agentMission.kind.sdtm_programming': 'SDTM 程序',
+  'agentMission.kind.adam_spec': 'ADaM 规范',
+  'agentMission.kind.adam_programming': 'ADaM 程序',
   'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': '暂无任务',
   'agentMission.list.loadFailed': '加载任务失败：{message}',
@@ -228,6 +230,8 @@ export const zhCN = {
   'agentMission.stopAll': '全部停止',
   'agentMission.conversation.noMission': '选择一个任务，查看智能体与它对话的记录。',
   'agentMission.conversation.notStarted': '该智能体任务尚未开始。',
+  'agentMission.error.mayNotRun': '运行智能体任务需要 Root 或管理员用户：这项工作属于应用本身。',
+  'agentMission.error.mayNotLead': '运行智能体任务需要该项目的负责人：这项工作属于应用本身。',
 
   'agent.credential.title': '智能体凭据',
   'agent.credential.empty': '暂无凭据',

@@ -14,23 +14,23 @@ import {
 } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 
-import type { AgentMissionView } from "../../../shared/api";
+import type { AgentMissionRow } from "../../../shared/api";
 
 import { AgentMissionStateIndicator } from "./AgentMissionStateIndicator";
 
 export interface AgentMissionListProps {
   /** The missions to list. */
-  rows: AgentMissionView[];
+  rows: AgentMissionRow[];
   /** Whether the list is being read. */
   loading: boolean;
   /** The mission that is selected, if one is. */
-  selectedId?: number | null;
+  selectedId?: string | null;
   /** The mission was selected. */
-  onSelect?: (mission: AgentMissionView) => void;
+  onSelect?: (mission: AgentMissionRow) => void;
   /** The mission is to be started. */
-  onStart?: (mission: AgentMissionView) => void;
+  onStart?: (mission: AgentMissionRow) => void;
   /** The mission is to be interrupted. */
-  onInterrupt?: (mission: AgentMissionView) => void;
+  onInterrupt?: (mission: AgentMissionRow) => void;
 }
 
 /**

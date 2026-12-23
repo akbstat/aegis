@@ -220,8 +220,10 @@ export const en = {
 
   'agentMission.title': 'Agent missions',
   'agentMission.kind.crf': 'CRF',
-  'agentMission.kind.sdtm': 'SDTM',
-  'agentMission.kind.adam': 'ADaM',
+  'agentMission.kind.sdtm_spec': 'SDTM specification',
+  'agentMission.kind.sdtm_programming': 'SDTM programming',
+  'agentMission.kind.adam_spec': 'ADaM specification',
+  'agentMission.kind.adam_programming': 'ADaM programming',
   'agentMission.kind.tfl': 'TFL',
   'agentMission.list.empty': 'No missions yet',
   'agentMission.list.loadFailed': 'Failed to load the missions: {message}',
@@ -238,6 +240,10 @@ export const en = {
     'Select a mission to read the conversation the agent had about it.',
   'agentMission.conversation.notStarted':
     'The agent mission has not started yet.',
+  'agentMission.error.mayNotRun':
+    "Running an agent mission needs a root or admin user: the work is the application's.",
+  'agentMission.error.mayNotLead':
+    "Running an agent mission needs a leader of this project: the work is the application's.",
 
   'agent.credential.title': 'Agent credentials',
   'agent.credential.empty': 'No credentials yet',

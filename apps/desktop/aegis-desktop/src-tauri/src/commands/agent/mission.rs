@@ -6,17 +6,18 @@
 //! still a shim — it builds the request context and delegates.
 
 use tracing::Instrument;
+use uuid::Uuid;
 
-use crate::agent::mission::{self, AgentMissionController, AgentMissionView};
-use crate::commands::mission::parse_kind;
+use crate::agent::mission::{self, AgentMissionController, AgentMissionRow};
+use crate::commands::agent::agent_mission::parse_agent_mission_kind;
+use crate::http::agent::agent_mission::AgentMissionKind;
 use crate::http::client::TRACE_ID;
 use crate::http::dto::ApiError;
-use crate::http::mission::MissionKind;
 use crate::state::{Caller, RequestContext, SharedAppState};
 
 /// The missions of a project and a kind, with the state of each.
 ///
-/// The state is read from what the controller knows and from the notes
+/// The state is read from what the controller knows and from the summary
 /// the missions carry, so the list tells the user which missions the
 /// agent has worked on, which it is working on, and which it has yet to
 /// reach.
@@ -26,7 +27,7 @@ pub async fn list_agent_missions(
     controller: tauri::State<'_, AgentMissionController>,
     project_code: String,
     mission_kind: String,
-) -> Result<Vec<AgentMissionView>, ApiError> {
+) -> Result<Vec<AgentMissionRow>, ApiError> {
     let req_ctx = RequestContext {
         trace_id: app_state.trace_id_generator().client_side(),
         caller: Caller::User,
@@ -48,7 +49,7 @@ pub async fn list_agent_missions_impl(
     req_ctx: &RequestContext,
     project_code: String,
     mission_kind: String,
-) -> Result<Vec<AgentMissionView>, ApiError> {
+) -> Result<Vec<AgentMissionRow>, ApiError> {
     let span = tracing::info_span!(
         "command",
         trace_id = %req_ctx.trace_id,
@@ -59,7 +60,7 @@ pub async fn list_agent_missions_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                let kind: MissionKind = parse_kind(&mission_kind)?;
+                let kind: AgentMissionKind = parse_agent_mission_kind(&mission_kind)?;
                 mission::list(app_state, controller, &project_code, kind).await
             })
             .await;
@@ -75,19 +76,25 @@ pub async fn list_agent_missions_impl(
 
 /// Start one mission: put it in the controller's queue.
 ///
-/// The mission runs when the controller reaches it. The queue is first in,
-/// first out, and the missions run one at a time by default.
+/// The mission runs when the controller reaches it. The queue is first
+/// in, first out, and the missions run one at a time by default.
 #[tauri::command]
 pub async fn start_agent_mission(
     app_state: tauri::State<'_, SharedAppState>,
     controller: tauri::State<'_, AgentMissionController>,
-    mission_id: i64,
+    agent_mission_id: Uuid,
 ) -> Result<(), ApiError> {
     let req_ctx = RequestContext {
         trace_id: app_state.trace_id_generator().client_side(),
         caller: Caller::User,
     };
-    start_agent_mission_impl(app_state.inner(), controller.inner(), &req_ctx, mission_id).await
+    start_agent_mission_impl(
+        app_state.inner(),
+        controller.inner(),
+        &req_ctx,
+        agent_mission_id,
+    )
+    .await
 }
 
 /// The start, without the command's shell around it.
@@ -95,7 +102,7 @@ pub async fn start_agent_mission_impl(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     req_ctx: &RequestContext,
-    mission_id: i64,
+    agent_mission_id: Uuid,
 ) -> Result<(), ApiError> {
     let span = tracing::info_span!(
         "command",
@@ -107,7 +114,7 @@ pub async fn start_agent_mission_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                mission::start(app_state, controller, mission_id).await
+                mission::start(app_state, controller, agent_mission_id).await
             })
             .await;
         match &result {
@@ -162,7 +169,7 @@ pub async fn start_agent_missions_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                let kind: MissionKind = parse_kind(&mission_kind)?;
+                let kind: AgentMissionKind = parse_agent_mission_kind(&mission_kind)?;
                 mission::start_unstarted(app_state, controller, &project_code, kind).await
             })
             .await;
@@ -178,20 +185,26 @@ pub async fn start_agent_missions_impl(
 
 /// Interrupt the mission that is running.
 ///
-/// The mission is dropped: it leaves no note, and the next mission in the
-/// queue starts. The command answers with whether there was anything to
-/// interrupt.
+/// The mission is dropped: it leaves nothing behind, and the next mission
+/// in the queue starts. The command answers with whether there was
+/// anything to interrupt.
 #[tauri::command]
 pub async fn interrupt_agent_mission(
     app_state: tauri::State<'_, SharedAppState>,
     controller: tauri::State<'_, AgentMissionController>,
-    mission_id: i64,
+    agent_mission_id: Uuid,
 ) -> Result<bool, ApiError> {
     let req_ctx = RequestContext {
         trace_id: app_state.trace_id_generator().client_side(),
         caller: Caller::User,
     };
-    interrupt_agent_mission_impl(app_state.inner(), controller.inner(), &req_ctx, mission_id).await
+    interrupt_agent_mission_impl(
+        app_state.inner(),
+        controller.inner(),
+        &req_ctx,
+        agent_mission_id,
+    )
+    .await
 }
 
 /// The interrupt, without the command's shell around it.
@@ -199,7 +212,7 @@ pub async fn interrupt_agent_mission_impl(
     _app_state: &SharedAppState,
     controller: &AgentMissionController,
     req_ctx: &RequestContext,
-    mission_id: i64,
+    agent_mission_id: Uuid,
 ) -> Result<bool, ApiError> {
     let span = tracing::info_span!(
         "command",
@@ -211,7 +224,7 @@ pub async fn interrupt_agent_mission_impl(
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
-                Ok(controller.interrupt(mission_id))
+                Ok(controller.interrupt(agent_mission_id))
             })
             .await;
         match &result {
@@ -278,9 +291,9 @@ mod tests {
     /// The invoke payload keys each command expects.
     const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
         ("list_agent_missions", &["projectCode", "missionKind"]),
-        ("start_agent_mission", &["missionId"]),
+        ("start_agent_mission", &["agentMissionId"]),
         ("start_agent_missions", &["projectCode", "missionKind"]),
-        ("interrupt_agent_mission", &["missionId"]),
+        ("interrupt_agent_mission", &["agentMissionId"]),
         ("stop_agent_missions", &[]),
     ];
 

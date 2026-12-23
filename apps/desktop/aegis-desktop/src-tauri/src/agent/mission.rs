@@ -1,16 +1,17 @@
 //! The agent mission: the mission, the custom agent that runs it, and
 //! the prompt that starts it.
 //!
-//! An agent mission is the desktop's own work item. Nothing stores it:
-//! the desktop assembles it when it enqueues the work and lets it go when
-//! the mission is done. What survives is the mission row and the mission
-//! agent note that names the conversation the agent worked in.
+//! An agent mission is the work the agent is set to do inside a project.
+//! It is stored, in the agent crate, beside the conversation the work
+//! happens in: it is named by its project, its kind and its code, and it
+//! carries the summary the agent wrote about it.
 //!
-//! The custom agent that runs a mission is the server's record: it is
-//! fetched by its code. The desktop never creates one — a custom agent
-//! is the admin's to configure — so a mission that needs one that is not
-//! there is told so. The prompt that starts the work comes from the
-//! mission's kind — the CRF annotator is told which form to annotate.
+//! What the desktop owns is the *run* of that work. The controller
+//! assembles the run when it enqueues the work and lets it go when the
+//! mission is done. A run records an attempt — the record of work
+//! actually done — as soon as the conversation exists, and writes the
+//! mission's summary when the turn ends. An interrupted run leaves
+//! nothing behind: the attempt is removed and no summary is written.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -20,23 +21,37 @@ use uuid::Uuid;
 use agent_runner::AgentEvent;
 use serde::Serialize;
 use tokio::sync::{watch, Notify};
+use tokio::task::JoinHandle;
 
+use crate::http::agent::agent_mission::{
+    self, AgentMissionKind, AgentMissionViewResponse, CreateAgentMissionAttemptRequest,
+    UpdateAgentMissionSummaryRequest,
+};
 use crate::http::agent::custom_agent::{self, CustomAgentViewResponse};
-use crate::http::client::HttpClient;
 use crate::http::crf::form;
 use crate::http::crf::version;
-use crate::http::dto::ApiError;
-use crate::http::mission::{
-    create_agent_note, get_agent_note_by_id, get_by_id, list_agent_notes_by_mission,
-    list_by_project, AgentNoteSummaryViewResponse, AgentNoteViewResponse, CreateAgentNoteRequest,
-    MissionKind, MissionViewResponse,
-};
+use crate::http::dto::{ApiError, Role};
+use crate::http::project;
 use crate::state::SharedAppState;
+use crate::system::jwt_claims;
 
 use super::turn::{self, TurnRequest};
 
+/// The attempt a run records, and the task that records it.
+///
+/// The turn's sink cannot wait, so the attempt is recorded in the
+/// background and awaited once the turn has ended.
+type RecordedAttempt = Arc<Mutex<Option<JoinHandle<Result<Uuid, ApiError>>>>>;
+
 /// The custom agent that annotates a CRF form.
 pub const CRF_ANNOTATOR: &str = "crf-annotator";
+
+/// The owner an attempt carries when the work is the application's.
+///
+/// The person who pressed start asked for the work; the desktop's
+/// controller did it, on the application's own behalf, and the record
+/// says so. See ADR 0026.
+pub const SYSTEM_OWNER: &str = "system";
 
 /// The custom agent that runs a mission of a kind, and the prompt that
 /// starts the work.
@@ -47,16 +62,20 @@ pub struct MissionAgent {
     pub prompt: &'static str,
 }
 
-/// The agent of each mission kind.
+/// The agent of each agent mission kind.
 ///
 /// A kind with no agent is a kind the agent does not work on yet.
-pub fn agent_of(kind: MissionKind) -> Option<MissionAgent> {
+pub fn agent_of(kind: AgentMissionKind) -> Option<MissionAgent> {
     match kind {
-        MissionKind::Crf => Some(MissionAgent {
+        AgentMissionKind::Crf => Some(MissionAgent {
             custom_agent_code: CRF_ANNOTATOR,
             prompt: "Please annotate crf form with form id {id}",
         }),
-        MissionKind::Sdtm | MissionKind::Adam | MissionKind::Tfl => None,
+        AgentMissionKind::SdtmSpec
+        | AgentMissionKind::SdtmProgramming
+        | AgentMissionKind::AdamSpec
+        | AgentMissionKind::AdamProgramming
+        | AgentMissionKind::Tfl => None,
     }
 }
 
@@ -90,17 +109,22 @@ pub enum MissionEnding {
 pub struct MissionRun {
     /// The conversation the agent worked in.
     pub conversation_id: Uuid,
-    /// The note the mission is to be left with.
+    /// The attempt the run recorded, when it recorded one.
+    ///
+    /// `None` when the turn was stopped before the conversation was
+    /// opened, or when the server refused the attempt.
+    pub attempt_id: Option<Uuid>,
+    /// The account the mission is to be left with.
     ///
     /// `None` when the mission was stopped: a dropped mission leaves
     /// nothing behind.
-    pub note: Option<String>,
+    pub summary: Option<String>,
     /// How the turn ended.
     pub ending: MissionEnding,
 }
 
 /// How a mission's work stands, as the controller knows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MissionPhase {
     /// The mission is in the queue.
     Queued,
@@ -127,11 +151,11 @@ pub struct MissionRecord {
     /// How the work stands.
     pub phase: MissionPhase,
     /// Why the mission could not be worked on, when it could not be run
-    /// at all. A mission the agent worked on and failed leaves a note
+    /// at all. A mission the agent worked on and failed leaves a summary
     /// that says so, and has no failure of its own.
     pub failure: Option<String>,
-    /// The note the mission was left with, when it has one.
-    pub note: Option<String>,
+    /// The account the mission was left with, when it has one.
+    pub summary: Option<String>,
 }
 
 /// How a mission's work stands, as the list shows it.
@@ -153,28 +177,25 @@ pub enum AgentMissionState {
 /// One mission in the agent mission list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentMissionView {
+pub struct AgentMissionRow {
     /// The mission's identifier.
-    pub id: i64,
+    pub id: Uuid,
     /// The mission's code.
     pub mission_code: String,
     /// How the mission's work stands.
     pub state: AgentMissionState,
-    /// The conversation the agent worked in, when the mission has one.
-    pub conversation_id: Option<String>,
     /// Why the mission could not be worked on, when it could not be run
     /// at all.
     pub failure: Option<String>,
-    /// The agent's own account of what it did, when the mission was left
-    /// with a note.
-    pub note: Option<String>,
+    /// The account the mission was left with, when it has one.
+    pub summary: Option<String>,
 }
 
 /// The missions of a project and a kind, with the state of each.
 ///
-/// The state is read from what the controller knows and from the notes
+/// The state is read from what the controller knows and from the summary
 /// the missions carry. The controller's own record is the live truth: it
-/// knows what it is working on and how the work ended. A note is the
+/// knows what it is working on and how the work ended. A summary is the
 /// durable truth: the agent left one, so it worked on the mission.
 ///
 /// A kind the agent does not work on has no missions to show: the page
@@ -183,37 +204,29 @@ pub async fn list(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     project_code: &str,
-    kind: MissionKind,
-) -> Result<Vec<AgentMissionView>, ApiError> {
+    kind: AgentMissionKind,
+) -> Result<Vec<AgentMissionRow>, ApiError> {
     if agent_of(kind).is_none() {
         return Err(no_agent_for_kind());
     }
-    let client = app_state.http_client();
-    let missions = list_by_project(client, project_code, Some(kind)).await?;
-    let mut views = Vec::with_capacity(missions.len());
-    for mission in missions {
-        let notes = list_agent_notes_by_mission(client, mission.id).await?;
-        let (state, note) = state_of(controller, client, mission.id, &notes).await?;
+    let missions =
+        agent_mission::list_by_project(app_state.http_client(), project_code, Some(kind)).await?;
+    let mut rows = Vec::with_capacity(missions.len());
+    for mission in &missions {
+        // The controller's record is read once: it holds the state, the
+        // failure and the account, and the queue's lock is taken once for
+        // all three.
         let record = controller.record_of(mission.id);
-        let conversation_id = notes
-            .first()
-            .map(|note| note.conversation_id.to_string())
-            .or_else(|| {
-                record
-                    .as_ref()
-                    .and_then(|record| record.conversation_id)
-                    .map(|id| id.to_string())
-            });
-        views.push(AgentMissionView {
+        let (state, summary) = state_of(record.as_ref(), mission);
+        rows.push(AgentMissionRow {
             id: mission.id,
-            mission_code: mission.mission_code,
+            mission_code: mission.mission_code.clone(),
             state,
-            conversation_id,
             failure: record.and_then(|record| record.failure),
-            note,
+            summary,
         });
     }
-    Ok(views)
+    Ok(rows)
 }
 
 /// Put one mission into the controller's queue.
@@ -224,10 +237,14 @@ pub async fn list(
 pub async fn start(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
-    mission_id: i64,
+    agent_mission_id: Uuid,
 ) -> Result<(), ApiError> {
-    let mission = get_by_id(app_state.http_client(), mission_id).await?;
+    let mission = agent_mission::get_by_id(app_state.http_client(), agent_mission_id).await?;
     let agent = agent_of(mission.mission_kind).ok_or_else(no_agent_for_kind)?;
+    // The work is the application's, and the server's rules say who may
+    // record it. The run is refused at the press, before anything is
+    // queued, so that the work is never done and then forgotten.
+    ensure_may_run(app_state, &mission.project_code).await?;
     // The custom agent is checked before the mission is queued: the
     // user is told at once that it is not there, rather than the
     // mission failing in the background.
@@ -239,31 +256,33 @@ pub async fn start(
 /// Put every mission of a project and a kind that has not been started
 /// into the controller's queue, and say how many there were.
 ///
-/// A mission the agent has not worked on is one it has left no note on:
-/// the note is the record that it worked on the mission. A mission that
+/// A mission the agent has worked on is one it has left a summary on: the
+/// summary is the record that it worked on the mission. A mission that
 /// was stopped was dropped — it left nothing behind — so it is started
 /// again rather than left for the user to start by hand.
 ///
 /// A mission the controller is already working on is left alone: it has
 /// been started, and queueing it again would run it twice.
 ///
-/// The custom agent is checked once for the kind: a run that could not
-/// work at all is refused whole, rather than every mission failing the
-/// same way.
+/// The run is refused whole, rather than every mission failing the same
+/// way: a run that could not work at all is never queued.
 pub async fn start_unstarted(
     app_state: &SharedAppState,
     controller: &AgentMissionController,
     project_code: &str,
-    kind: MissionKind,
+    kind: AgentMissionKind,
 ) -> Result<usize, ApiError> {
     let agent = agent_of(kind).ok_or_else(no_agent_for_kind)?;
+    // The work is the application's, and the server's rules say who may
+    // record it. The run is refused whole, rather than every mission
+    // failing the same way.
+    ensure_may_run(app_state, project_code).await?;
     resolve_custom_agent(app_state, agent.custom_agent_code).await?;
-    let client = app_state.http_client();
-    let missions = list_by_project(client, project_code, Some(kind)).await?;
+    let missions =
+        agent_mission::list_by_project(app_state.http_client(), project_code, Some(kind)).await?;
     let mut started = 0;
     for mission in missions {
-        let notes = list_agent_notes_by_mission(client, mission.id).await?;
-        if !notes.is_empty() {
+        if mission.mission_summary.is_some() {
             continue;
         }
         if controller.enqueue(mission) {
@@ -273,22 +292,21 @@ pub async fn start_unstarted(
     Ok(started)
 }
 
-/// How the mission's work stands, and the note it was left with.
+/// How the mission's work stands, and the account it carries.
 ///
 /// The controller's record is the live truth. A mission it does not know
-/// is read from its notes: no note means the agent never worked on it,
-/// and a note means it did — and the note's own wording tells a finished
-/// mission from a failed one.
+/// is read from the server: a summary means the work is done or failed,
+/// told by the wording, and no summary means it has not been started.
 ///
-/// The note's content is the agent's own account of what it did, and it
-/// is read here because the state is read from it anyway.
-async fn state_of(
-    controller: &AgentMissionController,
-    client: &HttpClient,
-    mission_id: i64,
-    notes: &[AgentNoteSummaryViewResponse],
-) -> Result<(AgentMissionState, Option<String>), ApiError> {
-    if let Some(record) = controller.record_of(mission_id) {
+/// That last collapse is the one the mission agent note made too: a
+/// mission that was begun but never finished reads as not started,
+/// because there is no sixth state for it and because the next run
+/// clears the attempt it replaces anyway.
+fn state_of(
+    record: Option<&MissionRecord>,
+    mission: &AgentMissionViewResponse,
+) -> (AgentMissionState, Option<String>) {
+    if let Some(record) = record {
         let state = match record.phase {
             MissionPhase::Queued => AgentMissionState::Queued,
             MissionPhase::Running => AgentMissionState::Running,
@@ -298,28 +316,25 @@ async fn state_of(
             // behind, so it has not been started.
             MissionPhase::Cancelled => AgentMissionState::NotStarted,
         };
-        return Ok((state, record.note));
+        return (state, record.summary.clone());
     }
-    let Some(note) = notes.first() else {
-        return Ok((AgentMissionState::NotStarted, None));
-    };
-    let note = get_agent_note_by_id(client, note.id).await?;
-    let state = if note_failed(&note.content) {
-        AgentMissionState::Failed
-    } else {
-        AgentMissionState::Done
-    };
-    Ok((state, Some(note.content)))
+    match &mission.mission_summary {
+        Some(summary) if summary_failed(summary) => {
+            (AgentMissionState::Failed, Some(summary.clone()))
+        }
+        Some(summary) => (AgentMissionState::Done, Some(summary.clone())),
+        None => (AgentMissionState::NotStarted, None),
+    }
 }
 
-/// Whether a note's wording says the agent failed.
+/// Whether the summary's wording says the agent failed.
 ///
-/// The wording is the desktop's own — the desktop writes the note — so
-/// the desktop is the one that reads it. A finished mission's note begins
-/// with the custom agent's code and a colon; a failed one's says the
-/// custom agent failed.
-fn note_failed(content: &str) -> bool {
-    match content.split_once(':') {
+/// The wording is the desktop's own — the desktop writes the summary —
+/// so the desktop is the one that reads it. A finished mission's summary
+/// begins with the custom agent's code and a colon; a failed one's says
+/// the custom agent failed.
+fn summary_failed(summary: &str) -> bool {
+    match summary.split_once(':') {
         Some((head, _)) => head.trim_end().ends_with(" failed"),
         None => false,
     }
@@ -329,16 +344,17 @@ fn note_failed(content: &str) -> bool {
 /// leave the mission with the agent's account of what it did.
 ///
 /// The custom agent's preamble becomes the conversation's own prompt, and
-/// the model is offered the tools the custom agent names. When the turn
-/// ends, the agent's closing words are written onto the mission as a
-/// mission agent note, naming the conversation they came from.
+/// the model is offered the tools the custom agent names. The attempt is
+/// recorded as soon as the conversation exists, so that the mission says
+/// the work was begun while it is being done. When the turn ends, the
+/// agent's closing words are written onto the mission as its summary.
 ///
 /// The conversation is told to the caller as soon as the turn opens it,
 /// so that the mission's conversation is known while the agent is still
 /// working on it.
 pub async fn run(
     app_state: &SharedAppState,
-    mission: &MissionViewResponse,
+    mission: &AgentMissionViewResponse,
     turn_id: Uuid,
     on_conversation: impl Fn(Uuid) + Send + Sync,
 ) -> Result<MissionRun, ApiError> {
@@ -352,6 +368,9 @@ pub async fn run(
     // account, and a failure or a stop is told by its own event.
     let mut ending = MissionEnding::Completed;
     let mut words = String::new();
+    // The attempt is recorded in the background: the turn's sink cannot
+    // wait, and the attempt is awaited once the turn has ended.
+    let attempt: RecordedAttempt = Arc::new(Mutex::new(None));
     let outcome = turn::run(
         app_state,
         &TurnRequest {
@@ -367,9 +386,17 @@ pub async fn run(
                 } => {
                     // The conversation exists from the moment the turn
                     // opens it: the mission's conversation is known
-                    // while the agent is still working.
+                    // while the agent is still working, and the attempt
+                    // that names it is recorded there and then.
                     if let Ok(id) = Uuid::parse_str(conversation_id) {
                         on_conversation(id);
+                        let state = app_state.clone();
+                        let mission_id = mission.id;
+                        let custom_agent_code = custom_agent.code.clone();
+                        let handle = tokio::spawn(async move {
+                            record_attempt(&state, mission_id, &custom_agent_code, id).await
+                        });
+                        *attempt.lock().expect("the attempt is not poisoned") = Some(handle);
                     }
                 }
                 AgentEvent::TextDelta { text } => words.push_str(text),
@@ -384,34 +411,61 @@ pub async fn run(
     )
     .await?;
 
-    // A mission that was stopped is dropped: it leaves no note.
+    // The attempt is awaited: the run's record of what it did is not
+    // whole until the attempt is written.
+    let recorded = attempt.lock().expect("the attempt is not poisoned").take();
+    let attempt_id = match recorded {
+        Some(handle) => match handle.await {
+            Ok(Ok(id)) => Some(id),
+            Ok(Err(error)) => {
+                tracing::error!(
+                    error = %error,
+                    mission_id = %mission.id,
+                    "the attempt could not be recorded"
+                );
+                None
+            }
+            Err(error) => {
+                tracing::error!(
+                    error = %error,
+                    mission_id = %mission.id,
+                    "the attempt could not be recorded"
+                );
+                None
+            }
+        },
+        None => None,
+    };
+
+    // A mission that was stopped is dropped: it leaves no summary.
     if ending == MissionEnding::Cancelled {
         return Ok(MissionRun {
             conversation_id: outcome.conversation_id,
-            note: None,
+            attempt_id,
+            summary: None,
             ending,
         });
     }
 
-    let content = match &ending {
-        MissionEnding::Failed(message) => failure_note(&custom_agent.code, message),
-        _ => note(&custom_agent.code, &words),
+    let account = match &ending {
+        MissionEnding::Failed(message) => failure_summary(&custom_agent.code, message),
+        _ => summary(&custom_agent.code, &words),
     };
 
     Ok(MissionRun {
         conversation_id: outcome.conversation_id,
-        note: Some(content),
+        attempt_id,
+        summary: Some(account),
         ending,
     })
 }
 
-/// The note a finished mission is left with.
+/// The summary a finished mission is left with.
 ///
 /// The agent's own account of what it did, prefixed with the custom
 /// agent's code — so that a reader of the mission knows what the agent
-/// was configured to do. The prefix is the only record of that: nothing
-/// else links the note to the custom agent that wrote it.
-fn note(custom_agent_code: &str, words: &str) -> String {
+/// was configured to do.
+fn summary(custom_agent_code: &str, words: &str) -> String {
     if words.trim().is_empty() {
         return format!(
             "{custom_agent_code}: the agent finished the mission and left no account of what it did."
@@ -420,46 +474,155 @@ fn note(custom_agent_code: &str, words: &str) -> String {
     format!("{custom_agent_code}: {}", words.trim())
 }
 
-/// The note a failed mission is left with.
+/// The summary a failed mission is left with.
 ///
 /// The failure is told from a finished mission by its wording: a
-/// finished mission's note begins with the custom agent's code and a
+/// finished mission's summary begins with the custom agent's code and a
 /// colon, and a failed one's says the custom agent failed.
-fn failure_note(custom_agent_code: &str, reason: &str) -> String {
+fn failure_summary(custom_agent_code: &str, reason: &str) -> String {
     format!("{custom_agent_code} failed: {reason}")
 }
 
-/// The note the mission is left with.
+/// Record the attempt: the work that has been started.
 ///
-/// The note may be refused: only a project leader or a mission assignee
-/// may write one, and the missions the CRF control creates carry no
-/// assignee. A refused note is logged and the work still counts — the
-/// conversation holds the record of what was done.
-pub async fn write_note(
+/// The attempt is the application's own, and it names the custom agent
+/// the work ran under and the conversation it happened in.
+async fn record_attempt(
     app_state: &SharedAppState,
-    mission_id: i64,
+    agent_mission_id: Uuid,
+    custom_agent_code: &str,
     conversation_id: Uuid,
-    content: String,
-) -> Option<AgentNoteViewResponse> {
-    match create_agent_note(
+) -> Result<Uuid, ApiError> {
+    let attempt = agent_mission::create_attempt(
         app_state.http_client(),
-        mission_id,
-        CreateAgentNoteRequest {
+        agent_mission_id,
+        CreateAgentMissionAttemptRequest {
+            owner: SYSTEM_OWNER.to_owned(),
+            custom_agent_code: custom_agent_code.to_owned(),
             conversation_id,
-            content,
+        },
+    )
+    .await?;
+    Ok(attempt.id)
+}
+
+/// Write the mission's summary: the agent's own account of what it did.
+///
+/// The summary may be refused: only a project leader or the owner of an
+/// attempt may write one. A refused summary is logged and the work still
+/// counts — the conversation holds the record of what was done.
+pub async fn write_summary(
+    app_state: &SharedAppState,
+    agent_mission_id: Uuid,
+    summary: String,
+) -> Option<AgentMissionViewResponse> {
+    match agent_mission::update_summary(
+        app_state.http_client(),
+        agent_mission_id,
+        UpdateAgentMissionSummaryRequest {
+            mission_summary: summary,
         },
     )
     .await
     {
-        Ok(note) => Some(note),
+        Ok(mission) => Some(mission),
         Err(error) => {
             tracing::error!(
                 error = %error,
-                mission_id,
-                "the mission's note could not be written"
+                mission_id = %agent_mission_id,
+                "the mission's summary could not be written"
             );
             None
         }
+    }
+}
+
+/// Remove the attempt the application made on a mission.
+///
+/// A run that is started again replaces the run before it, and a run the
+/// user interrupted leaves nothing behind. Only the application's own
+/// attempt is touched: another owner's attempt is not the desktop's to
+/// remove.
+async fn clear_attempt(app_state: &SharedAppState, agent_mission_id: Uuid) -> Result<(), ApiError> {
+    let client = app_state.http_client();
+    let attempts = agent_mission::list_attempts_by_mission(client, agent_mission_id).await?;
+    for attempt in attempts {
+        if attempt.owner == SYSTEM_OWNER {
+            agent_mission::delete_attempt(client, attempt.id).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove one attempt by its identifier.
+async fn remove_attempt(app_state: &SharedAppState, attempt_id: Uuid) {
+    if let Err(error) = agent_mission::delete_attempt(app_state.http_client(), attempt_id).await {
+        tracing::error!(
+            error = %error,
+            attempt_id = %attempt_id,
+            "the attempt could not be removed"
+        );
+    }
+}
+
+/// Whether the signed-in user may record the application's work.
+///
+/// The server's rules decide this: only an admin or a root may record an
+/// attempt the application owns, and only a project leader may write the
+/// mission's summary. The role is in the access token, and the project's
+/// leaders are in the project.
+async fn ensure_may_run(app_state: &SharedAppState, project_code: &str) -> Result<(), ApiError> {
+    let token = app_state
+        .http_client()
+        .tokens()
+        .access_token()
+        .await?
+        .ok_or_else(|| ApiError::Store {
+            message: "no access token".into(),
+        })?;
+    let role = jwt_claims::decode_role(&token)?;
+    if !matches!(role, Role::Root | Role::Admin) {
+        return Err(may_not_run());
+    }
+    let user_code = jwt_claims::decode_sub(&token)?;
+    let project = project::get_by_code(app_state.http_client(), project_code).await?;
+    if !project
+        .members
+        .leaders
+        .iter()
+        .any(|leader| leader.code == user_code)
+    {
+        return Err(may_not_lead());
+    }
+    Ok(())
+}
+
+/// The error a run that may not be made is reported with.
+///
+/// Only an admin or a root may record an attempt the application owns.
+/// The code is one the page knows, so that it says the refusal in the
+/// reader's own words.
+fn may_not_run() -> ApiError {
+    ApiError::Http {
+        status: 0,
+        code: "agent_mission_may_not_run".into(),
+        message:
+            "the agent mission's work is the application's, and a root or admin user has to run it"
+                .into(),
+    }
+}
+
+/// The error a run that may not be made is reported with.
+///
+/// Only a project leader may write the mission's summary. The code is
+/// one the page knows, so that it says the refusal in the reader's own
+/// words.
+fn may_not_lead() -> ApiError {
+    ApiError::Http {
+        status: 0,
+        code: "agent_mission_may_not_lead".into(),
+        message: "the agent mission's work is the application's, and a leader of this project has to run it"
+            .into(),
     }
 }
 
@@ -513,15 +676,19 @@ fn failure_message(error: &ApiError) -> String {
 /// project's forms.
 async fn prompt_of(
     app_state: &SharedAppState,
-    mission: &MissionViewResponse,
+    mission: &AgentMissionViewResponse,
     template: &str,
 ) -> Result<String, ApiError> {
     match mission.mission_kind {
-        MissionKind::Crf => {
+        AgentMissionKind::Crf => {
             let id = crf_form_id(app_state, &mission.project_code, &mission.mission_code).await?;
             Ok(template.replace("{id}", &id.to_string()))
         }
-        MissionKind::Sdtm | MissionKind::Adam | MissionKind::Tfl => Err(no_agent_for_kind()),
+        AgentMissionKind::SdtmSpec
+        | AgentMissionKind::SdtmProgramming
+        | AgentMissionKind::AdamSpec
+        | AgentMissionKind::AdamProgramming
+        | AgentMissionKind::Tfl => Err(no_agent_for_kind()),
     }
 }
 
@@ -550,23 +717,23 @@ async fn crf_form_id(
 #[derive(Default)]
 struct Queue {
     /// The missions waiting to run, in the order they will run.
-    waiting: VecDeque<MissionViewResponse>,
+    waiting: VecDeque<AgentMissionViewResponse>,
     /// The missions that are running.
-    running: Vec<MissionViewResponse>,
+    running: Vec<AgentMissionViewResponse>,
     /// How many missions the controller still has to do: the ones waiting
     /// and the ones running.
     outstanding: usize,
     /// What the controller knows about the missions it is working on, and
     /// about the ones it has worked on.
-    records: HashMap<i64, MissionRecord>,
+    records: HashMap<Uuid, MissionRecord>,
 }
 
 /// The agent mission controller: the queue of missions waiting to run.
 ///
 /// The controller is the desktop's own: one serves the whole application,
 /// so the main shell and a project's workspace window share it, and the
-/// queue survives the user navigating away from the page that started the
-/// work.
+/// queue survives the user navigating away from the page that started
+/// the work.
 ///
 /// The queue is first in, first out, and the missions run one at a time by
 /// default. The concurrency is a field of the controller, and the ability
@@ -621,13 +788,13 @@ impl AgentMissionController {
     pub fn stop(&self) {
         let (turn_ids, outstanding) = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
-            let running: Vec<i64> = queue.running.iter().map(|mission| mission.id).collect();
+            let running: Vec<Uuid> = queue.running.iter().map(|mission| mission.id).collect();
             let turn_ids: Vec<Uuid> = running
                 .iter()
                 .filter_map(|id| queue.records.get(id).and_then(|record| record.turn_id))
                 .collect();
-            // The mission that is running is dropped too: it leaves no
-            // note, whatever its turn goes on to say.
+            // The mission that is running is dropped too: it leaves
+            // nothing behind, whatever its turn goes on to say.
             for mission_id in &running {
                 if let Some(record) = queue.records.get_mut(mission_id) {
                     record.phase = MissionPhase::Cancelled;
@@ -635,7 +802,7 @@ impl AgentMissionController {
             }
             // The queue is emptied, and what was waiting is dropped.
             let dropped = queue.waiting.len();
-            let waiting: Vec<i64> = queue.waiting.drain(..).map(|mission| mission.id).collect();
+            let waiting: Vec<Uuid> = queue.waiting.drain(..).map(|mission| mission.id).collect();
             for mission_id in waiting {
                 if let Some(record) = queue.records.get_mut(&mission_id) {
                     record.phase = MissionPhase::Cancelled;
@@ -659,7 +826,7 @@ impl AgentMissionController {
     /// again: the running turn would lose its place, and the interrupt
     /// would find nothing to stop. The answer says whether the mission
     /// was queued.
-    pub fn enqueue(&self, mission: MissionViewResponse) -> bool {
+    pub fn enqueue(&self, mission: AgentMissionViewResponse) -> bool {
         let outstanding = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
             let in_flight = queue.records.get(&mission.id).is_some_and(|record| {
@@ -676,7 +843,7 @@ impl AgentMissionController {
                     turn_id: None,
                     phase: MissionPhase::Queued,
                     failure: None,
-                    note: None,
+                    summary: None,
                 },
             );
             queue.outstanding += 1;
@@ -689,7 +856,7 @@ impl AgentMissionController {
 
     /// What the controller knows about a mission it is working on, or has
     /// worked on.
-    pub fn record_of(&self, mission_id: i64) -> Option<MissionRecord> {
+    pub fn record_of(&self, mission_id: Uuid) -> Option<MissionRecord> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.records.get(&mission_id).cloned()
     }
@@ -699,18 +866,19 @@ impl AgentMissionController {
     /// The interrupt is the desktop's own stop: it names the turn the
     /// mission is running in, and the turn ends as cancelled rather than
     /// as failed — the user asked for it. The mission is dropped: it
-    /// leaves no note, and the next mission in the queue starts.
+    /// leaves nothing behind, and the next mission in the queue starts.
     ///
     /// The answer says whether there was anything to interrupt.
-    pub fn interrupt(&self, mission_id: i64) -> bool {
+    pub fn interrupt(&self, mission_id: Uuid) -> bool {
         let turn_id = {
             let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
             let Some(record) = queue.records.get_mut(&mission_id) else {
                 return false;
             };
             // The mission is dropped whatever the turn does: a mission
-            // the user interrupted leaves no note, even if the turn had
-            // already finished by the time the interrupt arrived.
+            // the user interrupted leaves nothing behind, even if the
+            // turn had already finished by the time the interrupt
+            // arrived.
             record.phase = MissionPhase::Cancelled;
             record.turn_id
         };
@@ -725,14 +893,14 @@ impl AgentMissionController {
 
     /// The missions waiting to run, in the order they will run.
     #[cfg(test)]
-    pub fn queued(&self) -> Vec<MissionViewResponse> {
+    pub fn queued(&self) -> Vec<AgentMissionViewResponse> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.waiting.iter().cloned().collect()
     }
 
     /// The missions that are running.
     #[cfg(test)]
-    pub fn running(&self) -> Vec<MissionViewResponse> {
+    pub fn running(&self) -> Vec<AgentMissionViewResponse> {
         let queue = self.inner.queue.lock().expect("the queue is not poisoned");
         queue.running.clone()
     }
@@ -768,7 +936,7 @@ impl AgentMissionController {
     }
 
     /// Take the next mission, if there is one and a slot is free.
-    fn take_next(&self) -> Option<MissionViewResponse> {
+    fn take_next(&self) -> Option<AgentMissionViewResponse> {
         let mut queue = self.inner.queue.lock().expect("the queue is not poisoned");
         if queue.running.len() >= self.inner.concurrency {
             return None;
@@ -782,7 +950,7 @@ impl AgentMissionController {
     }
 
     /// Run one mission, and mark it done.
-    async fn run_mission(&self, mission: MissionViewResponse) {
+    async fn run_mission(&self, mission: AgentMissionViewResponse) {
         let mission_id = mission.id;
         // The turn is named by the id of the message that began it, and
         // a stop is routed by that id — so the controller keeps it, and
@@ -793,6 +961,17 @@ impl AgentMissionController {
             if let Some(record) = queue.records.get_mut(&mission_id) {
                 record.turn_id = Some(turn_id);
             }
+        }
+        // A run that is started again replaces the run before it: the
+        // attempt the application made is removed, so that the new one
+        // can be recorded. One owner holds one attempt on one agent
+        // mission, and the owner here is the application.
+        if let Err(error) = clear_attempt(&self.inner.state, mission_id).await {
+            tracing::error!(
+                error = %error,
+                mission_id = %mission_id,
+                "the attempt of the earlier run could not be removed"
+            );
         }
         // The conversation the agent works in is known as soon as the
         // turn opens it, and the mission's record is where the page
@@ -836,10 +1015,10 @@ impl AgentMissionController {
                 }
                 if let Ok(run) = &outcome {
                     record.conversation_id = Some(run.conversation_id);
-                    // The note is the agent's own account of what it
+                    // The summary is the agent's own account of what it
                     // did: the page reads it, whether or not the server
                     // took it.
-                    record.note = run.note.clone();
+                    record.summary = run.summary.clone();
                 } else {
                     // The mission could not be run at all: the reason
                     // is told to the user, who is told what is missing
@@ -851,30 +1030,30 @@ impl AgentMissionController {
             }
             (queue.outstanding, dropped)
         };
-        // The note is written here rather than in the run: a mission the
-        // user interrupted is dropped, and the note is what a mission
-        // keeps.
-        if let (Ok(run), false) = (&outcome, dropped) {
-            if let Some(content) = &run.note {
-                write_note(
-                    &self.inner.state,
-                    mission_id,
-                    run.conversation_id,
-                    content.clone(),
-                )
-                .await;
+        // The summary is written here rather than in the run: a mission
+        // the user interrupted is dropped, and the summary is what a
+        // mission keeps.
+        if let Ok(run) = &outcome {
+            if dropped {
+                // The mission was interrupted: it leaves nothing behind,
+                // and the attempt that was recorded is removed.
+                if let Some(attempt_id) = run.attempt_id {
+                    remove_attempt(&self.inner.state, attempt_id).await;
+                }
+            } else if let Some(summary) = &run.summary {
+                write_summary(&self.inner.state, mission_id, summary.clone()).await;
             }
         }
         match outcome {
             Ok(run) => {
                 tracing::info!(
-                    mission_id,
+                    mission_id = %mission_id,
                     conversation_id = %run.conversation_id,
                     "the mission was worked on"
                 );
             }
             Err(error) => {
-                tracing::error!(error = %error, mission_id, "the mission could not be run");
+                tracing::error!(error = %error, mission_id = %mission_id, "the mission could not be run");
             }
         }
         self.inner.outstanding.send_replace(outstanding);
@@ -886,6 +1065,7 @@ impl AgentMissionController {
 mod tests {
     use std::sync::Arc;
 
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use chrono::{TimeZone, Utc};
     use logging_utils::{
         init_tracing, LogSender, LogSubmitter, LogSubmitterConfig, LoggingConfig, SubmitterError,
@@ -896,15 +1076,7 @@ mod tests {
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
     use super::*;
-    use crate::http::client::{HttpClient, MemoryStore};
-
-    /// The ids the server would hand out.
-    const CONVERSATION: &str = "6f0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11";
-    const SYSTEM: &str = "11111111-1111-4111-8111-111111111111";
-    const USER_1: &str = "22222222-2222-4222-8222-222222222222";
-    const PART: &str = "66666666-6666-4666-8666-666666666666";
-    const CREDENTIAL: &str = "55555555-5555-4555-8555-555555555555";
-    const MODEL: &str = "qwen3-coder";
+    use crate::http::client::{HttpClient, MemoryStore, TokenStore};
 
     /// The answer the agent gives.
     const ANSWER: &str = "I annotated the demographics form.";
@@ -918,6 +1090,35 @@ mod tests {
 
     /// The tools the custom agent may call.
     const TOOLS: &[&str] = &["get_crf_form_details", "create_crf_annotation"];
+
+    /// The ids the conversation holds.
+    const CONVERSATION: &str = "6f0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11";
+    const SYSTEM: &str = "11111111-1111-4111-8111-111111111111";
+    const USER_1: &str = "22222222-2222-4222-8222-222222222222";
+    const PART: &str = "66666666-6666-4666-8666-666666666666";
+    const CREDENTIAL: &str = "55555555-5555-4555-8555-555555555555";
+    const MODEL: &str = "qwen3-coder";
+
+    /// The id the server hands out for a mission.
+    fn mission_id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    /// The id the server hands out for the attempt of a mission.
+    fn attempt_id(n: u128) -> Uuid {
+        Uuid::from_u128(1000 + n)
+    }
+
+    /// The access token the signed-in user carries.
+    ///
+    /// The claims are read without verification, so a token like this one
+    /// is enough to say who the user is and what they may do.
+    fn token(user: &str, role: &str) -> String {
+        let b64 = |s: &str| URL_SAFE_NO_PAD.encode(s.as_bytes());
+        let header = b64(r#"{"alg":"HS256","typ":"JWT"}"#);
+        let payload = b64(&format!(r#"{{"sub":"{user}","role":"{role}","ver":1}}"#));
+        format!("{header}.{payload}.sig")
+    }
 
     /// A sender that throws the batches away.
     #[derive(Debug)]
@@ -934,8 +1135,20 @@ mod tests {
         }
     }
 
-    /// The application state, wired to a base url.
-    fn app_state(base_url: &str, temp: &tempfile::TempDir) -> SharedAppState {
+    /// The application state, wired to a base url and to a signed-in
+    /// user who may record the application's work.
+    async fn app_state(base_url: &str, temp: &tempfile::TempDir) -> SharedAppState {
+        app_state_as(base_url, temp, "alice", "admin").await
+    }
+
+    /// The application state, wired to a base url and to a signed-in
+    /// user.
+    async fn app_state_as(
+        base_url: &str,
+        temp: &tempfile::TempDir,
+        user: &str,
+        role: &str,
+    ) -> SharedAppState {
         let submitter = LogSubmitter::new(LogSubmitterConfig::new(
             "test".to_owned(),
             Arc::new(NullSender),
@@ -950,8 +1163,11 @@ mod tests {
             Vec::new(),
         )
         .expect("the tracing installs");
+        let store = Arc::new(MemoryStore::default());
+        let _ = store.set_access_token(&token(user, role)).await;
+        let _ = store.set_refresh_token("RT").await;
         SharedAppState::new(
-            HttpClient::new(base_url.to_owned(), Arc::new(MemoryStore::default())),
+            HttpClient::new(base_url.to_owned(), store),
             TraceIdGenerator::new(None),
             submitter,
             guard,
@@ -964,37 +1180,67 @@ mod tests {
     }
 
     /// The mission the agent is to work on.
-    fn mission() -> MissionViewResponse {
-        MissionViewResponse {
-            id: 10,
+    fn mission(n: u128) -> AgentMissionViewResponse {
+        agent_mission(n, None)
+    }
+
+    /// The mission the agent is to work on, with the account it carries.
+    fn agent_mission(n: u128, summary: Option<&str>) -> AgentMissionViewResponse {
+        AgentMissionViewResponse {
+            id: mission_id(n),
             project_code: "AEGIS-1".to_owned(),
-            mission_kind: MissionKind::Crf,
+            mission_kind: AgentMissionKind::Crf,
             mission_code: "DEMOG".to_owned(),
-            assignees: Vec::new(),
+            mission_summary: summary.map(str::to_owned),
             created_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
             updated_at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
         }
     }
 
-    /// The mission with the given identifier.
-    fn mission_with_id(id: i64) -> MissionViewResponse {
-        MissionViewResponse { id, ..mission() }
-    }
-
-    /// A mission, as the server sends it back.
-    fn mission_body(id: i64) -> Value {
+    /// An agent mission, as the server sends it back.
+    fn agent_mission_body(n: u128, summary: Option<&str>) -> Value {
         json!({
-            "id": id,
+            "id": mission_id(n).to_string(),
             "projectCode": "AEGIS-1",
             "missionKind": "crf",
             "missionCode": "DEMOG",
-            "assignees": [],
+            "missionSummary": summary,
             "createdAt": "2026-01-01T00:00:00Z",
             "updatedAt": "2026-01-01T00:00:00Z"
         })
     }
 
-    /// The custom agent, as the server sends it back.
+    /// The attempt, as the server sends it back.
+    fn attempt_body(n: u128) -> Value {
+        json!({
+            "id": attempt_id(n).to_string(),
+            "agentMissionId": mission_id(n).to_string(),
+            "owner": SYSTEM_OWNER,
+            "customAgentCode": CRF_ANNOTATOR,
+            "conversationId": CONVERSATION,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    /// The project, with its leaders.
+    fn project_body(leaders: &[&str]) -> Value {
+        let leaders: Vec<Value> = leaders
+            .iter()
+            .map(|code| json!({ "code": code, "name": code }))
+            .collect();
+        json!({
+            "id": 1, "code": "AEGIS-1", "description": "A study",
+            "configurations": { "tags": [] },
+            "members": { "leaders": leaders, "workers": [] },
+            "unblindMembers": { "leaders": [], "workers": [] },
+            "active": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    /// The custom agent the admin configured.
     fn custom_agent_body() -> Value {
         json!({
             "code": CRF_ANNOTATOR,
@@ -1064,18 +1310,6 @@ mod tests {
         })
     }
 
-    /// The note, as the server sends it back.
-    fn note_body(mission_id: i64) -> Value {
-        json!({
-            "id": 3,
-            "missionId": mission_id,
-            "conversationId": CONVERSATION,
-            "content": format!("{CRF_ANNOTATOR}: {ANSWER}"),
-            "createdAt": "2026-01-01T00:03:00Z",
-            "updatedAt": "2026-01-01T00:03:00Z"
-        })
-    }
-
     /// The active credential, pointing at the provider.
     fn credential_body(base_url: &str) -> Value {
         json!({
@@ -1107,6 +1341,7 @@ mod tests {
             json!({"type": "message_delta",
                    "delta": {"stop_reason": "end_turn", "stop_sequence": null},
                    "usage": {"output_tokens": 5}}),
+            json!({"type": "message_stop"}),
         ];
         let body = frames
             .iter()
@@ -1118,8 +1353,74 @@ mod tests {
     /// Mount the custom agent the admin configured.
     async fn mount_custom_agent(server: &MockServer) {
         Mock::given(method("GET"))
-            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .and(path(format!("/api/agent/custom-agents/{CRF_ANNOTATOR}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(custom_agent_body()))
+            .mount(server)
+            .await;
+    }
+
+    /// Mount the project, with the signed-in user among its leaders.
+    async fn mount_project(server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/api/project/AEGIS-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(project_body(&["alice"])))
+            .mount(server)
+            .await;
+    }
+
+    /// Mount the project's agent missions.
+    async fn mount_missions(server: &MockServer, missions: Vec<Value>) {
+        Mock::given(method("GET"))
+            .and(path("/api/agent/agent-missions/by-project/AEGIS-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "agentMissions": missions
+            })))
+            .mount(server)
+            .await;
+    }
+
+    /// Mount one agent mission, and the attempts and the summary that
+    /// belong to it.
+    async fn mount_agent_mission(server: &MockServer, n: u128) {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/agent/agent-missions/{}", mission_id(n))))
+            .respond_with(ResponseTemplate::new(200).set_body_json(agent_mission_body(n, None)))
+            .mount(server)
+            .await;
+        // The attempts of the mission: there are none to begin with.
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/api/agent/agent-missions/by-mission/{}/attempts",
+                mission_id(n)
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "attempts": [] })))
+            .mount(server)
+            .await;
+        // The attempt the run records.
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api/agent/agent-missions/by-mission/{}/attempts",
+                mission_id(n)
+            )))
+            .respond_with(ResponseTemplate::new(201).set_body_json(attempt_body(n)))
+            .mount(server)
+            .await;
+        // The summary the run writes.
+        Mock::given(method("PATCH"))
+            .and(path(format!(
+                "/api/agent/agent-missions/{}/summary",
+                mission_id(n)
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(agent_mission_body(n, None)))
+            .mount(server)
+            .await;
+        // The attempt that is removed.
+        Mock::given(method("DELETE"))
+            .and(path(format!(
+                "/api/agent/agent-missions/attempts/{}",
+                attempt_id(n)
+            )))
+            .respond_with(ResponseTemplate::new(204))
             .mount(server)
             .await;
     }
@@ -1129,6 +1430,7 @@ mod tests {
         // The custom agent is there: the admin configured it. The
         // desktop only ever reads it.
         mount_custom_agent(server).await;
+        mount_project(server).await;
         // The project's CRF versions, and the forms of the version.
         Mock::given(method("GET"))
             .and(path("/api/crf/projects/AEGIS-1/versions"))
@@ -1184,18 +1486,14 @@ mod tests {
             .respond_with(ResponseTemplate::new(201).set_body_json(agent_turn_body()))
             .mount(server)
             .await;
-        // The mission's note.
-        Mock::given(method("POST"))
-            .and(path("/api/mission/by-mission/10/agent-notes"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(10)))
-            .mount(server)
-            .await;
+        // The agent mission, its attempts and its summary.
+        mount_agent_mission(server, 10).await;
     }
 
-    /// The mission runs under its custom agent, and the mission is left
-    /// with the agent's account of what it did.
+    /// The mission runs under its custom agent, and it is left with the
+    /// agent's account of what it did.
     #[tokio::test]
-    async fn a_mission_runs_under_its_custom_agent_and_leaves_its_note() {
+    async fn a_mission_runs_under_its_custom_agent_and_records_its_attempt() {
         let provider = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1/messages"))
@@ -1207,9 +1505,9 @@ mod tests {
         mount_server(&server, &provider.uri()).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = app_state(&server.uri(), &temp);
+        let state = app_state(&server.uri(), &temp).await;
 
-        let run = super::run(&state, &mission(), Uuid::new_v4(), |_| {})
+        let run = super::run(&state, &mission(10), Uuid::new_v4(), |_| {})
             .await
             .expect("the mission runs");
 
@@ -1219,22 +1517,36 @@ mod tests {
             CONVERSATION,
             "the mission ran in another conversation"
         );
-        // The note the mission is to be left with: the agent's own
+        // The summary the mission is to be left with: the agent's own
         // closing words, prefixed with the custom agent's code. The
         // controller writes it — a mission the user interrupted is
         // dropped, and only the controller knows that.
         assert_eq!(
-            run.note.as_deref(),
+            run.summary.as_deref(),
             Some(format!("{CRF_ANNOTATOR}: {ANSWER}").as_str()),
-            "the mission was left with the wrong note"
+            "the mission was left with the wrong account"
         );
 
-        // The custom agent was read, not written: the desktop does not
-        // create one, so nothing was posted to the server.
         let requests = server
             .received_requests()
             .await
             .expect("the requests are recorded");
+
+        // The attempt was recorded when the conversation existed, and it
+        // is the application's own: the work is the controller's.
+        let attempt = requests
+            .iter()
+            .find(|request| {
+                request.method == reqwest::Method::POST && request.url.path().ends_with("/attempts")
+            })
+            .expect("the attempt was recorded");
+        let body = body_of(attempt).expect("the body is json");
+        assert_eq!(body["owner"], SYSTEM_OWNER);
+        assert_eq!(body["customAgentCode"], CRF_ANNOTATOR);
+        assert_eq!(body["conversationId"], CONVERSATION);
+
+        // The custom agent was read, not written: the desktop does not
+        // create one, so nothing was posted to the server.
         assert!(
             !requests.iter().any(|request| {
                 request.url.path() == "/api/agent/custom-agents"
@@ -1290,7 +1602,7 @@ mod tests {
     async fn a_custom_agent_that_is_not_there_is_refused() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .and(path(format!("/api/agent/custom-agents/{CRF_ANNOTATOR}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
             })))
@@ -1298,9 +1610,9 @@ mod tests {
             .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = app_state(&server.uri(), &temp);
+        let state = app_state(&server.uri(), &temp).await;
 
-        let error = super::run(&state, &mission(), Uuid::new_v4(), |_| {})
+        let error = super::run(&state, &mission(10), Uuid::new_v4(), |_| {})
             .await
             .expect_err("the mission does not run");
 
@@ -1345,21 +1657,17 @@ mod tests {
 
         let server = MockServer::start().await;
         mount_server(&server, &provider.uri()).await;
-        for id in [11, 12] {
-            Mock::given(method("POST"))
-                .and(path(format!("/api/mission/by-mission/{id}/agent-notes")))
-                .respond_with(ResponseTemplate::new(201).set_body_json(note_body(id)))
-                .mount(&server)
-                .await;
+        for n in [11, 12] {
+            mount_agent_mission(&server, n).await;
         }
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        for id in [10, 11, 12] {
-            controller.enqueue(mission_with_id(id));
+        for n in [10, 11, 12] {
+            controller.enqueue(mission(n));
         }
         controller.idle().await;
 
@@ -1369,38 +1677,55 @@ mod tests {
             .expect("the requests are recorded");
         let paths: Vec<&str> = requests.iter().map(|request| request.url.path()).collect();
 
-        // The notes were written in the order the missions were enqueued.
-        let notes: Vec<&str> = paths
+        // The attempts were recorded in the order the missions were
+        // enqueued.
+        let attempts: Vec<&str> = requests
             .iter()
-            .filter(|path| path.ends_with("/agent-notes"))
-            .copied()
+            .filter(|request| {
+                request.method == reqwest::Method::POST && request.url.path().ends_with("/attempts")
+            })
+            .map(|request| request.url.path())
             .collect();
         assert_eq!(
-            notes,
+            attempts,
             vec![
-                "/api/mission/by-mission/10/agent-notes",
-                "/api/mission/by-mission/11/agent-notes",
-                "/api/mission/by-mission/12/agent-notes",
+                "/api/agent/agent-missions/by-mission/00000000-0000-0000-0000-00000000000a/attempts",
+                "/api/agent/agent-missions/by-mission/00000000-0000-0000-0000-00000000000b/attempts",
+                "/api/agent/agent-missions/by-mission/00000000-0000-0000-0000-00000000000c/attempts",
             ],
             "the missions did not run in order: {paths:?}"
         );
 
-        // And the note carries the agent's own account of what it did.
-        let note = requests
+        // And each attempt carries the application's own owner, and the
+        // conversation the work happened in.
+        let attempt = requests
             .iter()
-            .find(|request| request.url.path().ends_with("/agent-notes"))
-            .expect("a note was written");
-        let body = body_of(note).expect("the body is json");
+            .find(|request| {
+                request.method == reqwest::Method::POST && request.url.path().ends_with("/attempts")
+            })
+            .expect("an attempt was recorded");
+        let body = body_of(attempt).expect("the body is json");
+        assert_eq!(body["owner"], SYSTEM_OWNER);
         assert_eq!(body["conversationId"], CONVERSATION);
-        assert_eq!(body["content"], format!("{CRF_ANNOTATOR}: {ANSWER}"));
+
+        // And each mission was left with the agent's own account of what
+        // it did.
+        let written = requests
+            .iter()
+            .find(|request| {
+                request.method == reqwest::Method::PATCH && request.url.path().ends_with("/summary")
+            })
+            .expect("a summary was written");
+        let body = body_of(written).expect("the body is json");
+        assert_eq!(body["missionSummary"], format!("{CRF_ANNOTATOR}: {ANSWER}"));
 
         // And only one ran at a time: the next conversation was created
-        // only after the mission before it had left its note.
-        let first_note = paths
+        // only after the mission before it had left its summary.
+        let first_summary = paths
             .iter()
-            .position(|path| path.ends_with("/agent-notes"))
-            .expect("a note was written");
-        let conversations = paths[..first_note]
+            .position(|path| path.ends_with("/summary"))
+            .expect("a summary was written");
+        let conversations = paths[..first_summary]
             .iter()
             .filter(|path| **path == "/api/agent/conversations")
             .count();
@@ -1421,21 +1746,15 @@ mod tests {
 
         let server = MockServer::start().await;
         mount_server(&server, &provider.uri()).await;
-        for id in [11, 12] {
-            Mock::given(method("POST"))
-                .and(path(format!("/api/mission/by-mission/{id}/agent-notes")))
-                .respond_with(ResponseTemplate::new(201).set_body_json(note_body(id)))
-                .mount(&server)
-                .await;
-        }
+        mount_agent_mission(&server, 11).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::with_concurrency(Arc::clone(&state), 2);
         tokio::spawn(controller.clone().run());
 
-        for id in [10, 11] {
-            controller.enqueue(mission_with_id(id));
+        for n in [10, 11] {
+            controller.enqueue(mission(n));
         }
         controller.idle().await;
 
@@ -1445,13 +1764,13 @@ mod tests {
             .expect("the requests are recorded");
         let paths: Vec<&str> = requests.iter().map(|request| request.url.path()).collect();
 
-        // Two conversations were created before the first note was
+        // Two conversations were created before the first summary was
         // written: the two missions were in flight together.
-        let first_note = paths
+        let first_summary = paths
             .iter()
-            .position(|path| path.ends_with("/agent-notes"))
-            .expect("a note was written");
-        let conversations = paths[..first_note]
+            .position(|path| path.ends_with("/summary"))
+            .expect("a summary was written");
+        let conversations = paths[..first_summary]
             .iter()
             .filter(|path| **path == "/api/agent/conversations")
             .count();
@@ -1461,89 +1780,35 @@ mod tests {
         );
     }
 
-    /// The list tells each mission's state apart: the one the
-    /// controller is working on, the two the agent left notes on, and the
-    /// one nothing has happened to.
+    /// The list tells each mission's state apart: the one the controller
+    /// is working on, the two the agent left an account on, and the one
+    /// nothing has happened to.
     #[tokio::test]
     async fn the_list_tells_each_missions_state_apart() {
         let server = MockServer::start().await;
-        // The project's missions.
-        Mock::given(method("GET"))
-            .and(path("/api/mission/by-project/AEGIS-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "missions": [
-                    mission_body(10),
-                    mission_body(11),
-                    mission_body(12),
-                    mission_body(13),
-                ]
-            })))
-            .mount(&server)
-            .await;
-        // Their notes: the second mission was finished, the third failed,
-        // and the fourth has none.
-        for (mission_id, notes) in [
-            (10, json!({ "agentNotes": [] })),
-            (
-                11,
-                json!({
-                    "agentNotes": [{
-                        "id": 3, "missionId": 11, "conversationId": CONVERSATION,
-                        "createdAt": "2026-01-01T00:00:00Z",
-                        "updatedAt": "2026-01-01T00:00:00Z"
-                    }]
-                }),
-            ),
-            (
-                12,
-                json!({
-                    "agentNotes": [{
-                        "id": 4, "missionId": 12, "conversationId": CONVERSATION,
-                        "createdAt": "2026-01-01T00:00:00Z",
-                        "updatedAt": "2026-01-01T00:00:00Z"
-                    }]
-                }),
-            ),
-            (13, json!({ "agentNotes": [] })),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(format!(
-                    "/api/mission/by-mission/{mission_id}/agent-notes"
-                )))
-                .respond_with(ResponseTemplate::new(200).set_body_json(notes))
-                .mount(&server)
-                .await;
-        }
-        // And the notes themselves: the second says the agent finished,
-        // the third says it failed.
-        Mock::given(method("GET"))
-            .and(path("/api/mission/agent-notes/3"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "id": 3, "missionId": 11, "conversationId": CONVERSATION,
-                "content": format!("{CRF_ANNOTATOR}: {ANSWER}"),
-                "createdAt": "2026-01-01T00:00:00Z",
-                "updatedAt": "2026-01-01T00:00:00Z"
-            })))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/mission/agent-notes/4"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "id": 4, "missionId": 12, "conversationId": CONVERSATION,
-                "content": format!("{CRF_ANNOTATOR} failed: the provider gave up"),
-                "createdAt": "2026-01-01T00:00:00Z",
-                "updatedAt": "2026-01-01T00:00:00Z"
-            })))
-            .mount(&server)
-            .await;
+        // The project's agent missions: the second was finished, the
+        // third failed, and the fourth has none.
+        mount_missions(
+            &server,
+            vec![
+                agent_mission_body(10, None),
+                agent_mission_body(11, Some(&format!("{CRF_ANNOTATOR}: {ANSWER}"))),
+                agent_mission_body(
+                    12,
+                    Some(&format!("{CRF_ANNOTATOR} failed: the provider gave up")),
+                ),
+                agent_mission_body(13, None),
+            ],
+        )
+        .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         // The controller has the first mission in its queue.
-        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission(10));
 
-        let missions = super::list(&state, &controller, "AEGIS-1", MissionKind::Crf)
+        let missions = super::list(&state, &controller, "AEGIS-1", AgentMissionKind::Crf)
             .await
             .expect("the missions are listed");
 
@@ -1557,27 +1822,18 @@ mod tests {
                 AgentMissionState::NotStarted,
             ],
         );
-        // The mission the agent worked in names the conversation it was
-        // worked in.
-        let conversation = missions
-            .iter()
-            .find(|m| m.id == 11)
-            .expect("the mission is listed")
-            .conversation_id
-            .clone();
-        assert_eq!(conversation.as_deref(), Some(CONVERSATION));
 
-        // And the note the agent left is the mission's own account of
+        // And the account the agent left is the mission's own account of
         // what it did: the user reads it without opening the
         // conversation.
-        let note = missions
+        let account = missions
             .iter()
-            .find(|m| m.id == 11)
+            .find(|m| m.id == mission_id(11))
             .expect("the mission is listed")
-            .note
+            .summary
             .clone();
         assert_eq!(
-            note.as_deref(),
+            account.as_deref(),
             Some(format!("{CRF_ANNOTATOR}: {ANSWER}").as_str())
         );
     }
@@ -1587,24 +1843,21 @@ mod tests {
     #[tokio::test]
     async fn one_mission_is_put_in_the_queue() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/mission/10"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(mission_body(10)))
-            .mount(&server)
-            .await;
+        mount_agent_mission(&server, 10).await;
         mount_custom_agent(&server).await;
+        mount_project(&server).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
 
-        super::start(&state, &controller, 10)
+        super::start(&state, &controller, mission_id(10))
             .await
             .expect("the mission is started");
 
         let queued = controller.queued();
         assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].id, 10);
+        assert_eq!(queued[0].id, mission_id(10));
         assert_eq!(queued[0].project_code, "AEGIS-1");
     }
 
@@ -1613,13 +1866,10 @@ mod tests {
     #[tokio::test]
     async fn starting_a_mission_refuses_it_when_the_custom_agent_is_not_there() {
         let server = MockServer::start().await;
+        mount_agent_mission(&server, 10).await;
+        mount_project(&server).await;
         Mock::given(method("GET"))
-            .and(path("/api/mission/10"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(mission_body(10)))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .and(path(format!("/api/agent/custom-agents/{CRF_ANNOTATOR}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
             })))
@@ -1627,10 +1877,10 @@ mod tests {
             .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
 
-        let error = super::start(&state, &controller, 10)
+        let error = super::start(&state, &controller, mission_id(10))
             .await
             .expect_err("the mission was not started");
 
@@ -1650,47 +1900,28 @@ mod tests {
     async fn the_bulk_start_leaves_the_worked_on_missions_alone() {
         let server = MockServer::start().await;
         mount_custom_agent(&server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/mission/by-project/AEGIS-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "missions": [mission_body(10), mission_body(11), mission_body(12)]
-            })))
-            .mount(&server)
-            .await;
-        for (mission_id, notes) in [
-            (10, json!({ "agentNotes": [] })),
-            (
-                11,
-                json!({
-                    "agentNotes": [{
-                        "id": 3, "missionId": 11, "conversationId": CONVERSATION,
-                        "createdAt": "2026-01-01T00:00:00Z",
-                        "updatedAt": "2026-01-01T00:00:00Z"
-                    }]
-                }),
-            ),
-            (12, json!({ "agentNotes": [] })),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(format!(
-                    "/api/mission/by-mission/{mission_id}/agent-notes"
-                )))
-                .respond_with(ResponseTemplate::new(200).set_body_json(notes))
-                .mount(&server)
-                .await;
-        }
+        mount_project(&server).await;
+        mount_missions(
+            &server,
+            vec![
+                agent_mission_body(10, None),
+                agent_mission_body(11, Some(&format!("{CRF_ANNOTATOR}: {ANSWER}"))),
+                agent_mission_body(12, None),
+            ],
+        )
+        .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
 
-        let started = super::start_unstarted(&state, &controller, "AEGIS-1", MissionKind::Crf)
+        let started = super::start_unstarted(&state, &controller, "AEGIS-1", AgentMissionKind::Crf)
             .await
             .expect("the missions are started");
 
         assert_eq!(started, 2, "the worked-on mission was started again");
-        let queued: Vec<i64> = controller.queued().iter().map(|m| m.id).collect();
-        assert_eq!(queued, vec![10, 12]);
+        let queued: Vec<Uuid> = controller.queued().iter().map(|m| m.id).collect();
+        assert_eq!(queued, vec![mission_id(10), mission_id(12)]);
     }
 
     /// The bulk start refuses the whole run when the custom agent is not
@@ -1699,8 +1930,9 @@ mod tests {
     #[tokio::test]
     async fn the_bulk_start_refuses_the_run_when_the_custom_agent_is_not_there() {
         let server = MockServer::start().await;
+        mount_project(&server).await;
         Mock::given(method("GET"))
-            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .and(path(format!("/api/agent/custom-agents/{CRF_ANNOTATOR}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
             })))
@@ -1708,10 +1940,10 @@ mod tests {
             .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
 
-        let error = super::start_unstarted(&state, &controller, "AEGIS-1", MissionKind::Crf)
+        let error = super::start_unstarted(&state, &controller, "AEGIS-1", AgentMissionKind::Crf)
             .await
             .expect_err("the run was not started");
 
@@ -1725,10 +1957,72 @@ mod tests {
         );
     }
 
+    /// A run that may not be made is refused at the press: a general
+    /// user cannot record the application's work.
+    #[tokio::test]
+    async fn a_run_that_may_not_be_made_is_refused_before_anything_is_queued() {
+        let server = MockServer::start().await;
+        mount_agent_mission(&server, 10).await;
+        mount_custom_agent(&server).await;
+        mount_project(&server).await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state_as(&server.uri(), &temp, "bob", "general").await);
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::start(&state, &controller, mission_id(10))
+            .await
+            .expect_err("the mission was not started");
+
+        let ApiError::Http { code, message, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_may_not_run");
+        assert!(
+            message.contains("root or admin"),
+            "the error does not say who has to run it: {message}"
+        );
+        assert!(
+            controller.queued().is_empty(),
+            "the mission was queued for a user who may not run it"
+        );
+    }
+
+    /// A run that may not be made is refused at the press: an admin who
+    /// does not lead the project cannot write the mission's summary.
+    #[tokio::test]
+    async fn a_run_that_may_not_be_made_is_refused_when_the_user_does_not_lead() {
+        let server = MockServer::start().await;
+        mount_agent_mission(&server, 10).await;
+        mount_custom_agent(&server).await;
+        mount_project(&server).await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state_as(&server.uri(), &temp, "bob", "admin").await);
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::start(&state, &controller, mission_id(10))
+            .await
+            .expect_err("the mission was not started");
+
+        let ApiError::Http { code, message, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_may_not_lead");
+        assert!(
+            message.contains("leader of this project"),
+            "the error does not say who has to run it: {message}"
+        );
+        assert!(
+            controller.queued().is_empty(),
+            "the mission was queued for a user who may not run it"
+        );
+    }
+
     /// Wait until the mission's turn has begun.
-    async fn wait_for_turn(controller: &AgentMissionController, mission_id: i64) -> Uuid {
+    async fn wait_for_turn(controller: &AgentMissionController, id: Uuid) -> Uuid {
         for _ in 0..2000 {
-            if let Some(record) = controller.record_of(mission_id) {
+            if let Some(record) = controller.record_of(id) {
                 if let Some(turn_id) = record.turn_id {
                     return turn_id;
                 }
@@ -1757,20 +2051,22 @@ mod tests {
         mount_server(&server, &provider.uri()).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
-        let turn_id = wait_for_turn(&controller, 10).await;
+        controller.enqueue(mission(10));
+        let turn_id = wait_for_turn(&controller, mission_id(10)).await;
 
         // The mission is working, so it is not queued again, and the
         // record keeps the turn the interrupt needs to stop.
         assert!(
-            !controller.enqueue(mission_with_id(10)),
+            !controller.enqueue(mission(10)),
             "the running mission was queued again"
         );
-        let record = controller.record_of(10).expect("the mission is known");
+        let record = controller
+            .record_of(mission_id(10))
+            .expect("the mission is known");
         assert_eq!(record.turn_id, Some(turn_id), "the turn was lost");
         assert_eq!(record.phase, MissionPhase::Running);
 
@@ -1778,8 +2074,8 @@ mod tests {
         controller.idle().await;
     }
 
-    /// An interrupted mission is dropped: it leaves no note, and the next
-    /// mission in the queue starts.
+    /// An interrupted mission is dropped: it leaves nothing behind, and
+    /// the next mission in the queue starts.
     #[tokio::test]
     async fn an_interrupted_mission_is_dropped_and_the_next_one_starts() {
         let provider = MockServer::start().await;
@@ -1793,46 +2089,71 @@ mod tests {
 
         let server = MockServer::start().await;
         mount_server(&server, &provider.uri()).await;
-        Mock::given(method("POST"))
-            .and(path("/api/mission/by-mission/11/agent-notes"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(11)))
-            .mount(&server)
-            .await;
+        mount_agent_mission(&server, 11).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
-        controller.enqueue(mission_with_id(11));
+        controller.enqueue(mission(10));
+        controller.enqueue(mission(11));
 
         // Wait until the first mission's turn has begun, and interrupt it.
-        wait_for_turn(&controller, 10).await;
+        wait_for_turn(&controller, mission_id(10)).await;
         assert!(
-            controller.interrupt(10),
+            controller.interrupt(mission_id(10)),
             "the running mission was not interrupted"
         );
         controller.idle().await;
 
-        // The interrupted mission left no note; the next one ran.
         let requests = server
             .received_requests()
             .await
             .expect("the requests are recorded");
-        let notes: Vec<&str> = requests
+
+        // The interrupted mission left no summary; the next one ran.
+        let summaries: Vec<&str> = requests
             .iter()
             .map(|request| request.url.path())
-            .filter(|path| path.ends_with("/agent-notes"))
+            .filter(|path| path.ends_with("/summary"))
             .collect();
         assert_eq!(
-            notes,
-            vec!["/api/mission/by-mission/11/agent-notes"],
-            "the interrupted mission left a note: {notes:?}"
+            summaries,
+            vec![format!(
+                "/api/agent/agent-missions/{}/summary",
+                mission_id(11)
+            )],
+            "the interrupted mission left an account: {summaries:?}"
         );
 
+        // And its attempt was removed: a dropped mission leaves nothing
+        // behind.
+        let removed: Vec<&str> = requests
+            .iter()
+            .map(|request| request.url.path())
+            .filter(|path| path.ends_with(&format!("/attempts/{}", attempt_id(10))))
+            .collect();
+        assert_eq!(
+            removed.len(),
+            1,
+            "the interrupted mission left its attempt: {removed:?}"
+        );
+        let removed = requests
+            .iter()
+            .find(|request| {
+                request
+                    .url
+                    .path()
+                    .ends_with(&format!("/attempts/{}", attempt_id(10)))
+            })
+            .expect("the attempt was removed");
+        assert_eq!(removed.method, reqwest::Method::DELETE);
+
         // And the interrupted mission reads as dropped.
-        let record = controller.record_of(10).expect("the mission is known");
+        let record = controller
+            .record_of(mission_id(10))
+            .expect("the mission is known");
         assert_eq!(record.phase, MissionPhase::Cancelled);
     }
 
@@ -1849,73 +2170,116 @@ mod tests {
 
         let server = MockServer::start().await;
         mount_server(&server, &provider.uri()).await;
-        Mock::given(method("POST"))
-            .and(path("/api/mission/by-mission/11/agent-notes"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(11)))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/api/mission/by-mission/12/agent-notes"))
-            .respond_with(ResponseTemplate::new(201).set_body_json(note_body(12)))
-            .mount(&server)
-            .await;
+        mount_agent_mission(&server, 11).await;
+        mount_agent_mission(&server, 12).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
-        controller.enqueue(mission_with_id(11));
-        controller.enqueue(mission_with_id(12));
+        for n in [10, 11, 12] {
+            controller.enqueue(mission(n));
+        }
 
         // Wait until the first mission's turn has begun, and stop the
         // run.
-        wait_for_turn(&controller, 10).await;
+        wait_for_turn(&controller, mission_id(10)).await;
         controller.stop();
         controller.idle().await;
 
         // The queue was emptied, so the second and the third mission
-        // never began: they left no note.
+        // never began: they left no summary.
         let requests = server
             .received_requests()
             .await
             .expect("the requests are recorded");
-        let notes: Vec<&str> = requests
+        let summaries: Vec<&str> = requests
             .iter()
             .map(|request| request.url.path())
-            .filter(|path| path.ends_with("/agent-notes"))
+            .filter(|path| path.ends_with("/summary"))
             .collect();
         assert!(
-            notes.is_empty(),
-            "a mission ran after the run was stopped: {notes:?}"
+            summaries.is_empty(),
+            "a mission ran after the run was stopped: {summaries:?}"
         );
         assert!(controller.queued().is_empty());
         assert!(controller.running().is_empty());
     }
 
-    /// A turn that produced no words still leaves a note.
+    /// A run that is started again removes the attempt the earlier run
+    /// left behind: one owner holds one attempt on one agent mission.
+    #[tokio::test]
+    async fn a_run_that_is_started_again_removes_the_attempt_of_the_earlier_run() {
+        let provider = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(streamed_answer(ANSWER))
+            .mount(&provider)
+            .await;
+
+        let server = MockServer::start().await;
+        mount_server(&server, &provider.uri()).await;
+        // The earlier run left an attempt behind.
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/api/agent/agent-missions/by-mission/{}/attempts",
+                mission_id(10)
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "attempts": [attempt_body(10)]
+            })))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
+        let controller = AgentMissionController::new(Arc::clone(&state));
+        tokio::spawn(controller.clone().run());
+
+        controller.enqueue(mission(10));
+        controller.idle().await;
+
+        let requests = server
+            .received_requests()
+            .await
+            .expect("the requests are recorded");
+        let removed = requests
+            .iter()
+            .find(|request| {
+                request.method == reqwest::Method::DELETE
+                    && request
+                        .url
+                        .path()
+                        .ends_with(&format!("/attempts/{}", attempt_id(10)))
+            })
+            .expect("the earlier attempt was removed");
+        assert_eq!(removed.method, reqwest::Method::DELETE);
+    }
+
+    /// A turn that produced no words still leaves an account.
     #[test]
-    fn a_mission_with_no_words_still_leaves_a_note() {
-        let content = note(CRF_ANNOTATOR, "   ");
+    fn a_mission_with_no_words_still_leaves_an_account() {
+        let content = summary(CRF_ANNOTATOR, "   ");
 
         assert!(content.starts_with(CRF_ANNOTATOR));
         assert!(!content.trim().is_empty());
     }
 
-    /// A failed mission's note says the custom agent failed, and it is
-    /// told from a finished mission's note by its wording.
+    /// A failed mission's account says the custom agent failed, and it is
+    /// told from a finished mission's account by its wording.
     #[test]
-    fn a_failed_missions_note_says_the_custom_agent_failed() {
-        let content = failure_note(CRF_ANNOTATOR, "the provider gave up");
+    fn a_failed_missions_account_says_the_custom_agent_failed() {
+        let content = failure_summary(CRF_ANNOTATOR, "the provider gave up");
 
         assert!(content.starts_with(&format!("{CRF_ANNOTATOR} failed: ")));
         assert_ne!(
             content.split(':').next(),
-            note(CRF_ANNOTATOR, "I annotated the form.")
+            summary(CRF_ANNOTATOR, "I annotated the form.")
                 .split(':')
                 .next(),
-            "a failed mission's note is told from a finished one's"
+            "a failed mission's account is told from a finished one's"
         );
     }
 
@@ -1936,15 +2300,15 @@ mod tests {
         mount_server(&server, &provider.uri()).await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission(10));
 
         let mut conversation = None;
         for _ in 0..2000 {
-            if let Some(record) = controller.record_of(10) {
+            if let Some(record) = controller.record_of(mission_id(10)) {
                 if record.conversation_id.is_some() {
                     conversation = record.conversation_id;
                     break;
@@ -1958,7 +2322,9 @@ mod tests {
             CONVERSATION,
             "the mission's conversation was not the one the agent works in"
         );
-        let record = controller.record_of(10).expect("the mission is known");
+        let record = controller
+            .record_of(mission_id(10))
+            .expect("the mission is known");
         assert_eq!(
             record.phase,
             MissionPhase::Running,
@@ -1976,12 +2342,17 @@ mod tests {
         let server = MockServer::start().await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
 
-        let error = super::list(&state, &controller, "AEGIS-1", MissionKind::Sdtm)
-            .await
-            .expect_err("the kind was not refused");
+        let error = super::list(
+            &state,
+            &controller,
+            "AEGIS-1",
+            AgentMissionKind::SdtmProgramming,
+        )
+        .await
+        .expect_err("the kind was not refused");
 
         let ApiError::Http { code, message, .. } = &error else {
             panic!("the error is an http error: {error:?}");
@@ -1999,7 +2370,7 @@ mod tests {
     async fn a_mission_that_could_not_be_run_is_told_why() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/agent/custom-agents/crf-annotator"))
+            .and(path(format!("/api/agent/custom-agents/{CRF_ANNOTATOR}")))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "code": "not_found", "message": "no such custom agent"
             })))
@@ -2007,14 +2378,16 @@ mod tests {
             .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission(10));
         controller.idle().await;
 
-        let record = controller.record_of(10).expect("the mission is known");
+        let record = controller
+            .record_of(mission_id(10))
+            .expect("the mission is known");
         assert_eq!(record.phase, MissionPhase::Failed);
         let failure = record.failure.expect("the failure was not told");
         assert!(
@@ -2027,10 +2400,10 @@ mod tests {
         );
     }
 
-    /// A note the server refused is survived: the mission still counts as
-    /// run, and the conversation holds the record of what was done.
+    /// An account the server refused is survived: the mission still counts
+    /// as run, and the conversation holds the record of what was done.
     #[tokio::test]
-    async fn a_note_the_server_refused_is_survived() {
+    async fn an_account_the_server_refused_is_survived() {
         let provider = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1/messages"))
@@ -2040,36 +2413,41 @@ mod tests {
 
         let server = MockServer::start().await;
         mount_server(&server, &provider.uri()).await;
-        // The note is refused: only a project leader or a mission
-        // assignee may write one.
-        Mock::given(method("POST"))
-            .and(path("/api/mission/by-mission/10/agent-notes"))
+        // The account is refused: only a project leader or the owner of
+        // an attempt may write one.
+        Mock::given(method("PATCH"))
+            .and(path(format!(
+                "/api/agent/agent-missions/{}/summary",
+                mission_id(10)
+            )))
             .respond_with(ResponseTemplate::new(403).set_body_json(json!({
-                "code": "forbidden", "message": "only a leader or an assignee may write a note"
+                "code": "forbidden", "message": "only a leader may write a summary"
             })))
             .with_priority(1)
             .mount(&server)
             .await;
 
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(app_state(&server.uri(), &temp));
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
         let controller = AgentMissionController::new(Arc::clone(&state));
         tokio::spawn(controller.clone().run());
 
-        controller.enqueue(mission_with_id(10));
+        controller.enqueue(mission(10));
         controller.idle().await;
 
         // The work was done, and the mission counts as run even though
-        // the note was refused.
-        let record = controller.record_of(10).expect("the mission is known");
+        // the account was refused.
+        let record = controller
+            .record_of(mission_id(10))
+            .expect("the mission is known");
         assert_eq!(
             record.phase,
             MissionPhase::Completed,
-            "the refused note cost the mission its work"
+            "the refused account cost the mission its work"
         );
         assert!(
             record.conversation_id.is_some(),
-            "the conversation was lost with the note"
+            "the conversation was lost with the account"
         );
     }
 }

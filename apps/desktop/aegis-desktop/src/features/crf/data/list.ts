@@ -31,11 +31,20 @@ export function useListCrfForms(versionId: number | null) {
   });
 }
 
+/**
+ * One form, by its id — the header's fields: its code, its name,
+ * whether it has been submitted, whether it is approved.
+ *
+ * Refetched on entry for the same reason as the form's detail: the
+ * agent can mark a form as not submitted, and that mark reaches the
+ * server without the desktop learning of it.
+ */
 export function useGetCrfForm(id: number | null) {
   return useQuery<CrfForm, ApiError>({
     queryKey: queryKeys.crf.form(id ?? 0),
     queryFn: () => api.getCrfFormById(id!),
     enabled: id != null && Number.isFinite(id) && id > 0,
+    refetchOnMount: "always",
   });
 }
 

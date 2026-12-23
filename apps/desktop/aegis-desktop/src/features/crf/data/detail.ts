@@ -12,11 +12,23 @@ import {
 } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query/keys";
 
+/**
+ * A form's detail: its annotations, its domain annotations and its items.
+ *
+ * The cache is authoritative until one of the desktop's own writes
+ * invalidates it, and the agent's writes are not the desktop's own: the
+ * `crf-annotator` writes annotations through the same server endpoints
+ * this page reads, but from the desktop's Rust side, where no query
+ * cache exists to invalidate. So the page refetches whenever it is
+ * entered — arriving at a form shows what the server holds now, whatever
+ * wrote it.
+ */
 export function useCrfFormDetail(id: number | null) {
   return useQuery<CrfFormDetail, ApiError>({
     queryKey: queryKeys.crf.formDetail(id ?? 0),
     queryFn: () => api.getCrfFormDetails(id!),
     enabled: id != null && id > 0,
+    refetchOnMount: "always",
   });
 }
 

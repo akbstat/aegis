@@ -23,7 +23,12 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
-import { mockCommands, mockInvoke, theChannelFor } from "../../helpers/tauri-mock";
+import {
+  mockCommands,
+  mockInvoke,
+  theChannelFor,
+  httpError,
+} from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
 import type { AgentSubscriptionEvent } from "../../../shared/api";
 
@@ -40,18 +45,66 @@ async function renderPage() {
   });
 }
 
+/** The identifier the server holds an agent mission under. */
+const id = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
+
 /** The missions the desktop answers with. */
 const missions = [
-  { id: 10, missionCode: "DEMOG", state: "notStarted", conversationId: null },
-  { id: 11, missionCode: "AE", state: "queued", conversationId: null },
-  { id: 12, missionCode: "VS", state: "running", conversationId: null },
-  { id: 13, missionCode: "LAB", state: "done", conversationId: "conv-1" },
   {
-    id: 14,
+    id: id(10),
+    missionCode: "DEMOG",
+    state: "notStarted",
+    failure: null,
+    summary: null,
+  },
+  {
+    id: id(11),
+    missionCode: "AE",
+    state: "queued",
+    failure: null,
+    summary: null,
+  },
+  {
+    id: id(12),
+    missionCode: "VS",
+    state: "running",
+    failure: null,
+    summary: null,
+  },
+  {
+    id: id(13),
+    missionCode: "LAB",
+    state: "done",
+    failure: null,
+    summary: "crf-annotator: I annotated the lab form.",
+  },
+  {
+    id: id(14),
     missionCode: "MH",
     state: "failed",
-    conversationId: "conv-2",
-    note: "crf-annotator: I annotated the medical history form.",
+    failure: null,
+    summary: "crf-annotator failed: the provider gave up",
+  },
+];
+
+/** The mission the agent has worked on. */
+const WORKED_MISSION = id(13);
+
+/**
+ * The attempts made on one agent mission.
+ *
+ * The attempt names the conversation the work happened in, so the page
+ * finds the conversation through it.
+ */
+const attempts = [
+  {
+    id: "aaaaaaaa-1111-4111-8111-111111111111",
+    agentMissionId: WORKED_MISSION,
+    owner: "system",
+    customAgentCode: "crf-annotator",
+    conversationId: "conv-1",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
   },
 ];
 
@@ -83,7 +136,7 @@ const conversation = {
       id: "turn-2",
       parentTurnId: "turn-1",
       role: "agent",
-      createdAt: "2026-01-01T00:01:00Z",
+      createdAt: "2026-01-01T00:00:00Z",
       parts: [
         {
           id: "part-2",
@@ -158,6 +211,10 @@ function mockSignedIn(handlers: Record<string, () => unknown>) {
     is_logged_in: () => true,
     current_user: () => user,
     agent_subscribe_turns: () => undefined,
+    // Only the mission the agent worked on carries an attempt, so the
+    // page finds a conversation for that one and for that one only.
+    list_agent_mission_attempts: (args) =>
+      args?.agentMissionId === WORKED_MISSION ? attempts : [],
     ...handlers,
   });
 }
@@ -281,8 +338,39 @@ describe("AgentMissionPage", () => {
 
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("start_agent_mission", {
-        missionId: 10,
+        agentMissionId: id(10),
       });
+    });
+  });
+
+  it("says a refusal the desktop made in the reader's own words", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      start_agent_mission: () => {
+        // The desktop refuses a run the user may not make, and names the
+        // refusal with a code the page knows.
+        throw httpError(
+          0,
+          "agent_mission_may_not_run",
+          "the agent mission's work is the application's, and a root or admin user has to run it",
+        );
+      },
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DEMOG")).toBeInTheDocument();
+    });
+
+    const start = screen.getAllByRole("button", { name: "Start" });
+    await userEvent.click(start[0]);
+
+    // The page says it in the page's own words, not in the desktop's.
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Running an agent mission needs a root or admin user",
+      );
     });
   });
 
@@ -341,7 +429,7 @@ describe("AgentMissionPage", () => {
 
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("interrupt_agent_mission", {
-        missionId: 12,
+        agentMissionId: id(12),
       });
     });
   });
@@ -378,6 +466,27 @@ describe("AgentMissionPage", () => {
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("stop_agent_missions");
     });
+  });
+
+  it("reads the attempts of the mission that is selected, and no others", async () => {
+    mockSignedIn({
+      list_agent_missions: () => missions,
+      get_agent_conversation: () => conversation,
+    });
+
+    await renderPage();
+
+    await selectTheWorkedMission();
+
+    // The conversation is found through the attempt, so the attempt is
+    // read — for the mission that is selected, and for that one only.
+    expect(mockInvoke).toHaveBeenCalledWith("list_agent_mission_attempts", {
+      agentMissionId: WORKED_MISSION,
+    });
+    const attemptsRead = mockInvoke.mock.calls.filter(
+      ([command]) => command === "list_agent_mission_attempts",
+    );
+    expect(attemptsRead).toHaveLength(1);
   });
 
   it("shows the conversation the agent had about the selected mission", async () => {
@@ -491,12 +600,10 @@ describe("AgentMissionPage", () => {
       expect(screen.getByText("DEMOG")).toBeInTheDocument();
     });
 
-    // The note is read from the conversation, one click away. The row
+    // The account is read from the conversation, one click away. The row
     // carries the mission's code and its state, and nothing else.
     expect(
-      screen.queryByText(
-        "crf-annotator: I annotated the medical history form.",
-      ),
+      screen.queryByText("crf-annotator: I annotated the lab form."),
     ).not.toBeInTheDocument();
   });
 
@@ -506,11 +613,11 @@ describe("AgentMissionPage", () => {
     mockSignedIn({
       list_agent_missions: () => [
         {
-          id: 10,
+          id: id(10),
           missionCode: "DEMOG",
           state: "failed",
-          conversationId: null,
           failure: reason,
+          summary: null,
         },
       ],
     });
@@ -556,7 +663,7 @@ describe("AgentMissionPage", () => {
 
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("start_agent_mission", {
-        missionId: 10,
+        agentMissionId: id(10),
       });
     });
 
