@@ -243,6 +243,11 @@ Conventions:
   page drive them via `refetch()` so they fire once on mount, not
   every remount. They pin `staleTime: 0` to opt out of the global
   `Infinity`.
+- A query whose data the desktop does not write pins
+  `refetchOnMount: "always"`, so arriving at the page fetches what
+  the server holds now. The `crf-annotator` writes annotations from
+  the desktop's Rust side, where there is no cache to invalidate, so
+  the CRF form detail and the CRF form do.
 - Mutations invalidate the relevant key on success. Login / logout
   invalidate `queryKeys.auth.loginStatus()`; domain-model mutations
   invalidate `["domainModel", "sdtmDomains", updated.versionId]` and

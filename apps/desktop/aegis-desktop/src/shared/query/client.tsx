@@ -7,8 +7,12 @@ import React from "react";
 
 // Default options rationale:
 // - `staleTime: Infinity`: Tauri calls hit a local sidecar. There is no
-//   network to mask; remounting the same query already triggers a fetch
-//   via `useQuery`'s mount semantics. Keeps the devtools quiet.
+//   network to mask, and no background refetch to keep the devtools
+//   quiet. The cache is authoritative until a write invalidates it —
+//   the desktop's own writes do, and a query that must be re-read when
+//   it is entered says so with `refetchOnMount: "always"` (the CRF form
+//   detail does, because the agent writes annotations from the Rust
+//   side, where there is no cache to invalidate).
 // - `retry: false`: sidecar failures are real bugs, not transient. Bail.
 // - `refetchOnWindowFocus / refetchOnReconnect: false`: same reasoning.
 // Per-query overrides live in the hook files (e.g. `bootstrap.ts` pins
