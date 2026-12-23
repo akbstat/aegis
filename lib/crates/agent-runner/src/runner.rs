@@ -77,7 +77,12 @@ const REPLY_RESERVE_DIVISOR: u64 = 4;
 ///
 /// The agent runs the tool loop itself: a turn is the model answering,
 /// or the model calling a tool and answering with its result.
-pub const DEFAULT_MAX_TURNS: usize = 8;
+///
+/// The bound is generous because the work is long: an agent mission
+/// annotates a form one piece at a time, and every piece is a turn of
+/// its own. The bound is still a ceiling — the run ends as soon as the
+/// model stops asking for tools.
+pub const DEFAULT_MAX_TURNS: usize = 100;
 
 /// What the summary request asks the model for.
 ///
