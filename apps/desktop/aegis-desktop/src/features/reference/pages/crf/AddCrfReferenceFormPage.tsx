@@ -134,7 +134,7 @@ export function AddCrfReferenceFormPage() {
           sx={{
             p: 1,
             minWidth: 240,
-            maxHeight: "calc(100vh - 220px)",
+            maxHeight: "calc(100vh - 145px)",
             overflow: "auto",
           }}
         >
@@ -200,7 +200,7 @@ export function AddCrfReferenceFormPage() {
               <CrfFormSearchField value={fragment} onChange={setFragment} />
               <TableContainer
                 component={Paper}
-                sx={{ maxHeight: "calc(100vh - 220px)" }}
+                sx={{ maxHeight: "calc(100vh - 200px)" }}
               >
                 <Table size="small" stickyHeader>
                   <TableHead>
