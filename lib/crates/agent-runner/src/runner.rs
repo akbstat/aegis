@@ -75,12 +75,13 @@ const REPLY_RESERVE_DIVISOR: u64 = 4;
 
 /// How many times the agent may call the model in one turn.
 ///
-/// The agent runs the tool loop itself: a turn is the model answering,
-/// or the model calling a tool and answering with its result.
+/// The agent runs the tool loop itself: the model answers, calls a tool,
+/// and answers again with the result, until it answers without asking for
+/// a tool. The bound counts those calls.
 ///
 /// The bound is generous because the work is long: an agent mission
-/// annotates a form one piece at a time, and every piece is a turn of
-/// its own. The bound is still a ceiling — the run ends as soon as the
+/// annotates a form one piece at a time, and every piece costs the model
+/// another call. The bound is still a ceiling — the run ends as soon as the
 /// model stops asking for tools.
 pub const DEFAULT_MAX_TURNS: usize = 100;
 

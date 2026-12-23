@@ -72,3 +72,12 @@ the desktop side is built.
 **The note's table stays.** `mission_agent_notes` is left in the database,
 unowned. Dropping it is irreversible, and the desktop still reads it until
 the desktop side of this feature is built. No migration drops it.
+
+**The break named above is over.** The desktop side of this feature has
+since been built: the desktop's agent mission page reads the agent crate's
+surface, and the mission agent note — its endpoints and the desktop's code
+for them — is gone. The repository's rule holds again: a wire shape changes
+on both halves in the same commit. The reasoning above still stands — the
+agent mission is a stored thing in the agent crate, beside the conversation,
+with the work done on it recorded as attempts — and the note's table stays
+where it is, with nothing reading it.

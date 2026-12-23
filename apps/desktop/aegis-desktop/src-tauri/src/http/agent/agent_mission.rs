@@ -8,6 +8,14 @@
 //! names the owner who did the work, the custom agent it ran under, and
 //! the conversation it happened in. It comes into existence when the work
 //! starts, so an agent mission with no attempt is one nobody has begun.
+//!
+//! The kind travels two ways, and deliberately so. The desktop's own
+//! reads carry it typed: the controller maps a kind to the custom agent
+//! that runs it, and the desktop holds only the kinds it can run, so a
+//! kind it does not hold is refused before it is sent. The create and
+//! batch bodies carry it as the server's plain string, because the
+//! desktop needs no type there — the server's own validation is what
+//! refuses a malformed one.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

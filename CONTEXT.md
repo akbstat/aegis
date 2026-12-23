@@ -119,7 +119,7 @@ _Defined in_: `lib/crates/mission/src/domain/issue.rs`
 **Agent mission**:
 A unit of work the agent is set to do inside a project. It is named by its
 project, its **Agent mission kind** and its code, and it carries the
-**Mission summary** the agent wrote about it. It is stored, in the agent
+**Mission summary** of what the agent did on it. It is stored, in the agent
 crate — beside the **Conversation** the work happens in, because the two are
 one area of the domain.
 _Avoid_: Agent task, Agent job, Queue item
