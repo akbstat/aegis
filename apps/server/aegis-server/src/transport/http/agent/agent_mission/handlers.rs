@@ -487,6 +487,22 @@ mod tests {
         last_batch: Arc<Mutex<Option<BatchCreateAgentMissionsRequest>>>,
         last_list: Arc<Mutex<Option<ListAgentMissionsRequest>>>,
         last_attempt: Arc<Mutex<Option<CreateAgentMissionAttemptRequest>>>,
+        last_natural_key_kind: Arc<Mutex<Option<AgentMissionKind>>>,
+        /// The kind the service answers with. The default is the kind
+        /// the other tests are about.
+        mission_kind: Option<AgentMissionKind>,
+    }
+
+    impl MockAgentMissionService {
+        /// The agent mission the service answers with.
+        fn mission(&self) -> AgentMissionView {
+            AgentMissionView {
+                mission_kind: self
+                    .mission_kind
+                    .unwrap_or(AgentMissionKind::SdtmProgramming),
+                ..sample_agent_mission()
+            }
+        }
     }
 
     #[async_trait]
@@ -501,7 +517,7 @@ mod tests {
             if let Some(err) = self.create_err.clone() {
                 return Err(err);
             }
-            Ok(sample_agent_mission())
+            Ok(self.mission())
         }
 
         async fn get_agent_mission(
@@ -513,7 +529,7 @@ mod tests {
             if let Some(err) = self.get_err.clone() {
                 return Err(err);
             }
-            Ok(sample_agent_mission())
+            Ok(self.mission())
         }
 
         async fn batch_create_agent_missions(
@@ -527,10 +543,10 @@ mod tests {
                 return Err(err);
             }
             Ok(vec![
-                sample_agent_mission(),
+                self.mission(),
                 AgentMissionView {
                     mission_code: "SDV".into(),
-                    ..sample_agent_mission()
+                    ..self.mission()
                 },
             ])
         }
@@ -545,21 +561,22 @@ mod tests {
             if let Some(err) = self.list_err.clone() {
                 return Err(err);
             }
-            Ok(vec![sample_agent_mission()])
+            Ok(vec![self.mission()])
         }
 
         async fn get_agent_mission_by_natural_key(
             &self,
             actor: &Actor,
             _project_code: &str,
-            _mission_kind: AgentMissionKind,
+            mission_kind: AgentMissionKind,
             _mission_code: &str,
         ) -> Result<AgentMissionView, AgentApiError> {
             *self.last_actor.lock().unwrap() = Some(actor.user_code.clone());
+            *self.last_natural_key_kind.lock().unwrap() = Some(mission_kind);
             if let Some(err) = self.get_err.clone() {
                 return Err(err);
             }
-            Ok(sample_agent_mission())
+            Ok(self.mission())
         }
 
         async fn create_agent_mission_attempt(
@@ -621,7 +638,7 @@ mod tests {
             if let Some(err) = self.update_summary_err.clone() {
                 return Err(err);
             }
-            Ok(sample_agent_mission())
+            Ok(self.mission())
         }
 
         async fn delete_agent_mission(
@@ -1214,6 +1231,84 @@ mod tests {
         let req = service.last_list.lock().unwrap().clone().unwrap();
         assert_eq!(req.project_code, "AEGIS-1");
         assert_eq!(req.mission_kind, Some(AgentMissionKind::SdtmProgramming));
+    }
+
+    #[tokio::test]
+    async fn the_assignment_kind_travels_over_the_wire() {
+        let service = MockAgentMissionService {
+            mission_kind: Some(AgentMissionKind::Assignment),
+            ..Default::default()
+        };
+        let app = app(test_state(service.clone()));
+
+        let response = app
+            .oneshot(authed(
+                "POST",
+                "/api/agent/agent-missions",
+                Some(serde_json::json!({
+                    "projectCode": "AEGIS-1",
+                    "missionKind": "assignment",
+                    "missionCode": "CRF"
+                })),
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+
+        assert_eq!(status, AxStatus::CREATED);
+        assert_eq!(body["missionKind"], "assignment");
+
+        // The kind reached the port as the assignment, and the code
+        // came with it — the code names what the work applies to, and
+        // it is free text.
+        let req = service.last_create.lock().unwrap().clone().unwrap();
+        assert_eq!(req.mission_kind, AgentMissionKind::Assignment);
+        assert_eq!(req.mission_code, "CRF");
+    }
+
+    #[tokio::test]
+    async fn the_list_can_be_narrowed_to_the_assignment_kind() {
+        let service = MockAgentMissionService::default();
+        let app = app(test_state(service.clone()));
+
+        let _ = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent/agent-missions/by-project/AEGIS-1?kind=assignment",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let req = service.last_list.lock().unwrap().clone().unwrap();
+        assert_eq!(req.project_code, "AEGIS-1");
+        assert_eq!(req.mission_kind, Some(AgentMissionKind::Assignment));
+    }
+
+    #[tokio::test]
+    async fn the_assignment_kind_is_answered_by_its_natural_key() {
+        let service = MockAgentMissionService {
+            mission_kind: Some(AgentMissionKind::Assignment),
+            ..Default::default()
+        };
+        let app = app(test_state(service.clone()));
+
+        let response = app
+            .oneshot(authed(
+                "GET",
+                "/api/agent/agent-missions/by-natural-key/AEGIS-1/assignment/CRF",
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let (status, body) = read_json(response).await;
+        assert_eq!(status, AxStatus::OK);
+        assert_eq!(body["missionKind"], "assignment");
+
+        let kind = *service.last_natural_key_kind.lock().unwrap();
+        assert_eq!(kind, Some(AgentMissionKind::Assignment));
     }
 
     #[tokio::test]

@@ -3685,6 +3685,10 @@ pub struct UpdateCustomAgentRequest {
 /// specification and writing the programs that follow it are different
 /// work, and the agent is set to one of them at a time. There is no
 /// plain "sdtm" and no plain "adam".
+///
+/// The assignment is the one kind that is not a family of work: it is
+/// the work of changing who is on a mission, and its mission code
+/// names what the work applies to rather than one piece of work.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentMissionKind {
@@ -3694,6 +3698,7 @@ pub enum AgentMissionKind {
     AdamSpec,
     AdamProgramming,
     Tfl,
+    Assignment,
 }
 
 impl From<apis::agent::AgentMissionKind> for AgentMissionKind {
@@ -3705,6 +3710,7 @@ impl From<apis::agent::AgentMissionKind> for AgentMissionKind {
             apis::agent::AgentMissionKind::AdamSpec => AgentMissionKind::AdamSpec,
             apis::agent::AgentMissionKind::AdamProgramming => AgentMissionKind::AdamProgramming,
             apis::agent::AgentMissionKind::Tfl => AgentMissionKind::Tfl,
+            apis::agent::AgentMissionKind::Assignment => AgentMissionKind::Assignment,
         }
     }
 }
@@ -3718,6 +3724,7 @@ impl From<AgentMissionKind> for apis::agent::AgentMissionKind {
             AgentMissionKind::AdamSpec => apis::agent::AgentMissionKind::AdamSpec,
             AgentMissionKind::AdamProgramming => apis::agent::AgentMissionKind::AdamProgramming,
             AgentMissionKind::Tfl => apis::agent::AgentMissionKind::Tfl,
+            AgentMissionKind::Assignment => apis::agent::AgentMissionKind::Assignment,
         }
     }
 }

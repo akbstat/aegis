@@ -304,6 +304,10 @@ pub struct RegisteredToolList {
 /// Mirrors `agent::domain::AgentMissionKind`. The two enums are kept
 /// in sync layer by layer — adapter implementations convert losslessly
 /// via the matching `From` impls in the agent crate.
+///
+/// The assignment is the one kind that is not a family of work: it is
+/// the work of changing who is on a mission, and its mission code
+/// names what the work applies to rather than one piece of work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentMissionKind {
     Crf,
@@ -312,6 +316,7 @@ pub enum AgentMissionKind {
     AdamSpec,
     AdamProgramming,
     Tfl,
+    Assignment,
 }
 
 impl AgentMissionKind {
@@ -325,6 +330,7 @@ impl AgentMissionKind {
             AgentMissionKind::AdamSpec => "adam_spec",
             AgentMissionKind::AdamProgramming => "adam_programming",
             AgentMissionKind::Tfl => "tfl",
+            AgentMissionKind::Assignment => "assignment",
         }
     }
 }
@@ -346,6 +352,7 @@ impl FromStr for AgentMissionKind {
             "adam_spec" => Ok(AgentMissionKind::AdamSpec),
             "adam_programming" => Ok(AgentMissionKind::AdamProgramming),
             "tfl" => Ok(AgentMissionKind::Tfl),
+            "assignment" => Ok(AgentMissionKind::Assignment),
             other => Err(AgentApiError::Validation(format!(
                 "unknown agent mission kind: {}",
                 other

@@ -90,9 +90,11 @@ An **agent mission** is the work the agent is set to do inside a project. It is
 named by its project, its kind and its code, and the three name it together
 and are unique together. Its kind is finer than the mission crate's: writing a
 specification and writing the programs that follow it are different work, and
-the agent is set to one of them at a time. It carries the **mission summary** —
-the agent's own account of what it did — which is absent while the work is
-still to be done.
+the agent is set to one of them at a time. The assignment is the one kind that
+is not a family of work — it is the work of changing who is on a mission, and
+its code names what the work applies to rather than one piece of work. It
+carries the **mission summary** — the agent's own account of what it did —
+which is absent while the work is still to be done.
 
 An **agent mission attempt** is the record of work actually done: who did it,
 under which custom agent, and in which conversation. It comes into existence

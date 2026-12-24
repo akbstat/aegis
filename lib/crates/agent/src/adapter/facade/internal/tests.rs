@@ -501,6 +501,33 @@ async fn the_port_round_trips_an_agent_mission() {
 }
 
 #[tokio::test]
+async fn the_port_carries_every_agent_mission_kind_across() {
+    let harness = Harness::new();
+    let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);
+
+    for kind in crate::domain::AgentMissionKind::ALL {
+        // The port's copy of the kind has to spell it the way the
+        // domain does: a kind the port cannot read back is a kind the
+        // two copies have drifted apart on.
+        let api_kind: AgentMissionKind = kind.as_str().parse().unwrap();
+
+        let created = service
+            .create_agent_mission(
+                &general(),
+                CreateAgentMissionRequest {
+                    project_code: "AEGIS-1".into(),
+                    mission_kind: api_kind,
+                    mission_code: "DM".into(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(created.mission_kind, api_kind);
+    }
+}
+
+#[tokio::test]
 async fn the_port_carries_a_batch_of_agent_missions_across() {
     let harness = Harness::new();
     let service = AgentMissionServiceImpl::new(harness.agent_mission_usecase);

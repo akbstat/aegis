@@ -514,16 +514,27 @@ fn a_summary_covers_a_branch_that_passes_through_its_cut() {
 
 #[test]
 fn agent_mission_kind_round_trips_through_its_wire_code() {
-    for kind in [
-        AgentMissionKind::Crf,
-        AgentMissionKind::SdtmSpec,
-        AgentMissionKind::SdtmProgramming,
-        AgentMissionKind::AdamSpec,
-        AgentMissionKind::AdamProgramming,
-        AgentMissionKind::Tfl,
-    ] {
-        assert_eq!(AgentMissionKind::try_from(kind.as_str()).unwrap(), kind);
+    for kind in AgentMissionKind::ALL {
+        assert_eq!(AgentMissionKind::try_from(kind.as_str()).unwrap(), *kind);
     }
+}
+
+#[test]
+fn the_agent_mission_kinds_are_listed_in_their_order() {
+    let mut sorted = AgentMissionKind::ALL.to_vec();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        AgentMissionKind::ALL,
+        "the list is the order the kinds are listed in, and that order is the listing order"
+    );
+}
+
+#[test]
+fn the_assignment_round_trips_through_its_wire_code() {
+    let kind = AgentMissionKind::Assignment;
+    assert_eq!(kind.as_str(), "assignment");
+    assert_eq!(AgentMissionKind::try_from("assignment").unwrap(), kind);
 }
 
 #[test]
@@ -532,9 +543,11 @@ fn agent_mission_kind_rejects_an_unknown_code() {
 }
 
 #[test]
-fn the_agent_mission_kinds_are_finer_than_the_mission_kinds() {
+fn there_is_no_plain_sdtm_or_adam_agent_mission_kind() {
     // There is no plain "sdtm" and no plain "adam": writing the
     // specification and writing the programs are two kinds of work.
+    // The assignment is not one of the families, and it does not turn a
+    // family into a plain one.
     assert!(AgentMissionKind::try_from("sdtm").is_err());
     assert!(AgentMissionKind::try_from("adam").is_err());
 }

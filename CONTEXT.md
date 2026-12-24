@@ -72,7 +72,8 @@ _Defined in_: `lib/crates/project/src/domain/team_role.rs`
 **Mission**:
 A unit of assignment within a project, scoped to one **mission kind** and
 one piece of that work. It is what carries the people doing the work.
-_Avoid_: Task, Assignment, Job
+_Avoid_: Task, Assignment, Job — an assignment is an **Agent mission kind**,
+the work of changing who is on a mission
 _Defined in_: `lib/crates/mission/src/domain/mission.rs`
 
 **Mission kind**:
@@ -139,10 +140,14 @@ _Defined in_: `lib/crates/agent/src/domain/agent_mission_attempt.rs`
 
 **Agent mission kind**:
 The kind of work an **Agent mission** covers: CRF, an SDTM specification, an
-SDTM programming job, an ADaM specification, an ADaM programming job, or TFL.
-It is finer than a **Mission kind**: writing a specification and writing the
-programs that follow it are different work, and the agent is set to one of
-them at a time.
+SDTM programming job, an ADaM specification, an ADaM programming job, TFL, or
+an assignment. It is finer than a **Mission kind**: writing a specification
+and writing the programs that follow it are different work, and the agent is
+set to one of them at a time.
+An assignment is the one kind that is not a family of work: it is the work of
+changing who is on missions, and its mission code names the missions whose
+**Assignee**s are to be changed — free text, naming a group rather than one
+piece of work.
 _Avoid_: Mission kind — the two are different vocabularies
 _Defined in_: `lib/crates/agent/src/domain/agent_mission_kind.rs`
 

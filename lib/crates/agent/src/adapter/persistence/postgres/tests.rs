@@ -65,6 +65,37 @@ fn table_block(sql: &str, table: &str) -> String {
     rest[..end].to_string()
 }
 
+/// The statement that declares the check constraint in force.
+///
+/// The constraint is written when the table is created, and a later
+/// migration may write it again — dropping the old one first. The one
+/// in force is the *last* one named across the migration files.
+fn declaring_statement(sql: &str) -> &str {
+    let name = "agent_missions_kind_check";
+    let start = sql
+        .rfind(name)
+        .unwrap_or_else(|| panic!("the schema should check the agent mission's kind"));
+    let before = &sql[..start];
+    let statement_start = before.rfind(';').map(|end| end + 1).unwrap_or(0);
+    &sql[statement_start..]
+}
+
+/// The kinds the check constraint in force allows, as they are spelled
+/// in the schema.
+fn allowed_kinds(sql: &str) -> Vec<&str> {
+    let statement = declaring_statement(sql);
+    let list_start = statement
+        .find("IN (")
+        .expect("the kind check should list the kinds it allows");
+    let after = &statement[list_start + "IN (".len()..];
+    let list_end = after.find(')').expect("the kind list should be closed");
+    after[..list_end]
+        .split(',')
+        .map(|literal| literal.trim().trim_matches('\''))
+        .filter(|literal| !literal.is_empty())
+        .collect()
+}
+
 #[test]
 fn the_schema_declares_the_agent_tables() {
     let sql = migration_sql();
@@ -585,24 +616,31 @@ fn the_schema_keeps_the_agent_mission_project_free_of_a_foreign_key() {
 }
 
 #[test]
-fn the_schema_checks_an_agent_mission_kind_against_the_six_the_domain_knows() {
+fn the_schema_checks_an_agent_mission_kind_against_the_kinds_the_domain_knows() {
     let sql = migration_sql();
-    let block = table_block(&sql, "agent_missions");
 
-    assert!(block.contains("CHECK (mission_kind IN ("));
-    for kind in [
-        "'crf'",
-        "'sdtm_spec'",
-        "'sdtm_programming'",
-        "'adam_spec'",
-        "'adam_programming'",
-        "'tfl'",
-    ] {
-        assert!(
-            block.contains(kind),
-            "the kind {kind} should be one the domain knows"
-        );
-    }
+    // The check is the agent mission table's own, not another table's
+    // constraint that happens to carry the same name.
+    assert!(
+        declaring_statement(&sql).contains("TABLE agent_missions"),
+        "the kind check should be declared on the agent missions table"
+    );
+
+    // The schema and the domain have to agree: a kind the domain knows
+    // and the database refuses cannot be written, and a kind the
+    // database allows and the domain does not know cannot be read back.
+    let mut allowed = allowed_kinds(&sql);
+    allowed.sort_unstable();
+    let mut known: Vec<&str> = AgentMissionKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    known.sort_unstable();
+
+    assert_eq!(
+        allowed, known,
+        "the database should allow exactly the kinds the domain knows"
+    );
 }
 
 #[test]
