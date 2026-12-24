@@ -12,6 +12,27 @@ import {
 import { queryKeys } from "../../../shared/query";
 
 /**
+ * The kinds of mission the mission crate knows.
+ *
+ * The mission assignment page is about one kind at a time, and the kind
+ * is part of its address — so the address names one of these, or it
+ * names nothing the page can show.
+ */
+export const MISSION_KINDS: readonly MissionKind[] = [
+  "crf",
+  "sdtm",
+  "adam",
+  "tfl",
+];
+
+/**
+ * The kind the address names, when it names one the page knows.
+ */
+export function missionKindOf(name: string | undefined): MissionKind | null {
+  return MISSION_KINDS.find((kind) => kind === name) ?? null;
+}
+
+/**
  * List missions for a project. `enabled` is gated on a non-empty
  * `projectCode` so the page doesn't fire an empty-keyed query while
  * the project is still resolving.

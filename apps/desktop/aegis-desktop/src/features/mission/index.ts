@@ -1,4 +1,6 @@
 export {
+  MISSION_KINDS,
+  missionKindOf,
   useAddAssignee,
   useBatchCreateMissions,
   useCreateMission,
@@ -14,3 +16,5 @@ export {
 } from "./data/issues";
 export { MissionIssueDialog } from "./components/MissionIssueDialog";
 export type { IssueScope } from "./components/MissionIssueDialog";
+export { MissionAssignmentTable } from "./components/MissionAssignmentTable";
+export { MissionAssignmentPage } from "./pages/MissionAssignmentPage";

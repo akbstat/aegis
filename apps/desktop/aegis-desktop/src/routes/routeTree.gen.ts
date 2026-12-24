@@ -48,6 +48,7 @@ import { Route as AuthedProjectProjectCodeAgentMissionsIndexRouteImport } from '
 import { Route as AuthedProjectProjectCodeCrfIndexRouteImport } from './_authed/project/$projectCode/crf/index'
 import { Route as AuthedProjectProjectCodeCrfFormIdRouteImport } from './_authed/project/$projectCode/crf/$formId'
 import { Route as AuthedProjectProjectCodeCrfSearchRouteImport } from './_authed/project/$projectCode/crf/search'
+import { Route as AuthedProjectProjectCodeMissionsMissionKindRouteImport } from './_authed/project/$projectCode/missions/$missionKind'
 import { Route as AuthedProjectProjectCodeSdtmIndexRouteImport } from './_authed/project/$projectCode/sdtm/index'
 import { Route as AuthedProjectProjectCodeSdtmDomainIdRouteImport } from './_authed/project/$projectCode/sdtm/$domainId'
 import { Route as AuthedLayoutTerminologyKindCodelistsCodelistIdRouteImport } from './_authed/_layout/terminology/$kind/codelists/$codelistId'
@@ -273,6 +274,12 @@ const AuthedProjectProjectCodeCrfSearchRoute =
     path: '/crf/search',
     getParentRoute: () => AuthedProjectProjectCodeRouteRoute,
   } as any)
+const AuthedProjectProjectCodeMissionsMissionKindRoute =
+  AuthedProjectProjectCodeMissionsMissionKindRouteImport.update({
+    id: '/missions/$missionKind',
+    path: '/missions/$missionKind',
+    getParentRoute: () => AuthedProjectProjectCodeRouteRoute,
+  } as any)
 const AuthedProjectProjectCodeSdtmIndexRoute =
   AuthedProjectProjectCodeSdtmIndexRouteImport.update({
     id: '/sdtm/',
@@ -330,6 +337,7 @@ export interface FileRoutesByFullPath {
   '/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/project/$projectCode/missions/$missionKind': typeof AuthedProjectProjectCodeMissionsMissionKindRoute
   '/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/agent/custom-agents/': typeof AuthedLayoutAgentCustomAgentsIndexRoute
   '/domain-model/sdtm/': typeof AuthedLayoutDomainModelSdtmIndexRoute
@@ -371,6 +379,7 @@ export interface FileRoutesByTo {
   '/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/project/$projectCode/missions/$missionKind': typeof AuthedProjectProjectCodeMissionsMissionKindRoute
   '/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/agent/custom-agents': typeof AuthedLayoutAgentCustomAgentsIndexRoute
   '/domain-model/sdtm': typeof AuthedLayoutDomainModelSdtmIndexRoute
@@ -417,6 +426,7 @@ export interface FileRoutesById {
   '/_authed/_layout/terminology/$kind/search': typeof AuthedLayoutTerminologyKindSearchRoute
   '/_authed/project/$projectCode/crf/$formId': typeof AuthedProjectProjectCodeCrfFormIdRoute
   '/_authed/project/$projectCode/crf/search': typeof AuthedProjectProjectCodeCrfSearchRoute
+  '/_authed/project/$projectCode/missions/$missionKind': typeof AuthedProjectProjectCodeMissionsMissionKindRoute
   '/_authed/project/$projectCode/sdtm/$domainId': typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   '/_authed/_layout/agent/custom-agents/': typeof AuthedLayoutAgentCustomAgentsIndexRoute
   '/_authed/_layout/domain-model/sdtm/': typeof AuthedLayoutDomainModelSdtmIndexRoute
@@ -462,6 +472,7 @@ export interface FileRouteTypes {
     | '/terminology/$kind/search'
     | '/project/$projectCode/crf/$formId'
     | '/project/$projectCode/crf/search'
+    | '/project/$projectCode/missions/$missionKind'
     | '/project/$projectCode/sdtm/$domainId'
     | '/agent/custom-agents/'
     | '/domain-model/sdtm/'
@@ -503,6 +514,7 @@ export interface FileRouteTypes {
     | '/terminology/$kind/search'
     | '/project/$projectCode/crf/$formId'
     | '/project/$projectCode/crf/search'
+    | '/project/$projectCode/missions/$missionKind'
     | '/project/$projectCode/sdtm/$domainId'
     | '/agent/custom-agents'
     | '/domain-model/sdtm'
@@ -548,6 +560,7 @@ export interface FileRouteTypes {
     | '/_authed/_layout/terminology/$kind/search'
     | '/_authed/project/$projectCode/crf/$formId'
     | '/_authed/project/$projectCode/crf/search'
+    | '/_authed/project/$projectCode/missions/$missionKind'
     | '/_authed/project/$projectCode/sdtm/$domainId'
     | '/_authed/_layout/agent/custom-agents/'
     | '/_authed/_layout/domain-model/sdtm/'
@@ -842,6 +855,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedProjectProjectCodeCrfSearchRouteImport
       parentRoute: typeof AuthedProjectProjectCodeRouteRoute
     }
+    '/_authed/project/$projectCode/missions/$missionKind': {
+      id: '/_authed/project/$projectCode/missions/$missionKind'
+      path: '/missions/$missionKind'
+      fullPath: '/project/$projectCode/missions/$missionKind'
+      preLoaderRoute: typeof AuthedProjectProjectCodeMissionsMissionKindRouteImport
+      parentRoute: typeof AuthedProjectProjectCodeRouteRoute
+    }
     '/_authed/project/$projectCode/sdtm/': {
       id: '/_authed/project/$projectCode/sdtm/'
       path: '/sdtm'
@@ -975,6 +995,7 @@ interface AuthedProjectProjectCodeRouteRouteChildren {
   AuthedProjectProjectCodeIndexRoute: typeof AuthedProjectProjectCodeIndexRoute
   AuthedProjectProjectCodeCrfFormIdRoute: typeof AuthedProjectProjectCodeCrfFormIdRoute
   AuthedProjectProjectCodeCrfSearchRoute: typeof AuthedProjectProjectCodeCrfSearchRoute
+  AuthedProjectProjectCodeMissionsMissionKindRoute: typeof AuthedProjectProjectCodeMissionsMissionKindRoute
   AuthedProjectProjectCodeSdtmDomainIdRoute: typeof AuthedProjectProjectCodeSdtmDomainIdRoute
   AuthedProjectProjectCodeAgentMissionsIndexRoute: typeof AuthedProjectProjectCodeAgentMissionsIndexRoute
   AuthedProjectProjectCodeCrfIndexRoute: typeof AuthedProjectProjectCodeCrfIndexRoute
@@ -993,6 +1014,8 @@ const AuthedProjectProjectCodeRouteRouteChildren: AuthedProjectProjectCodeRouteR
       AuthedProjectProjectCodeCrfFormIdRoute,
     AuthedProjectProjectCodeCrfSearchRoute:
       AuthedProjectProjectCodeCrfSearchRoute,
+    AuthedProjectProjectCodeMissionsMissionKindRoute:
+      AuthedProjectProjectCodeMissionsMissionKindRoute,
     AuthedProjectProjectCodeSdtmDomainIdRoute:
       AuthedProjectProjectCodeSdtmDomainIdRoute,
     AuthedProjectProjectCodeAgentMissionsIndexRoute:
