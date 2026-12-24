@@ -10,11 +10,20 @@
 //! the answer into the model's JSON. It produces the runner's
 //! [`ToolSpec`], so the desktop never names a provider type.
 //!
-//! The tools this ships are **read-only**: they list the projects, and
-//! they list a project's missions. The mission-kind argument is
-//! taken as the wire's own string form, so a value the model invents
-//! is rejected by the command's existing parse rather than by a schema
-//! the model cannot satisfy.
+//! The tools this ships **read and write**: they list the projects and
+//! a project's missions, they read a project, and they put people on a
+//! mission and take them off it. A tool that writes says so in its own
+//! description, so the model is not misled about what it is about to
+//! change.
+//!
+//! The mission-kind and mission-role arguments are taken as the wire's
+//! own string form, so a value the model invents is rejected by the
+//! command's existing parse rather than by a schema the model cannot
+//! satisfy.
+//!
+//! The authority does not move with the tool. A tool's call is made
+//! under the signed-in user's own standing, so a write the server
+//! refuses to that user is refused to the model too.
 //!
 //! The CRF's tools live in [`crf`], beside this module.
 //!
@@ -33,10 +42,12 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::commands::mission::list_missions_by_project_impl;
-use crate::commands::project::list_projects_impl;
+use crate::commands::mission::{
+    add_assignee_impl, list_missions_by_project_impl, parse_role, remove_assignee_impl,
+};
+use crate::commands::project::{get_project_by_code_impl, list_projects_impl};
 use crate::http::dto::ApiError;
-use crate::http::mission::MissionViewResponse;
+use crate::http::mission::{AssigneeDataArg, AssigneeViewResponse, MissionViewResponse};
 use crate::http::project::ProjectViewResponse;
 use crate::state::{Caller, RequestContext, SharedAppState};
 
@@ -67,6 +78,37 @@ pub struct ListMissionsArguments {
     /// form. `None` lists every kind.
     #[serde(default)]
     pub kind: Option<String>,
+}
+
+/// The arguments of the tool that reads a project.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetProjectArguments {
+    /// The code of the project that is read.
+    pub code: String,
+}
+
+/// The arguments of the tool that puts a person on a mission.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddAssigneeArguments {
+    /// The identifier of the mission the person is put on.
+    pub mission_id: i64,
+    /// The code of the person who is put on it.
+    pub user_code: String,
+    /// The role the person holds on the mission, in the wire's own string
+    /// form: `dev` or `qc`.
+    pub role: String,
+}
+
+/// The arguments of the tool that takes a person off a mission.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveAssigneeArguments {
+    /// The identifier of the mission the person is taken off.
+    pub mission_id: i64,
+    /// The identifier of the assignee that is taken off it.
+    pub assignee_id: i64,
 }
 
 /// The general tool wrapper.
@@ -116,6 +158,30 @@ const LIST_MISSIONS_BY_PROJECT: ToolDescriptor = ToolDescriptor {
     code: "list_missions_by_project",
     description: "List a project's missions — the work outstanding on it. Narrow the list with \
                   the optional mission kind. Read-only — it changes nothing.",
+};
+
+/// The tool that reads a project.
+const GET_PROJECT_BY_CODE: ToolDescriptor = ToolDescriptor {
+    code: "get_project_by_code",
+    description: "Read a project by its code: its description and its members — the people who \
+                  may be put on its missions, and the code each of them is called by. \
+                  Read-only — it changes nothing.",
+};
+
+/// The tool that puts a person on a mission.
+const ADD_ASSIGNEE: ToolDescriptor = ToolDescriptor {
+    code: "add_assignee",
+    description: "Put a person on a mission, in the dev or the qc role. It changes the \
+                  mission's people. The mission's identifier comes from \
+                  list_missions_by_project, and the person's code from get_project_by_code.",
+};
+
+/// The tool that takes a person off a mission.
+const REMOVE_ASSIGNEE: ToolDescriptor = ToolDescriptor {
+    code: "remove_assignee",
+    description: "Take a person off a mission. It changes the mission's people. The \
+                  assignee's identifier comes from list_missions_by_project, which lists the \
+                  people on the mission and their identifiers.",
 };
 
 /// The tool that lists the projects in the workspace.
@@ -179,6 +245,125 @@ pub fn list_missions_by_project(app_state: Arc<SharedAppState>) -> ToolSpec {
     )
 }
 
+/// The tool that reads a project.
+pub fn get_project_by_code(app_state: Arc<SharedAppState>) -> ToolSpec {
+    tool::<GetProjectArguments, ProjectViewResponse, _, _>(
+        GET_PROJECT_BY_CODE.code,
+        GET_PROJECT_BY_CODE.description,
+        json!({
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The code of the project that is read."
+                }
+            },
+            "required": ["code"]
+        }),
+        move |arguments: GetProjectArguments| {
+            let app_state = Arc::clone(&app_state);
+            async move {
+                let request = RequestContext {
+                    trace_id: app_state.trace_id_generator().client_side(),
+                    caller: Caller::Agent,
+                };
+                get_project_by_code_impl(app_state.as_ref(), &request, arguments.code)
+                    .await
+                    .map_err(|error| failure("reading the project", &error))
+            }
+        },
+    )
+}
+
+/// The tool that puts a person on a mission.
+pub fn add_assignee(app_state: Arc<SharedAppState>) -> ToolSpec {
+    tool::<AddAssigneeArguments, AssigneeViewResponse, _, _>(
+        ADD_ASSIGNEE.code,
+        ADD_ASSIGNEE.description,
+        json!({
+            "type": "object",
+            "properties": {
+                "missionId": {
+                    "type": "integer",
+                    "description": "The identifier of the mission the person is put on."
+                },
+                "userCode": {
+                    "type": "string",
+                    "description": "The code of the person who is put on the mission."
+                },
+                "role": {
+                    "type": "string",
+                    "description": "The role the person holds on the mission: dev or qc."
+                }
+            },
+            "required": ["missionId", "userCode", "role"]
+        }),
+        move |arguments: AddAssigneeArguments| {
+            let app_state = Arc::clone(&app_state);
+            async move {
+                // The role is the wire's own string form, so a value the
+                // model invents is refused by the command's own parse.
+                let role = parse_role(&arguments.role)
+                    .map_err(|error| failure("putting the person on the mission", &error))?;
+                let request = RequestContext {
+                    trace_id: app_state.trace_id_generator().client_side(),
+                    caller: Caller::Agent,
+                };
+                add_assignee_impl(
+                    app_state.as_ref(),
+                    &request,
+                    arguments.mission_id,
+                    AssigneeDataArg {
+                        user_code: arguments.user_code,
+                        role,
+                    },
+                )
+                .await
+                .map_err(|error| failure("putting the person on the mission", &error))
+            }
+        },
+    )
+}
+
+/// The tool that takes a person off a mission.
+pub fn remove_assignee(app_state: Arc<SharedAppState>) -> ToolSpec {
+    tool::<RemoveAssigneeArguments, (), _, _>(
+        REMOVE_ASSIGNEE.code,
+        REMOVE_ASSIGNEE.description,
+        json!({
+            "type": "object",
+            "properties": {
+                "missionId": {
+                    "type": "integer",
+                    "description": "The identifier of the mission the person is taken off."
+                },
+                "assigneeId": {
+                    "type": "integer",
+                    "description": "The identifier of the assignee that is taken off it."
+                }
+            },
+            "required": ["missionId", "assigneeId"]
+        }),
+        move |arguments: RemoveAssigneeArguments| {
+            let app_state = Arc::clone(&app_state);
+            async move {
+                let request = RequestContext {
+                    trace_id: app_state.trace_id_generator().client_side(),
+                    caller: Caller::Agent,
+                };
+                remove_assignee_impl(
+                    app_state.as_ref(),
+                    &request,
+                    arguments.mission_id,
+                    arguments.assignee_id,
+                )
+                .await
+                .map_err(|error| failure("taking the person off the mission", &error))
+            }
+        },
+    )
+}
+
 /// Every tool this build of the desktop implements.
 ///
 /// The repository is what the application shows: the codes a custom agent
@@ -191,6 +376,12 @@ pub fn entries(app_state: Arc<SharedAppState>) -> Vec<(ToolDescriptor, ToolSpec)
             LIST_MISSIONS_BY_PROJECT,
             list_missions_by_project(Arc::clone(&app_state)),
         ),
+        (
+            GET_PROJECT_BY_CODE,
+            get_project_by_code(Arc::clone(&app_state)),
+        ),
+        (ADD_ASSIGNEE, add_assignee(Arc::clone(&app_state))),
+        (REMOVE_ASSIGNEE, remove_assignee(Arc::clone(&app_state))),
     ];
     all.extend(crf::entries(app_state));
     all
@@ -304,7 +495,7 @@ mod tests {
         TraceIdGenerator,
     };
     use serde_json::json;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{body_json, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -555,10 +746,180 @@ mod tests {
             .map(|descriptor| descriptor.code)
             .collect();
 
-        assert_eq!(codes.len(), 16);
+        assert_eq!(codes.len(), 19);
         assert!(codes.contains(&"list_projects"));
         assert!(codes.contains(&"list_missions_by_project"));
         assert!(codes.contains(&"get_crf_form_details"));
+        assert!(codes.contains(&"add_assignee"));
+        assert!(codes.contains(&"remove_assignee"));
+        assert!(codes.contains(&"get_project_by_code"));
+    }
+
+    /// The project the server would send.
+    fn project_body() -> Value {
+        json!({
+            "id": 1,
+            "code": "AEGIS-1",
+            "description": "the first study",
+            "configurations": {
+                "language": "en",
+                "tags": [],
+                "sdtmig": null,
+                "sdtmTerminology": null
+            },
+            "members": {
+                "leaders": [{ "code": "alice", "name": "Alice" }],
+                "workers": [{ "code": "bob", "name": "Bob" }]
+            },
+            "unblindMembers": { "leaders": [], "workers": [] },
+            "active": true,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    /// The assignee the server would send.
+    fn assignee_body() -> Value {
+        json!({
+            "id": 100,
+            "userCode": "alice",
+            "role": "dev",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    #[test]
+    fn the_tools_that_write_say_so_in_their_own_description() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        for tool in [add_assignee(state.clone()), remove_assignee(state.clone())] {
+            assert!(
+                tool.description.contains("It changes"),
+                "the model is not told the tool changes anything: {}",
+                tool.description
+            );
+        }
+    }
+
+    /// Every tool says plainly whether it changes anything.
+    ///
+    /// The model decides what to call by what the description says, and a
+    /// tool that writes must not read as one that does not.
+    #[test]
+    fn every_tool_says_plainly_whether_it_changes_anything() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state("http://localhost:1", &temp));
+
+        for descriptor in repository(Arc::clone(&state)).catalogue() {
+            let read_only = descriptor.description.contains("Read-only");
+            let writes = descriptor.description.contains("It changes");
+            assert!(
+                read_only ^ writes,
+                "{} does not say plainly whether it changes anything: {}",
+                descriptor.code,
+                descriptor.description
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_assignee_tool_adds_a_person_to_a_mission() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/10/assignee"))
+            .and(body_json(json!({ "userCode": "alice", "role": "dev" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(assignee_body()))
+            .mount(&server)
+            .await;
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+
+        let tool = add_assignee(state);
+        let output = (tool.handler)(json!({
+            "missionId": 10,
+            "userCode": "alice",
+            "role": "dev"
+        }))
+        .await
+        .expect("the tool succeeds");
+
+        assert_eq!(output["id"], json!(100));
+        assert_eq!(output["userCode"], json!("alice"));
+        assert_eq!(output["role"], json!("dev"));
+    }
+
+    #[tokio::test]
+    async fn the_remove_assignee_tool_removes_a_person_from_a_mission() {
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/api/mission/10/assignee/100"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+
+        let tool = remove_assignee(state);
+        let output = (tool.handler)(json!({ "missionId": 10, "assigneeId": 100 }))
+            .await
+            .expect("the tool succeeds");
+
+        assert!(output.is_null());
+    }
+
+    #[tokio::test]
+    async fn the_project_tool_answers_the_project_with_its_members() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/project/AEGIS-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(project_body()))
+            .mount(&server)
+            .await;
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+
+        let tool = get_project_by_code(state);
+        let output = (tool.handler)(json!({ "code": "AEGIS-1" }))
+            .await
+            .expect("the tool succeeds");
+
+        // The people who may be assigned are on the project, and this is
+        // the only tool that says so.
+        assert_eq!(output["code"], json!("AEGIS-1"));
+        assert_eq!(output["members"]["leaders"][0]["code"], json!("alice"));
+        assert_eq!(output["members"]["workers"][0]["name"], json!("Bob"));
+    }
+
+    #[tokio::test]
+    async fn a_write_the_server_refuses_reaches_the_model_as_a_plain_message() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/mission/10/assignee"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "code": "forbidden",
+                "message": "the caller does not lead the project"
+            })))
+            .mount(&server)
+            .await;
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp));
+
+        let tool = add_assignee(state);
+        let failure = (tool.handler)(json!({
+            "missionId": 10,
+            "userCode": "alice",
+            "role": "dev"
+        }))
+        .await
+        .expect_err("the write is refused");
+
+        assert!(
+            failure.message.contains("could not be completed"),
+            "the model is not told the write failed: {}",
+            failure.message
+        );
     }
 
     #[test]

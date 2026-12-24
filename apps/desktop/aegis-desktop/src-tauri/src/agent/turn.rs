@@ -1310,7 +1310,7 @@ mod tests {
         let tools = body["tools"].as_array().expect("the tools are a list");
         assert_eq!(
             tools.len(),
-            16,
+            19,
             "the tools did not reach the provider: {body}"
         );
         assert_eq!(tools[0]["name"], "list_projects");

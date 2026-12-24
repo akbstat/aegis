@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn the_command_answers_with_the_sixteen_codes_the_desktop_implements() {
+    fn the_command_answers_with_the_nineteen_codes_the_desktop_implements() {
         let temp = tempfile::tempdir().unwrap();
         let state = app_state("http://localhost:1", &temp);
 
@@ -136,6 +136,9 @@ mod tests {
             vec![
                 "list_projects",
                 "list_missions_by_project",
+                "get_project_by_code",
+                "add_assignee",
+                "remove_assignee",
                 "create_crf_domain_annotation",
                 "list_crf_domain_annotations_by_form",
                 "update_crf_domain_annotation",
@@ -179,7 +182,7 @@ mod tests {
 
         let tools = list_local_agent_tools_impl(&state).expect("the catalogue is listed");
 
-        assert_eq!(tools.len(), 16);
+        assert_eq!(tools.len(), 19);
         let requests = server
             .received_requests()
             .await

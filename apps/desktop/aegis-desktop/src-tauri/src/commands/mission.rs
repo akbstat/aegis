@@ -34,7 +34,7 @@ pub fn parse_kind(s: &str) -> Result<crate::http::mission::MissionKind, ApiError
     })
 }
 
-fn parse_role(s: &str) -> Result<crate::http::mission::MissionRole, ApiError> {
+pub fn parse_role(s: &str) -> Result<crate::http::mission::MissionRole, ApiError> {
     serde_json::from_value(serde_json::Value::String(s.to_string())).map_err(|e| ApiError::Parse {
         message: e.to_string(),
     })
