@@ -1082,7 +1082,7 @@ describe("CrfDetailPage", () => {
 });
 
 // Mission-issue wiring. The form → mission → token lookup mirrors the
-// CrfMissionAssignDrawer pattern (`missions.find((m) => m.missionCode
+// the mission lookup pattern (`missions.find((m) => m.missionCode
 // === form.code)`); the chip clicks open the dialog with the
 // correct scope.
 const fakeMission = {

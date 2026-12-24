@@ -23,7 +23,6 @@ import {
   CrfFormFilterDrawer,
   type CrfStatusFilter,
   CrfFormTable,
-  CrfMissionAssignDrawer,
   CrfToolsMenu,
   CrfVersionDropdown,
   DeleteCrfFormDialog,
@@ -37,6 +36,8 @@ import {
   useUpdateCrfForm,
 } from "../data/list";
 import {
+  CreateMissionsDialog,
+  useBatchCreateMissions,
   useIsProjectLeader,
   useListMissionsByProject,
 } from "../../mission";
@@ -140,6 +141,10 @@ export function CrfFormListPage() {
   // So the entry is not offered to a user who does not lead the project.
   const canSendFormsToAgent = isLeader === true;
 
+  // The missions are the project's, and making one is a leader's call:
+  // the server refuses it to anybody who does not lead the project.
+  const canManageMissions = isLeader === true;
+
   const currentUserQuery = useCurrentUser();
 
   // Reconcile ?versionId URL ↔ first version fallback.
@@ -225,11 +230,12 @@ export function CrfFormListPage() {
 
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [confirmDelete, setConfirmDelete] = useState<CrfForm | null>(null);
-  const [assignTakersFor, setAssignTakersFor] = useState<CrfForm | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
+  const [missionsOpen, setMissionsOpen] = useState(false);
 
   const batchCreate = useBatchCreateAgentMissions(projectCode, "crf");
+  const createMissions = useBatchCreateMissions(projectCode, "crf");
 
   // The agent missions the project already has: the control creates only
   // the ones that are missing.
@@ -253,6 +259,55 @@ export function CrfFormListPage() {
       search: { kind: "crf" },
     });
   }, [navigate, projectCode]);
+
+  /**
+   * Go to the project's mission assignments — where the staffing is.
+   */
+  const goToMissionAssignment = useCallback(() => {
+    navigate({
+      to: "/project/$projectCode/missions/$missionKind",
+      params: { projectCode, missionKind: "crf" },
+    });
+  }, [navigate, projectCode]);
+
+  /**
+   * Go to the project's mission assignments, making the missions that
+   * are missing first.
+   *
+   * A CRF form's code is its mission's code, so a form with no mission
+   * is work that cannot be staffed — and the page would arrive missing
+   * it. The missing ones are made in one batch, which is atomic: a code
+   * that is already taken fails the whole batch and none of them is
+   * made.
+   *
+   * Only a leader may make a mission, so only a leader makes them
+   * here. A member who is not one is taken straight to the page.
+   */
+  const handleGoToMissionAssignment = useCallback(() => {
+    if (!canManageMissions) {
+      goToMissionAssignment();
+      return;
+    }
+    const taken = new Set(missions.map((mission) => mission.missionCode));
+    const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
+    if (codes.length === 0) {
+      goToMissionAssignment();
+      return;
+    }
+    setMissionsOpen(true);
+    createMissions.mutate(codes, {
+      onSuccess: () => {
+        setMissionsOpen(false);
+        goToMissionAssignment();
+      },
+    });
+  }, [
+    canManageMissions,
+    missions,
+    projectFormCodes,
+    createMissions,
+    goToMissionAssignment,
+  ]);
 
   /**
    * Create the agent missions for the project's forms.
@@ -366,7 +421,11 @@ export function CrfFormListPage() {
           </IconButton>
         </Tooltip>
       )}
-      <CrfToolsMenu projectCode={projectCode} versionId={selectedVersionId} />
+      <CrfToolsMenu
+        projectCode={projectCode}
+        versionId={selectedVersionId}
+        onMissionAssignment={handleGoToMissionAssignment}
+      />
     </Box>
 
       {versionsQuery.isError && (
@@ -384,14 +443,12 @@ export function CrfFormListPage() {
       <CrfFormTable
         rows={filteredRows}
         versionRows={allRows}
-        missions={missions}
         projectCode={projectCode}
         loading={formsQuery.isFetching}
         error={formsQuery.error}
         canAddFilter={selectedVersionId != null}
         onAdd={() => setDrawer({ mode: "create" })}
         onFilter={() => setFilterOpen(true)}
-        onAssignTakers={(row) => setAssignTakersFor(row)}
         onEdit={(row) => setDrawer({ mode: "edit", row })}
         onDelete={(row) => setConfirmDelete(row)}
         onOpenDetail={(row) =>
@@ -446,14 +503,6 @@ export function CrfFormListPage() {
         mutationPending={deleteMutation.isPending}
       />
 
-      <CrfMissionAssignDrawer
-        open={assignTakersFor != null}
-        row={assignTakersFor}
-        projectCode={projectCode}
-        missions={missions}
-        onClose={() => setAssignTakersFor(null)}
-      />
-
       <CrfFormFilterDrawer
         open={filterOpen}
         searchInput={searchInput}
@@ -468,6 +517,13 @@ export function CrfFormListPage() {
           setStatusSelected([]);
         }}
         onClose={() => setFilterOpen(false)}
+      />
+
+      <CreateMissionsDialog
+        open={missionsOpen}
+        mutationError={createMissions.error ?? null}
+        mutationPending={createMissions.isPending}
+        onClose={() => setMissionsOpen(false)}
       />
 
       <CreateAgentMissionsDialog

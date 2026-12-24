@@ -1,20 +1,19 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AegisI18nProvider } from "@aegis/ui/i18n";
 import { AegisThemeProvider } from "@aegis/ui/theme";
 import { DragDropProvider } from "@aegis/ui/dnd";
 
-import type { CrfForm, MissionViewResponse, ProjectView, UserView } from "../../../shared/api";
+import type { CrfForm } from "../../../shared/api";
 import {
   applyReorder,
   computeReorder,
   CrfFormTable,
 } from "../../../features/crf/components/CrfFormTable";
-import { mockCommands } from "../../helpers/tauri-mock";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -45,72 +44,11 @@ const rows: CrfForm[] = [
   },
 ];
 
-const missions: MissionViewResponse[] = [
-  {
-    id: 10,
-    projectCode: "alpha",
-    missionKind: "crf",
-    missionCode: "AE",
-    assignees: [
-      {
-        id: 100,
-        userCode: "alice",
-        role: "dev",
-        createdAt: "",
-        updatedAt: "",
-      },
-      {
-        id: 101,
-        userCode: "bob",
-        role: "qc",
-        createdAt: "",
-        updatedAt: "",
-      },
-    ],
-    createdAt: "",
-    updatedAt: "",
-  },
-];
-
-const alice: UserView = {
-  id: 1,
-  code: "alice",
-  name: "Alice",
-  role: "general",
-  active: true,
-  createdAt: "",
-  updatedAt: "",
-};
-
-const projectLeader: ProjectView = {
-  id: 7,
-  code: "alpha",
-  description: "",
-  members: {
-    leaders: [{ code: "alice", name: "Alice" }],
-    workers: [],
-  },
-  unblindMembers: { leaders: [], workers: [] },
-  configurations: { language: null, tags: [] },
-  active: true,
-  createdAt: "",
-  updatedAt: "",
-};
-
-const projectNonLeader: ProjectView = {
-  ...projectLeader,
-  members: {
-    leaders: [],
-    workers: [{ code: "alice", name: "Alice" }],
-  },
-};
-
 function renderTable(
   props: Partial<ComponentProps<typeof CrfFormTable>> = {},
 ) {
   const onAdd = props.onAdd ?? vi.fn();
   const onFilter = props.onFilter ?? vi.fn();
-  const onAssignTakers = props.onAssignTakers ?? vi.fn();
   const onEdit = props.onEdit ?? vi.fn();
   const onDelete = props.onDelete ?? vi.fn();
   const onOpenDetail = props.onOpenDetail ?? vi.fn();
@@ -125,14 +63,12 @@ function renderTable(
           <CrfFormTable
             rows={props.rows ?? rows}
             versionRows={props.versionRows ?? props.rows ?? rows}
-            missions={props.missions ?? []}
             projectCode={props.projectCode ?? "alpha"}
             loading={props.loading ?? false}
             error={props.error ?? null}
             canAddFilter={props.canAddFilter ?? true}
             onAdd={onAdd}
             onFilter={onFilter}
-            onAssignTakers={onAssignTakers}
             onEdit={onEdit}
             onDelete={onDelete}
             onOpenDetail={onOpenDetail}
@@ -144,49 +80,6 @@ function renderTable(
   );
 }
 
-function renderTableWithLeader(
-  _project: ProjectView,
-  extra?: {
-    rows?: CrfForm[];
-    missions?: MissionViewResponse[];
-    onAssignTakers?: () => void;
-  },
-) {
-  const onAdd = vi.fn();
-  const onFilter = vi.fn();
-  const onAssignTakers = extra?.onAssignTakers ?? vi.fn();
-  const onEdit = vi.fn();
-  const onDelete = vi.fn();
-  const onOpenDetail = vi.fn();
-  const onReorder = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <AegisThemeProvider>
-        <AegisI18nProvider>
-          <CrfFormTable
-            rows={extra?.rows ?? rows}
-            versionRows={extra?.rows ?? rows}
-            missions={extra?.missions ?? []}
-            projectCode="alpha"
-            loading={false}
-            error={null}
-            canAddFilter
-            onAdd={onAdd}
-            onFilter={onFilter}
-            onAssignTakers={onAssignTakers}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onOpenDetail={onOpenDetail}
-            onReorder={onReorder}
-          />
-        </AegisI18nProvider>
-      </AegisThemeProvider>
-    </QueryClientProvider>,
-  );
-}
 
 describe("computeReorder", () => {
   afterEach(() => {
@@ -343,36 +236,8 @@ describe("CrfFormTable", () => {
     expect(computeReorder([1, 2, 3, 4], 1, 3)).toEqual([2, 3, 1, 4]);
   });
 
-  it("renders the assignee chip list when a matching mission has assignees", () => {
-    renderTable({ missions });
-    const row1 = screen.getByText("Adverse Events").closest("tr")!;
-    expect(within(row1).getByText(/alice/i)).toBeInTheDocument();
-    expect(within(row1).getByText(/bob/i)).toBeInTheDocument();
-  });
-
-  it("renders the empty-state hint when no mission matches the form code", () => {
-    renderTable({ missions: [] });
-    const emptyCells = screen.getAllByText(/no assignees yet/i);
-    expect(emptyCells.length).toBeGreaterThan(0);
-  });
-
-  it("renders the QC chip with dashed border styling (variant=outlined)", () => {
-    renderTable({ missions });
-    const row1 = screen.getByText("Adverse Events").closest("tr")!;
-    // The chip label is the assignee's name only — the role is carried by
-    // the border style (QC dashed, DEV solid), and both chips are outlined.
-    const qcChip = within(row1).getByText("bob").closest(".MuiChip-root")!;
-    expect(qcChip).toHaveClass("MuiChip-outlined");
-    expect(getComputedStyle(qcChip).borderStyle).toBe("dashed");
-
-    const devChip = within(row1).getByText("alice").closest(".MuiChip-root")!;
-    expect(devChip).toHaveClass("MuiChip-outlined");
-    expect(getComputedStyle(devChip).borderStyle).toBe("solid");
-  });
-
   it("shows the Approved chip on a row whose approved flag is true", () => {
     renderTable({
-      missions: [],
       rows: [
         {
           id: 1,
@@ -394,7 +259,6 @@ describe("CrfFormTable", () => {
 
   it("shows the Pending chip on a row whose approved flag is false", () => {
     renderTable({
-      missions: [],
       rows: [
         {
           id: 1,
@@ -414,35 +278,5 @@ describe("CrfFormTable", () => {
     expect(within(row1).getByText(/pending/i)).toBeInTheDocument();
   });
 
-  it("hides the assign-takers icon when the current user is not a project leader", async () => {
-    mockCommands({
-      get_project_by_code: () => projectNonLeader,
-      current_user: () => alice,
-    });
-    renderTableWithLeader(projectNonLeader);
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("get_project_by_code", {
-        code: "alpha",
-      });
-    });
-    expect(
-      screen.queryByRole("button", { name: /assign takers/i }),
-    ).not.toBeInTheDocument();
-  });
 
-  it("shows the assign-takers icon when the current user is a project leader", async () => {
-    mockCommands({
-      get_project_by_code: () => projectLeader,
-      current_user: () => alice,
-    });
-    renderTableWithLeader(projectLeader);
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("current_user");
-    });
-    await waitFor(() => {
-      expect(
-        screen.getAllByRole("button", { name: /assign takers/i }).length,
-      ).toBeGreaterThan(0);
-    });
-  });
 });

@@ -230,7 +230,7 @@ export function CrfDetailPage() {
     (detail?.domainAnnotations.length ?? 0) === 0;
 
   // Mission-issue wiring. The form → mission lookup mirrors
-  // CrfMissionAssignDrawer: filter the project's `crf` missions by
+  // the mission lookup: filter the project's `crf` missions by
   // `missionCode === form.code`. The mission is shared between the
   // dialog's title and the per-chip dot badge — derive once here.
   // `useIsProjectLeader` returns `boolean | null` (null = still

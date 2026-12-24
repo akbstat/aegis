@@ -652,17 +652,7 @@ export const en = {
   "crf.filter.involved": "Involved",
   "crf.delete.title": "Delete CRF Form",
   "crf.delete.message": 'Delete form "{code} — {name}"? This cannot be undone.',
-  "crf.delete.submit": "Delete",
-  "crf.missionAssign.title": "Assign Mission",
-  "crf.missionAssign.heading": "Assignees for {code}",
-  "crf.missionAssign.empty": "No assignees yet",
-  "crf.missionAssign.field.user": "User",
-  "crf.missionAssign.field.role": "Role",
-  "crf.missionAssign.roleDev": "Dev",
-  "crf.missionAssign.roleQc": "Qc",
-  "crf.missionAssign.submit": "Add",
-  "crf.missionAssign.remove": "Remove",
-  "crf.missionAssign.error.required": "User and role are required",
+  "crf.delete.submit": "Delete",  "crf.missionAssign.error.required": "User and role are required",
   "crf.missionAssign.failure": "Could not update assignees",
 
   // Reference — the kinds of reference material the application offers.
@@ -912,4 +902,7 @@ export const en = {
     'Could not read the assignment: {message}',
   'missionAssignment.auto.notRecorded':
     'This assignment could not be remembered: {message}',
+  'missionAssignment.creating.title': 'Creating the missions',
+  'missionAssignment.creating.creating': 'Creating the missions…',
+  'crf.toolbar.missionAssignment': 'Mission Assignment',
 } as const;

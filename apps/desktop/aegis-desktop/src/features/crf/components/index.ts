@@ -8,7 +8,6 @@ export * from "./CrfFormDrawer";
 export * from "./CrfFormFilterDrawer";
 export * from "./CrfFormTable";
 export * from "./CrfItemRow";
-export * from "./CrfMissionAssignDrawer";
 export * from "./CrfToolsMenu";
 export * from "./CrfVersionDropdown";
 export * from "./DeleteAnnotationDialog";

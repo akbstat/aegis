@@ -613,17 +613,7 @@ export const zhCN = {
   "crf.filter.involved": "参与",
   "crf.delete.title": "删除 CRF 表单",
   "crf.delete.message": '确定删除表单 "{code} — {name}" 吗?此操作不可撤销。',
-  "crf.delete.submit": "删除",
-  "crf.missionAssign.title": "分配任务",
-  "crf.missionAssign.heading": "{code} 的负责人",
-  "crf.missionAssign.empty": "暂无负责人",
-  "crf.missionAssign.field.user": "用户",
-  "crf.missionAssign.field.role": "角色",
-  "crf.missionAssign.roleDev": "Dev",
-  "crf.missionAssign.roleQc": "Qc",
-  "crf.missionAssign.submit": "添加",
-  "crf.missionAssign.remove": "移除",
-  "crf.missionAssign.error.required": "请选择用户和角色",
+  "crf.delete.submit": "删除",  "crf.missionAssign.error.required": "请选择用户和角色",
   "crf.missionAssign.failure": "更新负责人失败",
 
   // Reference — the kinds of reference material the application offers.
@@ -854,4 +844,7 @@ export const zhCN = {
   'missionAssignment.auto.prompt': '为项目 {projectCode} 分配 {missionKind} 任务',
   'missionAssignment.auto.loadFailed': '加载分配任务失败：{message}',
   'missionAssignment.auto.notRecorded': '本次分配任务未能被记录：{message}',
+  'missionAssignment.creating.title': '正在创建任务',
+  'missionAssignment.creating.creating': '正在创建任务…',
+  'crf.toolbar.missionAssignment': '任务分配',
 } satisfies Record<keyof typeof en, string>;
