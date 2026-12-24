@@ -81,3 +81,16 @@ on both halves in the same commit. The reasoning above still stands — the
 agent mission is a stored thing in the agent crate, beside the conversation,
 with the work done on it recorded as attempts — and the note's table stays
 where it is, with nothing reading it.
+
+**The kinds have grown.** [ADR 0027](0027-the-assignment-is-an-agent-mission-kind.md)
+adds a seventh kind: the assignment, the work of changing who is on a mission.
+It is not a family of work the way the other six are — it is an operation on
+one — so the enumeration above is no longer the whole list. The reasoning
+above still stands: an agent mission kind is the work the agent is set to do,
+and the assignment is such work.
+
+**The rule is broken again.** The desktop's own copies of the kind do not
+learn the assignment, so the wire shape changes on one side of the boundary
+first. That is deliberate, and ADR 0027 says why and what it costs: the
+desktop's agent mission surface has to learn the kind before the desktop is
+used against a project that holds an assignment.
