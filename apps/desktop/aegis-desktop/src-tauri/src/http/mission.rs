@@ -228,6 +228,21 @@ pub async fn batch_create_missions(
     Ok(resp.missions)
 }
 
+/// `DELETE /api/mission/{id}` — remove a mission.
+///
+/// The mission's assignees go with it. The server answers 204 No
+/// Content, so the empty body is not read as JSON.
+pub async fn delete(c: &HttpClient, id: i64) -> Result<(), ApiError> {
+    let _ = c
+        .request_bytes(
+            reqwest::Method::DELETE,
+            &format!("/api/mission/{id}"),
+            None::<&()>,
+        )
+        .await?;
+    Ok(())
+}
+
 // ===========================================================================
 // Mission-issue HTTP adapters. Server endpoints (mounted at /api/mission):
 //   GET    /by-mission/{mission_id}/issues?state=opened|closed
@@ -358,6 +373,27 @@ mod tests {
         assert!(
             result.is_ok(),
             "remove_assignee must succeed on 204; got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_mission_204_no_body() {
+        // Deleting a mission answers 204 No Content, and an empty body
+        // must not be read as JSON.
+        let server = MockServer::start().await;
+        let store = Arc::new(MemoryStore::default());
+        store.set_access_token("AT").await.unwrap();
+        let m = Mock::given(method("DELETE"))
+            .and(path("/api/mission/7"))
+            .and(header("authorization", "Bearer AT"))
+            .respond_with(ResponseTemplate::new(204));
+        server.register(m).await;
+        let c = HttpClient::new(server.uri(), store);
+
+        let result = delete(&c, 7).await;
+        assert!(
+            result.is_ok(),
+            "delete_mission must succeed on 204; got {result:?}"
         );
     }
 

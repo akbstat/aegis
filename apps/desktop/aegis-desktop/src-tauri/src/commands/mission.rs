@@ -467,6 +467,50 @@ pub async fn append_comment_impl(
     .await
 }
 
+/// `DELETE /api/mission/{id}` — remove a mission.
+///
+/// The mission's assignees go with it. Only a leader of the project may
+/// remove one; the server is the authority on that.
+#[tauri::command]
+pub async fn delete_mission(
+    app_state: tauri::State<'_, SharedAppState>,
+    id: i64,
+) -> Result<(), ApiError> {
+    let req_ctx = RequestContext {
+        trace_id: app_state.trace_id_generator().client_side(),
+        caller: Caller::User,
+    };
+    delete_mission_impl(app_state.inner(), &req_ctx, id).await
+}
+
+pub async fn delete_mission_impl(
+    app_state: &SharedAppState,
+    req_ctx: &RequestContext,
+    id: i64,
+) -> Result<(), ApiError> {
+    let span = tracing::info_span!(
+        "command",
+        trace_id = %req_ctx.trace_id,
+        caller = %req_ctx.caller,
+        command = "delete_mission"
+    );
+    async move {
+        tracing::info!("enter");
+        let result = TRACE_ID
+            .scope(req_ctx.trace_id.clone(), async {
+                mission::delete(&app_state.http_client(), id).await
+            })
+            .await;
+        match &result {
+            Ok(_) => tracing::info!("success"),
+            Err(e) => tracing::error!(error = %e, "failed"),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 /// `POST /api/mission/batch` — create several missions that share one
 /// project and one kind.
 ///
@@ -558,10 +602,13 @@ mod tests {
     use serde_json::json;
 
     /// The invoke payload keys each command expects.
-    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[(
-        "batch_create_missions",
-        &["projectCode", "missionKind", "missionCodes"],
-    )];
+    const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
+        (
+            "batch_create_missions",
+            &["projectCode", "missionKind", "missionCodes"],
+        ),
+        ("delete_mission", &["id"]),
+    ];
 
     /// This test extracts the parameter names from the command signatures
     /// in this very file and checks them against

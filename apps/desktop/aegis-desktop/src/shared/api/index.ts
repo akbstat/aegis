@@ -767,6 +767,8 @@ export const api = {
       missionKind,
       missionCodes,
     }),
+  deleteMission: (id: number): Promise<void> =>
+    call<void>("delete_mission", { id }),
 
   // agent missions
   listAgentMissions: (

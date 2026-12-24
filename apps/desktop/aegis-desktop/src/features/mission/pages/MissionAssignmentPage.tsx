@@ -16,11 +16,20 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { PageBackButton } from "../../agent";
 import { useProject } from "../../project-list";
 import { useUserNameMap } from "../../user";
-import type { UserSummary } from "../../../shared/api";
+import type { MissionViewResponse, UserSummary } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
 
 import { MissionAssignmentTable } from "../components/MissionAssignmentTable";
-import { missionKindOf, useListMissionsByProject } from "../data/missions";
+import { MissionAssignDrawer } from "../components/MissionAssignDrawer";
+import { CreateMissionDialog } from "../components/CreateMissionDialog";
+import { DeleteMissionDialog } from "../components/DeleteMissionDialog";
+import {
+  missionKindOf,
+  useCreateMission,
+  useDeleteMission,
+  useListMissionsByProject,
+} from "../data/missions";
+import { useIsProjectLeader } from "../data/leader";
 
 /**
  * The mission assignment page: a project's missions of one kind, and
@@ -68,8 +77,19 @@ export function MissionAssignmentPage() {
 
   const resolveName = useUserNameMap();
 
+  // The editing controls belong to a leader of the project alone. The
+  // server is the authority on that; this governs the affordance.
+  const isLeader = useIsProjectLeader(projectCode);
+  const canManage = isLeader === true;
+
+  const createMission = useCreateMission(projectCode, kind ?? "crf");
+  const deleteMission = useDeleteMission(projectCode, kind ?? "crf");
+
   const [code, setCode] = useState("");
   const [assignees, setAssignees] = useState<string[]>([]);
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [deleteFor, setDeleteFor] = useState<MissionViewResponse | null>(null);
 
   /**
    * The missions the page shows.
@@ -231,8 +251,53 @@ export function MissionAssignmentPage() {
         <MissionAssignmentTable
           missions={filtered}
           resolveName={resolveName}
+          canManage={canManage}
+          onCreate={() => setCreateOpen(true)}
+          onAssign={(mission) => setAssignFor(mission.missionCode)}
+          onDelete={(mission) => setDeleteFor(mission)}
         />
       )}
+
+      <MissionAssignDrawer
+        open={assignFor !== null}
+        projectCode={projectCode}
+        kind={kind}
+        missionCode={assignFor}
+        missions={missions}
+        onClose={() => setAssignFor(null)}
+      />
+
+      <CreateMissionDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreate={(missionCode) => {
+          createMission.mutate(
+            {
+              projectCode,
+              missionKind: kind,
+              missionCode,
+              assignees: [],
+            },
+            { onSuccess: () => setCreateOpen(false) },
+          );
+        }}
+        mutationError={createMission.error}
+        mutationPending={createMission.isPending}
+      />
+
+      <DeleteMissionDialog
+        open={deleteFor !== null}
+        missionCode={deleteFor?.missionCode ?? null}
+        onClose={() => setDeleteFor(null)}
+        onConfirm={() => {
+          if (deleteFor === null) return;
+          deleteMission.mutate(deleteFor.id, {
+            onSuccess: () => setDeleteFor(null),
+          });
+        }}
+        mutationError={deleteMission.error}
+        mutationPending={deleteMission.isPending}
+      />
     </Box>
   );
 }

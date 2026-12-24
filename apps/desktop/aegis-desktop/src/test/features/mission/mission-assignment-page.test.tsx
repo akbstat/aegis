@@ -337,3 +337,147 @@ describe("the mission assignment page", () => {
     expect(await screen.findByText(/could not read the missions/i)).toBeInTheDocument();
   });
 });
+
+describe("what a leader may do on the mission assignment page", () => {
+  /** A user who does not lead the project. */
+  const member: UserView = { ...user, code: "carol", name: "Carol" };
+
+  it("offers the editing controls to a leader of the project", async () => {
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("AE")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByRole("button", { name: /create a mission/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /change the assignees/i }).length,
+    ).toBe(3);
+    expect(
+      screen.getAllByRole("button", { name: /delete the mission/i }).length,
+    ).toBe(3);
+  });
+
+  it("offers no editing controls to a member who is not a leader", async () => {
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === "list_missions_by_project") return Promise.resolve(missions);
+      if (command === "get_project_by_code") return Promise.resolve(project);
+      if (command === "list_users") return Promise.resolve(people);
+      if (command === "current_user") return Promise.resolve(member);
+      if (command === "list_project_branches") return Promise.resolve([]);
+      return Promise.resolve({});
+    });
+
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("AE")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole("button", { name: /create a mission/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /change the assignees/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /delete the mission/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("makes a mission with the code the leader typed", async () => {
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("AE")).toBeInTheDocument();
+    });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /create a mission/i }),
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /mission code/i }),
+      "PK",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("create_mission", {
+        projectCode: "AEGIS-1",
+        missionKind: "crf",
+        missionCode: "PK",
+        assignees: [],
+      });
+    });
+  });
+
+  it("opens the drawer that staffs a mission when the reader asks for it", async () => {
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DM")).toBeInTheDocument();
+    });
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /change the assignees/i })[1]!,
+    );
+
+    // The drawer is about the mission the reader picked.
+    expect(
+      await screen.findByRole("heading", { name: /assign mission/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/assignees for dm/i)).toBeInTheDocument();
+  });
+
+  it("takes a person off the mission from the drawer", async () => {
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("DM")).toBeInTheDocument();
+    });
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /change the assignees/i })[1]!,
+    );
+    await screen.findByRole("heading", { name: /assign mission/i });
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /^remove$/i })[0]!,
+    );
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("remove_assignee", {
+        missionId: 2,
+        assigneeId: 1,
+      });
+    });
+  });
+
+  it("asks before it removes a mission, and then removes it", async () => {
+    await renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("AE")).toBeInTheDocument();
+    });
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /delete the mission/i })[0]!,
+    );
+
+    // It asks first: the mission is named, and nothing has been sent.
+    expect(
+      await screen.findByText(/delete the mission "ae"/i),
+    ).toBeInTheDocument();
+    expect(
+      mockInvoke.mock.calls.some(([command]) => command === "delete_mission"),
+    ).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("delete_mission", { id: 1 });
+    });
+  });
+});

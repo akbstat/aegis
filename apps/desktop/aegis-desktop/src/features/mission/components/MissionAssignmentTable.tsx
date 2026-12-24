@@ -1,5 +1,6 @@
 import {
   Box,
+  IconButton,
   Paper,
   Table,
   TableBody,
@@ -7,7 +8,13 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
 } from "@aegis/ui/mui";
+import {
+  Add as AddIcon,
+  AssignmentInd as AssignmentIndIcon,
+  Delete as DeleteIcon,
+} from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 
 import type { MissionViewResponse } from "../../../shared/api";
@@ -18,6 +25,14 @@ export interface MissionAssignmentTableProps {
   missions: MissionViewResponse[];
   /** The name a person's code is shown under. */
   resolveName: (userCode: string) => string;
+  /** Whether the reader may change the missions. */
+  canManage: boolean;
+  /** A mission is to be made. */
+  onCreate: () => void;
+  /** The mission's people are to be changed. */
+  onAssign: (mission: MissionViewResponse) => void;
+  /** The mission is to be removed. */
+  onDelete: (mission: MissionViewResponse) => void;
 }
 
 /**
@@ -27,10 +42,17 @@ export interface MissionAssignmentTableProps {
  * columns: who is building it, and who is checking it. The mission's
  * code is the first column — a mission names the work it is, and the
  * work's own name belongs to the thing the work is about.
+ *
+ * The operations column belongs to a leader of the project alone. Its
+ * header makes a mission; its cells staff one and remove one.
  */
 export function MissionAssignmentTable({
   missions,
   resolveName,
+  canManage,
+  onCreate,
+  onAssign,
+  onDelete,
 }: MissionAssignmentTableProps) {
   const { t } = useI18n();
 
@@ -42,6 +64,19 @@ export function MissionAssignmentTable({
             <TableCell>{t("missionAssignment.table.column.code")}</TableCell>
             <TableCell>{t("missionAssignment.table.column.dev")}</TableCell>
             <TableCell>{t("missionAssignment.table.column.qc")}</TableCell>
+            {canManage && (
+              <TableCell align="right">
+                <Tooltip title={t("missionAssignment.action.create")}>
+                  <IconButton
+                    size="small"
+                    aria-label={t("missionAssignment.action.create")}
+                    onClick={onCreate}
+                  >
+                    <AddIcon />
+                  </IconButton>
+                </Tooltip>
+              </TableCell>
+            )}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -62,6 +97,29 @@ export function MissionAssignmentTable({
                   resolveName={resolveName}
                 />
               </TableCell>
+              {canManage && (
+                <TableCell align="right">
+                  <Tooltip title={t("missionAssignment.action.assign")}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("missionAssignment.action.assign")}
+                      onClick={() => onAssign(mission)}
+                    >
+                      <AssignmentIndIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title={t("missionAssignment.action.delete")}>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      aria-label={t("missionAssignment.action.delete")}
+                      onClick={() => onDelete(mission)}
+                    >
+                      <DeleteIcon />
+                    </IconButton>
+                  </Tooltip>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>

@@ -145,3 +145,24 @@ export function useCreateMission(
     },
   });
 }
+
+/**
+ * Remove a mission. Its assignees go with it.
+ *
+ * The server is the authority on who may remove one: only a leader of
+ * the project may.
+ */
+export function useDeleteMission(
+  projectCode: string,
+  kind: MissionKind = "crf",
+) {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, number>({
+    mutationFn: (missionId: number) => api.deleteMission(missionId),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: queryKeys.mission.byProject(projectCode, kind),
+      });
+    },
+  });
+}
