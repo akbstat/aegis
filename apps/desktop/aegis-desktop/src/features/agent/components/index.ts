@@ -9,6 +9,7 @@ export * from "./CustomAgentTable";
 export * from "./DeleteCredentialDialog";
 export * from "./DeleteCustomAgentDialog";
 export * from "./DeleteRegisteredToolDialog";
+export * from "./FirstPromptSender";
 export * from "./PageBackButton";
 export * from "./RegisteredToolDrawer";
 export * from "./RegisteredToolTable";

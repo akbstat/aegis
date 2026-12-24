@@ -15,6 +15,7 @@ use tauri::ipc::Channel;
 use tracing::Instrument;
 use uuid::Uuid;
 
+use crate::agent::custom_agent;
 use crate::agent::running::{AgentSubscriptionEvent, Subscriber};
 use crate::agent::turn::{self, TurnRequest};
 use crate::http::client::TRACE_ID;
@@ -41,6 +42,11 @@ pub struct AgentChatResult {
 /// turn id is the caller's own id for the message it rendered, so the
 /// rendered message and the persisted turn are one row.
 ///
+/// The custom agent's code is **optional** too: absent means the turn
+/// runs under no custom agent, which is the ordinary chat — it applies
+/// no preamble and is offered every tool the desktop implements. A code
+/// names the custom agent the turn runs under.
+///
 /// The turn's events arrive on the channel. The first of them is always
 /// the `started` event, which carries the conversation's id and the
 /// reply's turn id.
@@ -50,6 +56,7 @@ pub async fn agent_send_message(
     conversation_id: Option<Uuid>,
     turn_id: Uuid,
     text: String,
+    custom_agent_code: Option<String>,
     channel: Channel<AgentEvent>,
 ) -> Result<AgentChatResult, ApiError> {
     let req_ctx = RequestContext {
@@ -62,6 +69,7 @@ pub async fn agent_send_message(
         conversation_id,
         turn_id,
         text,
+        custom_agent_code,
         move |event| channel.send(event).map_err(|error| error.to_string()),
     )
     .await
@@ -78,6 +86,7 @@ pub async fn agent_send_message_impl<S>(
     conversation_id: Option<Uuid>,
     turn_id: Uuid,
     text: String,
+    custom_agent_code: Option<String>,
     sink: S,
 ) -> Result<AgentChatResult, ApiError>
 where
@@ -93,6 +102,13 @@ where
         tracing::info!("enter");
         let result = TRACE_ID
             .scope(req_ctx.trace_id.clone(), async {
+                // The custom agent is the server's record, fetched by its
+                // code. A code that names an agent that is not there is
+                // refused before the turn starts.
+                let custom_agent = match custom_agent_code {
+                    Some(code) => Some(custom_agent::resolve(app_state, &code).await?),
+                    None => None,
+                };
                 turn::run(
                     app_state,
                     &TurnRequest {
@@ -101,7 +117,7 @@ where
                         text,
                         // The ordinary chat runs under no custom agent: it
                         // applies no preamble and is offered every tool.
-                        custom_agent: None,
+                        custom_agent,
                     },
                     sink,
                 )
@@ -233,7 +249,13 @@ mod tests {
     const EXPECTED_INVOKE_KEYS: &[(&str, &[&str])] = &[
         (
             "agent_send_message",
-            &["conversationId", "turnId", "text", "channel"],
+            &[
+                "conversationId",
+                "turnId",
+                "text",
+                "customAgentCode",
+                "channel",
+            ],
         ),
         ("agent_cancel_turn", &["turnId"]),
         ("agent_subscribe_turns", &["channel"]),

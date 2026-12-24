@@ -13,13 +13,15 @@
 //!   prefix of the branch, and the turns after the cut.
 //! - [`history`] — the model history: the agent's view as the
 //!   provider's message list.
-//! - [`tools`] — the general tool wrapper, and the two read-only tools
-//!   the agent ships with.
+//! - [`tools`] — the general tool wrapper, and the tools the agent
+//!   ships with.
 //! - [`turn`] — the turn itself: persisting the user's turn, running
 //!   the model, and persisting the reply.
+//! - [`custom_agent`] — the custom agent a turn runs under.
 //! - [`running`] — the registry of the turns that are running: what
 //!   they have said, who is watching, and how to stop one.
 
+pub mod custom_agent;
 pub mod history;
 pub mod mission;
 pub mod running;

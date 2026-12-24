@@ -83,6 +83,18 @@ export interface AgentChatAdapterOptions {
    */
   fallbackErrorMessage: () => string;
   /**
+   * The custom agent the turns run under, by its code.
+   *
+   * Absent means the turns run under no custom agent: they apply no
+   * preamble and are offered every tool the desktop implements. A code
+   * names the custom agent, and the custom agent's preamble and tools
+   * are the ones the turn runs with.
+   *
+   * It is read late rather than captured, so that a change to it does
+   * not have to rebuild the adapter — and with it, the conversation.
+   */
+  customAgentCode?: () => string | undefined;
+  /**
    * The query client the conversation's tree is read through, so that
    * the tree is fetched once and the removal of a conversation takes
    * its cached copy with it.
@@ -140,6 +152,10 @@ export function createAgentChatAdapter(
       // as the active conversation; absent means "create one", and the
       // server names it in the turn's first event.
       const conversationId = input.conversationId;
+      // The custom agent the turn runs under, when it runs under one.
+      // The chat surface owns it and may change it, so it is read here
+      // rather than captured when the adapter was built.
+      const customAgentCode = options.customAgentCode?.();
 
       let controller: ReadableStreamDefaultController<ChatChunk>;
       let closed = false;
@@ -346,6 +362,9 @@ export function createAgentChatAdapter(
       void api
         .sendAgentMessage({
           ...(conversationId === undefined ? {} : { conversationId }),
+          ...(customAgentCode === undefined
+            ? {}
+            : { customAgentCode }),
           turnId,
           text,
           channel,

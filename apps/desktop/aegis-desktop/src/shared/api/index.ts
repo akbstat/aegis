@@ -239,6 +239,9 @@ export const api = {
       ...(input.conversationId === undefined
         ? {}
         : { conversationId: input.conversationId }),
+      ...(input.customAgentCode === undefined
+        ? {}
+        : { customAgentCode: input.customAgentCode }),
       turnId: input.turnId,
       text: input.text,
       channel: input.channel,

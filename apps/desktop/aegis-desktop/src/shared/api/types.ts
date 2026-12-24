@@ -1419,6 +1419,13 @@ export interface AgentChatInput {
   /** The user's text. */
   text: string;
   /**
+   * The custom agent the turn runs under, by its code.
+   *
+   * Absent means the turn runs under no custom agent: it applies no
+   * preamble and is offered every tool the desktop implements.
+   */
+  customAgentCode?: string;
+  /**
    * The channel the turn's events arrive on. The channel is created by
    * the frontend and passed in the invoke arguments — the instance
    * serialises itself, so nothing special is needed.

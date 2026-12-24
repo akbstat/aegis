@@ -17,6 +17,7 @@ import { runningTurnIn, runningTurns } from "../data/runningTurns";
 
 import { AgentConversations } from "./AgentConversations";
 import { AgentAdapterProvider, AgentSendButton } from "./AgentSendButton";
+import { ChatThreadPane, FirstPromptProvider } from "./FirstPromptSender";
 
 /**
  * The chat runtime labels a message's status and a tool call's state
@@ -84,6 +85,23 @@ export interface AgentChatProps {
    * shows is a record of what was said, not a thread the user writes in.
    */
   showComposer?: boolean;
+  /**
+   * The custom agent the chat's turns run under, by its code.
+   *
+   * Absent means the turns run under no custom agent: they apply no
+   * preamble and are offered every tool the desktop implements. A code
+   * names the custom agent, and the turn runs with that agent's preamble
+   * and that agent's tools.
+   */
+  customAgentCode?: string;
+  /**
+   * The prompt the chat sends for itself.
+   *
+   * A page that wants the agent to begin the work says what it wants
+   * said, and the chat sends it as the turn's user message. A page that
+   * names a conversation is continuing one, so the prompt is not sent.
+   */
+  initialPrompt?: string;
 }
 
 /**
@@ -104,6 +122,8 @@ export function AgentChat({
   onConversationChange,
   showConversationList = true,
   showComposer = true,
+  customAgentCode,
+  initialPrompt,
 }: AgentChatProps = {}) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -139,6 +159,13 @@ export function AgentChat({
     fallbackErrorMessage.current = t("agent.chat.error.generic");
   }, [t]);
 
+  // The custom agent is read late too, so that a change to it does not
+  // rebuild the adapter — and with it, the conversation.
+  const customAgentCodeRef = useRef(customAgentCode);
+  useEffect(() => {
+    customAgentCodeRef.current = customAgentCode;
+  }, [customAgentCode]);
+
   const adapter = useMemo(
     () =>
       createAgentChatAdapter({
@@ -147,9 +174,14 @@ export function AgentChat({
           selectConversation(conversationId);
         },
         fallbackErrorMessage: () => fallbackErrorMessage.current,
+        customAgentCode: () => customAgentCodeRef.current,
       }),
     [queryClient, selectConversation],
   );
+
+  // The prompt the chat sends for itself. A page that names a
+  // conversation is continuing one, so it is not sent.
+  const firstPrompt = conversationId === undefined ? initialPrompt : undefined;
 
   // The conversation that was last used opens with the application, so
   // that the user resumes rather than starts over.
@@ -302,6 +334,9 @@ export function AgentChat({
       composerSendButton: AgentSendButton,
       // A panel that is a reader offers no composer at all.
       ...(showComposer ? {} : { composerRoot: NoComposer }),
+      // The thread pane carries the sender of the first prompt, so
+      // that the prompt goes out through the runtime.
+      threadPane: ChatThreadPane,
     }),
     [conversationsPane, showComposer],
   );
@@ -325,6 +360,7 @@ export function AgentChat({
         overflow: "hidden",
       }}
     >
+      <FirstPromptProvider value={firstPrompt}>
       <AgentAdapterProvider value={adapter}>
           <ChatBox
             adapter={adapter}
@@ -407,6 +443,7 @@ export function AgentChat({
             sx={{ flex: 1, minHeight: 0 }}
           />
         </AgentAdapterProvider>
+      </FirstPromptProvider>
     </Box>
   );
 }

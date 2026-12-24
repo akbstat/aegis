@@ -27,7 +27,7 @@ use crate::http::agent::agent_mission::{
     self, AgentMissionKind, AgentMissionViewResponse, CreateAgentMissionAttemptRequest,
     UpdateAgentMissionSummaryRequest,
 };
-use crate::http::agent::custom_agent::{self, CustomAgentViewResponse};
+use crate::http::agent::custom_agent::CustomAgentViewResponse;
 use crate::http::crf::form;
 use crate::http::crf::version;
 use crate::http::dto::{ApiError, Role};
@@ -35,6 +35,7 @@ use crate::http::project;
 use crate::state::SharedAppState;
 use crate::system::jwt_claims;
 
+use super::custom_agent;
 use super::turn::{self, TurnRequest};
 
 /// The attempt a run records, and the task that records it.
@@ -637,25 +638,7 @@ async fn resolve_custom_agent(
     app_state: &SharedAppState,
     code: &str,
 ) -> Result<CustomAgentViewResponse, ApiError> {
-    match custom_agent::get_by_code(app_state.http_client(), code).await {
-        Ok(agent) => Ok(agent),
-        Err(ApiError::Http { status: 404, .. }) => Err(missing_custom_agent(code)),
-        Err(error) => Err(error),
-    }
-}
-
-/// The error a custom agent that is not there is reported with.
-///
-/// The custom agent is the admin's to configure, and the root's: the
-/// desktop does not write one, so the user is told who has to.
-fn missing_custom_agent(code: &str) -> ApiError {
-    ApiError::Http {
-        status: 0,
-        code: "agent_mission_custom_agent_missing".into(),
-        message: format!(
-            "the custom agent {code} is not found, and a root or admin user has to configure it"
-        ),
-    }
+    custom_agent::resolve(app_state, code).await
 }
 
 /// The message a failure is told to the user with.
@@ -1621,7 +1604,7 @@ mod tests {
         let ApiError::Http { code, message, .. } = &error else {
             panic!("the error is an http error: {error:?}");
         };
-        assert_eq!(code, "agent_mission_custom_agent_missing");
+        assert_eq!(code, "agent_custom_agent_missing");
         assert!(
             message.contains(CRF_ANNOTATOR),
             "the error does not name the custom agent: {message}"
@@ -1889,7 +1872,7 @@ mod tests {
         let ApiError::Http { code, .. } = &error else {
             panic!("the error is an http error: {error:?}");
         };
-        assert_eq!(code, "agent_mission_custom_agent_missing");
+        assert_eq!(code, "agent_custom_agent_missing");
         assert!(
             controller.queued().is_empty(),
             "the mission was queued without a custom agent to run it"
@@ -1952,7 +1935,7 @@ mod tests {
         let ApiError::Http { code, .. } = &error else {
             panic!("the error is an http error: {error:?}");
         };
-        assert_eq!(code, "agent_mission_custom_agent_missing");
+        assert_eq!(code, "agent_custom_agent_missing");
         assert!(
             controller.queued().is_empty(),
             "the run was started without a custom agent to run it"

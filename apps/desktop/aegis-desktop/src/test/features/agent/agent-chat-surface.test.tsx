@@ -229,3 +229,70 @@ describe("what the chat surface offers", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("what the chat surface can be driven to do", () => {
+  /** The prompt the chat was asked to send. */
+  const PROMPT = "Assign crf missions for project AEGIS-1";
+
+  /** The turns the chat asked the desktop to run. */
+  function theTurns(): { command: string; args?: Record<string, unknown> }[] {
+    return mockInvoke.mock.calls
+      .filter(([command]) => command === "agent_send_message")
+      .map(([command, args]) => ({
+        command,
+        args: args as Record<string, unknown> | undefined,
+      }));
+  }
+
+  it("sends the first prompt it is given when it opens with no conversation", async () => {
+    renderChat({ initialPrompt: PROMPT });
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(theTurns()[0]?.args?.text).toBe(PROMPT);
+  });
+
+  it("sends no first prompt when it is given a conversation to continue", async () => {
+    renderChat({ conversationId: CONVERSATION_ID, initialPrompt: PROMPT });
+
+    // The thread is there: the conversation it names was read.
+    await waitFor(() => {
+      expect(
+        mockInvoke.mock.calls.some(
+          ([command]) => command === "get_agent_conversation",
+        ),
+      ).toBe(true);
+    });
+
+    expect(theTurns().length).toBe(0);
+  });
+
+  it("sends no first prompt when it is given none", async () => {
+    renderChat();
+
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(theTurns().length).toBe(0);
+  });
+
+  it("runs its turns under the custom agent it is told to name", async () => {
+    renderChat({ initialPrompt: PROMPT, customAgentCode: "mission-assignor" });
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(theTurns()[0]?.args?.customAgentCode).toBe("mission-assignor");
+  });
+
+  it("names no custom agent when it is told to name none", async () => {
+    renderChat({ initialPrompt: PROMPT });
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(theTurns()[0]?.args?.customAgentCode).toBeUndefined();
+  });
+});
