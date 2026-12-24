@@ -633,6 +633,55 @@ mod tests {
         );
     }
 
+    /// The agent mission kind schema advertises every kind the agent
+    /// knows, and the assignment is one of them.
+    #[tokio::test]
+    async fn openapi_json_advertises_the_assignment_agent_mission_kind() {
+        let app = router(test_state());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api-docs/openapi.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), AxStatus::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        let kinds = doc["components"]["schemas"]["AgentMissionKind"]["enum"]
+            .as_array()
+            .expect("the agent mission kind schema should list its kinds");
+
+        // The wire's kinds are the domain's kinds: the wire's copy is
+        // converted to and from the shared port library's copy by
+        // exhaustive matches, so a kind cannot be added to one and
+        // forgotten in the other.
+        let mut expected: Vec<String> = agent::AgentMissionKind::ALL
+            .iter()
+            .map(|kind| kind.as_str().to_string())
+            .collect();
+        expected.sort();
+        let mut advertised: Vec<String> = kinds
+            .iter()
+            .map(|kind| {
+                kind.as_str()
+                    .expect("a kind should be spelled as a string")
+                    .to_string()
+            })
+            .collect();
+        advertised.sort();
+
+        assert_eq!(
+            advertised, expected,
+            "the wire should advertise exactly the kinds the domain knows"
+        );
+    }
+
     /// The sdtm-project namespace advertises the standalone model: the
     /// domain and variable schemas carry the metadata the aggregates
     /// now hold.

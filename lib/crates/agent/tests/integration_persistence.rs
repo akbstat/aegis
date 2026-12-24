@@ -1205,6 +1205,42 @@ async fn the_agent_missions_of_a_project_are_readable_and_narrowable_by_kind() {
 
 #[tokio::test]
 #[ignore]
+async fn an_assignment_agent_mission_is_stored_and_narrowable() {
+    with_pool(|pool| async move {
+        let repo = AgentMissionRepo::new(pool.clone());
+        let project_code = format!("AEGIS-{}", unique_suffix());
+        let id = Uuid::new_v4();
+
+        repo.create(NewAgentMission {
+            id,
+            project_code: project_code.clone(),
+            mission_kind: AgentMissionKind::Assignment,
+            mission_code: "CRF".into(),
+            mission_summary: None,
+            created_at: now(),
+        })
+        .await
+        .expect("create the assignment agent mission");
+
+        let found = repo
+            .find_by_id(id)
+            .await
+            .expect("read the assignment agent mission back");
+        assert_eq!(found.mission_kind, AgentMissionKind::Assignment);
+        assert_eq!(found.mission_code, "CRF");
+
+        let narrowed = repo
+            .list_by_project(&project_code, Some(AgentMissionKind::Assignment))
+            .await
+            .expect("list the project's assignment agent missions");
+        assert_eq!(narrowed.len(), 1);
+        assert_eq!(narrowed[0].mission_kind, AgentMissionKind::Assignment);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
 async fn an_agent_mission_that_is_not_there_is_not_found() {
     with_pool(|pool| async move {
         let repo = AgentMissionRepo::new(pool.clone());

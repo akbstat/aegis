@@ -129,12 +129,12 @@ fn the_domain_enums_compile() {
     let _ = PartKind::ToolCall;
     let _ = PartKind::ToolResult;
     let _ = PartKind::Error;
-    let _ = AgentMissionKind::Crf;
-    let _ = AgentMissionKind::SdtmSpec;
-    let _ = AgentMissionKind::SdtmProgramming;
-    let _ = AgentMissionKind::AdamSpec;
-    let _ = AgentMissionKind::AdamProgramming;
-    let _ = AgentMissionKind::Tfl;
+    // Every kind the domain knows is nameable by a consumer, and they
+    // are listed in the one place they are written down — the list is
+    // the consumer's way of reaching them all.
+    for kind in AgentMissionKind::ALL {
+        let _ = kind.as_str();
+    }
 }
 
 // the ports are nameable and object-safe

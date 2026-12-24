@@ -2267,6 +2267,7 @@ async fn the_list_is_ordered_by_project_then_kind_then_code() {
         (AgentMissionKind::Crf, "DEMOG"),
         (AgentMissionKind::Crf, "AE"),
         (AgentMissionKind::SdtmSpec, "DM"),
+        (AgentMissionKind::Assignment, "CRF"),
     ] {
         harness
             .agent_mission_usecase
@@ -2299,6 +2300,8 @@ async fn the_list_is_ordered_by_project_then_kind_then_code() {
             (AgentMissionKind::Crf, "DEMOG"),
             (AgentMissionKind::SdtmSpec, "DM"),
             (AgentMissionKind::AdamSpec, "ZZ"),
+            // The assignment is appended to the set, so it is last.
+            (AgentMissionKind::Assignment, "CRF"),
         ]
     );
 }

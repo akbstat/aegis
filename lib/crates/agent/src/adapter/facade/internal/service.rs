@@ -193,6 +193,7 @@ fn to_api_agent_mission_kind(kind: crate::domain::AgentMissionKind) -> AgentMiss
         crate::domain::AgentMissionKind::AdamSpec => AgentMissionKind::AdamSpec,
         crate::domain::AgentMissionKind::AdamProgramming => AgentMissionKind::AdamProgramming,
         crate::domain::AgentMissionKind::Tfl => AgentMissionKind::Tfl,
+        crate::domain::AgentMissionKind::Assignment => AgentMissionKind::Assignment,
     }
 }
 
@@ -205,6 +206,7 @@ fn from_api_agent_mission_kind(kind: AgentMissionKind) -> crate::domain::AgentMi
         AgentMissionKind::AdamSpec => crate::domain::AgentMissionKind::AdamSpec,
         AgentMissionKind::AdamProgramming => crate::domain::AgentMissionKind::AdamProgramming,
         AgentMissionKind::Tfl => crate::domain::AgentMissionKind::Tfl,
+        AgentMissionKind::Assignment => crate::domain::AgentMissionKind::Assignment,
     }
 }
 
