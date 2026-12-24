@@ -849,4 +849,9 @@ export const zhCN = {
   'missionAssignment.assign.roleQc': '核查',
   'missionAssignment.assign.submit': '添加',
   'missionAssignment.assign.remove': '移除',
+  'missionAssignment.action.auto': '让智能体分配任务',
+  'missionAssignment.auto.title': '自动任务分配',
+  'missionAssignment.auto.prompt': '为项目 {projectCode} 分配 {missionKind} 任务',
+  'missionAssignment.auto.loadFailed': '加载分配任务失败：{message}',
+  'missionAssignment.auto.notRecorded': '本次分配任务未能被记录：{message}',
 } satisfies Record<keyof typeof en, string>;

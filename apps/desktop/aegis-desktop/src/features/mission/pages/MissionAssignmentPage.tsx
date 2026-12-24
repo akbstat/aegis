@@ -9,7 +9,7 @@ import {
   TextField,
   Tooltip,
 } from "@aegis/ui/mui";
-import { Clear as ClearIcon } from "@aegis/ui/icons";
+import { Clear as ClearIcon, SmartToy as SmartToyIcon } from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
@@ -21,6 +21,7 @@ import { errorMessage } from "../../../shared/api/error";
 
 import { MissionAssignmentTable } from "../components/MissionAssignmentTable";
 import { MissionAssignDrawer } from "../components/MissionAssignDrawer";
+import { AutoMissionAssignmentDrawer } from "../components/AutoMissionAssignmentDrawer";
 import { CreateMissionDialog } from "../components/CreateMissionDialog";
 import { DeleteMissionDialog } from "../components/DeleteMissionDialog";
 import {
@@ -90,6 +91,7 @@ export function MissionAssignmentPage() {
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteFor, setDeleteFor] = useState<MissionViewResponse | null>(null);
+  const [autoOpen, setAutoOpen] = useState(false);
 
   /**
    * The missions the page shows.
@@ -175,6 +177,18 @@ export function MissionAssignmentPage() {
           {t("missionAssignment.title")}
         </Box>
         <Chip size="small" label={t(`missionAssignment.kind.${kind}`)} />
+        <Box sx={{ flexGrow: 1 }} />
+        {canManage && (
+          <Tooltip title={t("missionAssignment.action.auto")}>
+            <IconButton
+              size="small"
+              aria-label={t("missionAssignment.action.auto")}
+              onClick={() => setAutoOpen(true)}
+            >
+              <SmartToyIcon />
+            </IconButton>
+          </Tooltip>
+        )}
       </Box>
 
       <Box
@@ -265,6 +279,13 @@ export function MissionAssignmentPage() {
         missionCode={assignFor}
         missions={missions}
         onClose={() => setAssignFor(null)}
+      />
+
+      <AutoMissionAssignmentDrawer
+        open={autoOpen}
+        projectCode={projectCode}
+        kind={kind}
+        onClose={() => setAutoOpen(false)}
       />
 
       <CreateMissionDialog

@@ -126,6 +126,11 @@ export const queryKeys = {
     // they are stored — without the state the desktop reads.
     byProject: (projectCode: string, kind: string) =>
       ["agentMission", "byProject", projectCode, kind] as const,
+    // The assignment of a project and a kind: the agent mission that
+    // records the conversation the assignment happened in. It is named
+    // by the project, the kind and the code, like every agent mission.
+    assignment: (projectCode: string, kind: string) =>
+      ["agentMission", "assignment", projectCode, kind] as const,
   },
   structures: {
     list: (level: StructureLevel) => ["structures", "list", level] as const,

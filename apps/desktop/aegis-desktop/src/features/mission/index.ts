@@ -19,6 +19,7 @@ export { MissionIssueDialog } from "./components/MissionIssueDialog";
 export type { IssueScope } from "./components/MissionIssueDialog";
 export { MissionAssignmentTable } from "./components/MissionAssignmentTable";
 export { MissionAssignDrawer } from "./components/MissionAssignDrawer";
+export { AutoMissionAssignmentDrawer } from "./components/AutoMissionAssignmentDrawer";
 export { CreateMissionDialog } from "./components/CreateMissionDialog";
 export { DeleteMissionDialog } from "./components/DeleteMissionDialog";
 export { MissionAssignmentPage } from "./pages/MissionAssignmentPage";

@@ -904,4 +904,12 @@ export const en = {
   'missionAssignment.assign.roleQc': 'Qc',
   'missionAssignment.assign.submit': 'Add',
   'missionAssignment.assign.remove': 'Remove',
+  'missionAssignment.action.auto': 'Assign the missions with the agent',
+  'missionAssignment.auto.title': 'Auto Mission Assignment',
+  'missionAssignment.auto.prompt':
+    'Assign {missionKind} missions for project {projectCode}',
+  'missionAssignment.auto.loadFailed':
+    'Could not read the assignment: {message}',
+  'missionAssignment.auto.notRecorded':
+    'This assignment could not be remembered: {message}',
 } as const;

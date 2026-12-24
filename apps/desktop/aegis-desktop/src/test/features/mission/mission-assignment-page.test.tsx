@@ -385,6 +385,11 @@ describe("what a leader may do on the mission assignment page", () => {
     expect(
       screen.queryByRole("button", { name: /delete the mission/i }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: /assign the missions with the agent/i,
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("makes a mission with the code the leader typed", async () => {
@@ -479,5 +484,237 @@ describe("what a leader may do on the mission assignment page", () => {
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("delete_mission", { id: 1 });
     });
+  });
+});
+
+describe("the auto mission assignment drawer", () => {
+  /** The conversation the turn opens. */
+  const CONVERSATION_ID = "6f0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11";
+  /** The agent mission the assignment is recorded on. */
+  const ASSIGNMENT_MISSION_ID = "9a0c1a3e-2f4b-4c8a-9d1e-5a7b3c9d2e11";
+
+  /** The channel the turn streams into. */
+  function theChannel(): {
+    onmessage: (event: unknown) => void;
+  } {
+    const call = mockInvoke.mock.calls.find(
+      ([command]) => command === "agent_send_message",
+    );
+    const args = call?.[1] as Record<string, unknown> | undefined;
+    return args?.channel as { onmessage: (event: unknown) => void };
+  }
+
+  /** The turns the chat asked the desktop to run. */
+  function theTurns(): { command: string; args?: Record<string, unknown> }[] {
+    return mockInvoke.mock.calls
+      .filter(([command]) => command === "agent_send_message")
+      .map(([command, args]) => ({
+        command,
+        args: args as Record<string, unknown> | undefined,
+      }));
+  }
+
+  beforeEach(() => {
+    mockInvoke.mockImplementation(
+      (command: string) => {
+        if (command === "list_missions_by_project") {
+          return Promise.resolve(missions);
+        }
+        if (command === "get_project_by_code") {
+          return Promise.resolve(project);
+        }
+        if (command === "list_users") return Promise.resolve(people);
+        if (command === "current_user") return Promise.resolve(user);
+        if (command === "list_project_branches") return Promise.resolve([]);
+        if (command === "list_agent_conversations") return Promise.resolve([]);
+        if (command === "agent_subscribe_turns") return Promise.resolve(undefined);
+        if (command === "get_agent_mission_by_natural_key") {
+          // The assignment has not been recorded yet.
+          return Promise.reject({
+            kind: "http",
+            status: 404,
+            code: "not_found",
+            message: "the agent mission is not there",
+          });
+        }
+        if (command === "create_agent_mission") {
+          return Promise.resolve({
+            id: ASSIGNMENT_MISSION_ID,
+            projectCode: "AEGIS-1",
+            missionKind: "assignment",
+            missionCode: "crf",
+            missionSummary: null,
+            createdAt: "",
+            updatedAt: "",
+          });
+        }
+        if (command === "create_agent_mission_attempt") {
+          return Promise.resolve({
+            id: "attempt-1",
+            agentMissionId: ASSIGNMENT_MISSION_ID,
+            owner: "system",
+            customAgentCode: "mission-assignor",
+            conversationId: CONVERSATION_ID,
+            createdAt: "",
+            updatedAt: "",
+          });
+        }
+        if (command === "agent_send_message") {
+          // The turn is still running: it ends when the test says so.
+          return new Promise<never>(() => undefined);
+        }
+        return Promise.resolve({});
+      },
+    );
+  });
+
+  /** Open the drawer. */
+  async function openTheDrawer() {
+    await renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("AE")).toBeInTheDocument();
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: /assign the missions with the agent/i }),
+    );
+  }
+
+  it("asks the agent to assign that kind of mission for that project", async () => {
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(theTurns()[0]?.args?.text).toBe(
+      "Assign crf missions for project AEGIS-1",
+    );
+    // The turn runs under the custom agent that does the assigning.
+    expect(theTurns()[0]?.args?.customAgentCode).toBe("mission-assignor");
+  });
+
+  it("shows no list of the user's conversations", async () => {
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(
+      screen.queryByRole("button", { name: /new conversation/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("records the conversation on an assignment agent mission and its attempt", async () => {
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    // The turn opens the conversation.
+    theChannel().onmessage({
+      type: "started",
+      conversationId: CONVERSATION_ID,
+      turnId: "turn-1",
+    });
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("create_agent_mission", {
+        body: {
+          projectCode: "AEGIS-1",
+          missionKind: "assignment",
+          missionCode: "crf",
+        },
+      });
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("create_agent_mission_attempt", {
+      agentMissionId: ASSIGNMENT_MISSION_ID,
+      body: {
+        owner: "system",
+        customAgentCode: "mission-assignor",
+        conversationId: CONVERSATION_ID,
+      },
+    });
+  });
+
+  it("never hands the assignment to the agent mission controller", async () => {
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    expect(
+      mockInvoke.mock.calls.some(([command]) =>
+        command.startsWith("start_agent_mission"),
+      ),
+    ).toBe(false);
+  });
+
+  it("opens the conversation the assignment was recorded on", async () => {
+    mockInvoke.mockImplementation(
+      (command: string) => {
+        if (command === "list_missions_by_project") {
+          return Promise.resolve(missions);
+        }
+        if (command === "get_project_by_code") {
+          return Promise.resolve(project);
+        }
+        if (command === "list_users") return Promise.resolve(people);
+        if (command === "current_user") return Promise.resolve(user);
+        if (command === "list_project_branches") return Promise.resolve([]);
+        if (command === "list_agent_conversations") return Promise.resolve([]);
+        if (command === "agent_subscribe_turns") return Promise.resolve(undefined);
+        if (command === "get_agent_mission_by_natural_key") {
+          return Promise.resolve({
+            id: ASSIGNMENT_MISSION_ID,
+            projectCode: "AEGIS-1",
+            missionKind: "assignment",
+            missionCode: "crf",
+            missionSummary: null,
+            createdAt: "",
+            updatedAt: "",
+          });
+        }
+        if (command === "list_agent_mission_attempts") {
+          return Promise.resolve([
+            {
+              id: "attempt-1",
+              agentMissionId: ASSIGNMENT_MISSION_ID,
+              owner: "system",
+              customAgentCode: "mission-assignor",
+              conversationId: CONVERSATION_ID,
+              createdAt: "",
+              updatedAt: "",
+            },
+          ]);
+        }
+        if (command === "get_agent_conversation") {
+          return Promise.resolve({
+            id: CONVERSATION_ID,
+            ownerCode: "alice",
+            title: "Assign crf missions for project AEGIS-1",
+            currentLeafTurnId: null,
+            createdAt: "",
+            updatedAt: "",
+            turns: [],
+            activePath: [],
+            summaries: [],
+          });
+        }
+        return Promise.resolve({});
+      },
+    );
+
+    await openTheDrawer();
+
+    // The conversation is the one that was recorded, and nothing is sent.
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("get_agent_conversation", {
+        conversationId: CONVERSATION_ID,
+      });
+    });
+    expect(theTurns().length).toBe(0);
   });
 });
