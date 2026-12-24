@@ -31,6 +31,11 @@ use crate::http::path::percent_encode_segment;
 /// specification and writing the programs that follow it are different
 /// work, and the agent is set to one of them at a time. There is no
 /// plain "sdtm" and no plain "adam".
+///
+/// The assignment is the one kind that is not a family of work: it is the
+/// work of changing who is on a mission, and its mission code names the
+/// missions whose assignees are to be changed — free text, naming a group
+/// rather than one piece of work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentMissionKind {
@@ -40,6 +45,7 @@ pub enum AgentMissionKind {
     AdamSpec,
     AdamProgramming,
     Tfl,
+    Assignment,
 }
 
 impl AgentMissionKind {
@@ -55,6 +61,7 @@ impl AgentMissionKind {
             AgentMissionKind::AdamSpec => "adam_spec",
             AgentMissionKind::AdamProgramming => "adam_programming",
             AgentMissionKind::Tfl => "tfl",
+            AgentMissionKind::Assignment => "assignment",
         }
     }
 }
@@ -384,6 +391,7 @@ mod tests {
             AgentMissionKind::AdamSpec,
             AgentMissionKind::AdamProgramming,
             AgentMissionKind::Tfl,
+            AgentMissionKind::Assignment,
         ] {
             let wire = serde_json::to_string(&kind).expect("the kind is json");
             assert_eq!(
@@ -392,6 +400,39 @@ mod tests {
                 "the spelling and the wire agree"
             );
         }
+    }
+
+    /// A project may hold an assignment, and the desktop reads it.
+    ///
+    /// The desktop keeps its own copy of the kind, and a copy that does
+    /// not know the assignment refuses the whole project's list — not
+    /// only the assignment itself.
+    #[tokio::test]
+    async fn a_mission_of_the_assignment_kind_is_read_rather_than_refused() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/agent/agent-missions/by-project/AK001-002"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "agentMissions": [{
+                    "id": MISSION,
+                    "projectCode": "AK001-002",
+                    "missionKind": "assignment",
+                    "missionCode": "crf",
+                    "missionSummary": null,
+                    "createdAt": "2026-01-01T00:00:00Z",
+                    "updatedAt": "2026-01-02T00:00:00Z"
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let missions = list_by_project(&client(&server).await, "AK001-002", None)
+            .await
+            .expect("the assignment is read");
+
+        assert_eq!(missions.len(), 1);
+        assert_eq!(missions[0].mission_kind, AgentMissionKind::Assignment);
+        assert_eq!(missions[0].mission_code, "crf");
     }
 
     #[tokio::test]

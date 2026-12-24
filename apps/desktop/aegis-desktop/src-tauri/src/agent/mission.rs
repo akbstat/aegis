@@ -75,7 +75,8 @@ pub fn agent_of(kind: AgentMissionKind) -> Option<MissionAgent> {
         | AgentMissionKind::SdtmProgramming
         | AgentMissionKind::AdamSpec
         | AgentMissionKind::AdamProgramming
-        | AgentMissionKind::Tfl => None,
+        | AgentMissionKind::Tfl
+        | AgentMissionKind::Assignment => None,
     }
 }
 
@@ -688,7 +689,8 @@ async fn prompt_of(
         | AgentMissionKind::SdtmProgramming
         | AgentMissionKind::AdamSpec
         | AgentMissionKind::AdamProgramming
-        | AgentMissionKind::Tfl => Err(no_agent_for_kind()),
+        | AgentMissionKind::Tfl
+        | AgentMissionKind::Assignment => Err(no_agent_for_kind()),
     }
 }
 
@@ -2362,6 +2364,30 @@ mod tests {
             message.contains("does not work on this kind of mission"),
             "the error does not say the kind is not worked on: {message}"
         );
+    }
+
+    /// The assignment is refused by the controller, like any other kind
+    /// it has no agent for.
+    ///
+    /// The assignment is a conversation a leader is having, not work in
+    /// the controller's queue. The controller is not where it runs, and
+    /// the refusal is what keeps it out.
+    #[tokio::test]
+    async fn the_assignment_is_refused_by_the_controller() {
+        let server = MockServer::start().await;
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(app_state(&server.uri(), &temp).await);
+        let controller = AgentMissionController::new(Arc::clone(&state));
+
+        let error = super::list(&state, &controller, "AEGIS-1", AgentMissionKind::Assignment)
+            .await
+            .expect_err("the assignment was not refused");
+
+        let ApiError::Http { code, .. } = &error else {
+            panic!("the error is an http error: {error:?}");
+        };
+        assert_eq!(code, "agent_mission_no_agent");
     }
 
     /// A mission that could not be run at all is told why: the custom

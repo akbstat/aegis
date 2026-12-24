@@ -217,6 +217,7 @@ export const zhCN = {
   'agentMission.kind.adam_spec': 'ADaM 规范',
   'agentMission.kind.adam_programming': 'ADaM 程序',
   'agentMission.kind.tfl': 'TFL',
+  'agentMission.kind.assignment': '分配',
   'agentMission.list.empty': '暂无任务',
   'agentMission.list.loadFailed': '加载任务失败：{message}',
   'agentMission.state.notStarted': '未开始',

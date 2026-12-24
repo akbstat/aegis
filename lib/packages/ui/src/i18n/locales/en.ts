@@ -225,6 +225,7 @@ export const en = {
   'agentMission.kind.adam_spec': 'ADaM specification',
   'agentMission.kind.adam_programming': 'ADaM programming',
   'agentMission.kind.tfl': 'TFL',
+  'agentMission.kind.assignment': 'Assignment',
   'agentMission.list.empty': 'No missions yet',
   'agentMission.list.loadFailed': 'Failed to load the missions: {message}',
   'agentMission.state.notStarted': 'Not started',

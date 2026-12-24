@@ -30,11 +30,15 @@ import {
   httpError,
 } from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
-import type { AgentSubscriptionEvent } from "../../../shared/api";
+import type { AgentMissionKind, AgentSubscriptionEvent } from "../../../shared/api";
 
-async function renderPage() {
+async function renderPage(kind?: AgentMissionKind) {
   return renderWithFullRouter({
-    initialEntries: ["/project/AEGIS-1/agent-missions"],
+    initialEntries: [
+      kind === undefined
+        ? "/project/AEGIS-1/agent-missions"
+        : `/project/AEGIS-1/agent-missions?kind=${kind}`,
+    ],
     wrapper: ({ children }) => (
       <AegisThemeProvider>
         <TestQueryProvider>
@@ -587,6 +591,19 @@ describe("AgentMissionPage", () => {
     // chip's label as an element with the `.MuiChip-label` class.
     const kind = document.querySelector(".MuiChip-label");
     expect(kind).toHaveTextContent("CRF");
+  });
+
+  it("names the assignment kind, so that a project holding one is not a broken page", async () => {
+    mockSignedIn({
+      list_agent_missions: () => [],
+    });
+
+    await renderPage("assignment");
+
+    // The kind is told by the chip beside the title, and the assignment
+    // is one of the kinds the desktop holds.
+    const kind = document.querySelector(".MuiChip-label");
+    expect(kind).toHaveTextContent("Assignment");
   });
 
   it("keeps the agent's own account of what it did out of the list", async () => {
