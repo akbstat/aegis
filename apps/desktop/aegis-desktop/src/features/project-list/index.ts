@@ -5,4 +5,5 @@ export {
   useCreateProject,
   useUpdateProject,
   useProject,
+  useProjectMembers,
 } from "./data/projects";

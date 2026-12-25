@@ -22,13 +22,14 @@ import {
   useAssignmentAttempts,
   useRecordAssignment,
 } from "../data/assignments";
-import { useIsProjectLeader } from "../data/leader";
 
 interface MissionAssignmentDrawerProps {
   open: boolean;
   projectCode: string;
   /** The kind of mission the assignment is about. */
   kind: MissionKind;
+  /** Whether the reader may ask the agent to staff the missions. */
+  canMutate: boolean;
   onClose: () => void;
 }
 
@@ -50,25 +51,21 @@ export function AutoMissionAssignmentDrawer({
   open,
   projectCode,
   kind,
+  canMutate,
   onClose,
 }: MissionAssignmentDrawerProps) {
   const { t } = useI18n();
-
-  // The drawer is the leader's: the staffing is the leader's to ask
-  // for, and the server refuses the writes to anyone else.
-  const isLeader = useIsProjectLeader(projectCode);
-  const canAssign = isLeader === true;
 
   // The assignment that is already recorded, and the conversation it
   // happened in.
   const assignmentQuery = useAssignmentAgentMission(
     projectCode,
     kind,
-    open && canAssign,
+    open && canMutate,
   );
   const attemptsQuery = useAssignmentAttempts(
     assignmentQuery.data?.id ?? null,
-    open && canAssign,
+    open && canMutate,
   );
 
   /**

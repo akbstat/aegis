@@ -15,6 +15,8 @@ import { errorMessage } from "../../../shared/api/error";
 
 interface CreateMissionDialogProps {
   open: boolean;
+  /** Whether the reader may make a mission. */
+  canMutate: boolean;
   onClose: () => void;
   /** The mission is made with this code. */
   onCreate: (missionCode: string) => void;
@@ -28,9 +30,13 @@ interface CreateMissionDialogProps {
  * The code is free text: a mission names one piece of work, and nothing
  * constrains what a piece of work may be called. The mission is made
  * with nobody on it — the drawer is where people are put on it.
+ *
+ * Only a leader of the project may make a mission, so the code and the
+ * button are disabled for anybody else.
  */
 export function CreateMissionDialog({
   open,
+  canMutate,
   onClose,
   onCreate,
   mutationError,
@@ -57,6 +63,7 @@ export function CreateMissionDialog({
           autoFocus
           fullWidth
           size="small"
+          disabled={!canMutate}
           label={t("missionAssignment.create.field.code")}
           value={missionCode}
           onChange={(event) => setMissionCode(event.target.value)}
@@ -66,7 +73,7 @@ export function CreateMissionDialog({
         <Button onClick={onClose}>{t("common.close")}</Button>
         <Button
           variant="contained"
-          disabled={missionCode.trim() === "" || mutationPending}
+          disabled={!canMutate || missionCode.trim() === "" || mutationPending}
           onClick={() => onCreate(missionCode.trim())}
         >
           {t("missionAssignment.create.submit")}

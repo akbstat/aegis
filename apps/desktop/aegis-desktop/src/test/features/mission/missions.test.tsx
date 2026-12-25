@@ -52,12 +52,12 @@ beforeEach(() => {
 });
 
 function ListProbe({ projectCode }: { projectCode: string | null }) {
-  const q = useListMissionsByProject(projectCode);
+  const q = useListMissionsByProject(projectCode, "crf");
   return <span data-testid="count">{q.data?.length ?? "none"}</span>;
 }
 
 function AddHarness({ projectCode }: { projectCode: string }) {
-  const m = useAddAssignee(projectCode);
+  const m = useAddAssignee(projectCode, "crf");
   return (
     <button
       onClick={() => {
@@ -73,7 +73,7 @@ function AddHarness({ projectCode }: { projectCode: string }) {
 }
 
 function RemoveHarness({ projectCode }: { projectCode: string }) {
-  const m = useRemoveAssignee(projectCode);
+  const m = useRemoveAssignee(projectCode, "crf");
   return (
     <button
       onClick={() => {
@@ -86,7 +86,7 @@ function RemoveHarness({ projectCode }: { projectCode: string }) {
 }
 
 function CreateHarness({ projectCode }: { projectCode: string }) {
-  const m = useCreateMission(projectCode);
+  const m = useCreateMission(projectCode, "crf");
   return (
     <button
       onClick={() => {

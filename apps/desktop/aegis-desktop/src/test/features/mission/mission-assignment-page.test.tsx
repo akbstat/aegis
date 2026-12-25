@@ -392,6 +392,27 @@ describe("what a leader may do on the mission assignment page", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps the create control within reach when the project has no missions", async () => {
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === "list_missions_by_project") return Promise.resolve([]);
+      if (command === "get_project_by_code") return Promise.resolve(project);
+      if (command === "list_users") return Promise.resolve(people);
+      if (command === "current_user") return Promise.resolve(user);
+      if (command === "list_project_branches") return Promise.resolve([]);
+      return Promise.resolve({});
+    });
+
+    await renderPage();
+
+    // The page says there are nothing to show, and the control that
+    // makes the first mission is still there — otherwise the kind is
+    // addressable but can never be staffed.
+    expect(await screen.findByText(/no missions yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /create a mission/i }),
+    ).toBeInTheDocument();
+  });
+
   it("makes a mission with the code the leader typed", async () => {
     await renderPage();
 
@@ -635,6 +656,79 @@ describe("the auto mission assignment drawer", () => {
         customAgentCode: "mission-assignor",
         conversationId: CONVERSATION_ID,
       },
+    });
+  });
+
+  it("re-reads the attempts once the conversation is recorded", async () => {
+    // The assignment's agent mission is there, and has no attempt yet.
+    const attempts: unknown[] = [];
+
+    mockInvoke.mockImplementation((command: string) => {
+      if (command === "list_missions_by_project") {
+        return Promise.resolve(missions);
+      }
+      if (command === "get_project_by_code") {
+        return Promise.resolve(project);
+      }
+      if (command === "list_users") return Promise.resolve(people);
+      if (command === "current_user") return Promise.resolve(user);
+      if (command === "list_project_branches") return Promise.resolve([]);
+      if (command === "list_agent_conversations") return Promise.resolve([]);
+      if (command === "agent_subscribe_turns") return Promise.resolve(undefined);
+      if (command === "get_agent_mission_by_natural_key") {
+        return Promise.resolve({
+          id: ASSIGNMENT_MISSION_ID,
+          projectCode: "AEGIS-1",
+          missionKind: "assignment",
+          missionCode: "crf",
+          missionSummary: null,
+          createdAt: "",
+          updatedAt: "",
+        });
+      }
+      if (command === "list_agent_mission_attempts") {
+        return Promise.resolve(attempts);
+      }
+      if (command === "create_agent_mission_attempt") {
+        attempts.push({
+          id: "attempt-1",
+          agentMissionId: ASSIGNMENT_MISSION_ID,
+          owner: "system",
+          customAgentCode: "mission-assignor",
+          conversationId: CONVERSATION_ID,
+          createdAt: "",
+          updatedAt: "",
+        });
+        return Promise.resolve({});
+      }
+      if (command === "agent_send_message") {
+        // The turn is still running: it ends when the test says so.
+        return new Promise<never>(() => undefined);
+      }
+      return Promise.resolve({});
+    });
+
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    // The turn opens the conversation.
+    theChannel().onmessage({
+      type: "started",
+      conversationId: CONVERSATION_ID,
+      turnId: "turn-1",
+    });
+
+    // The attempts are read again once the attempt is made. Without it
+    // the drawer keeps the empty list it read before, and a later visit
+    // finds no conversation and starts a second one.
+    await waitFor(() => {
+      const reads = mockInvoke.mock.calls.filter(
+        ([command]) => command === "list_agent_mission_attempts",
+      );
+      expect(reads.length).toBeGreaterThan(1);
     });
   });
 

@@ -44,7 +44,9 @@ export interface MissionAssignmentTableProps {
  * work's own name belongs to the thing the work is about.
  *
  * The operations column belongs to a leader of the project alone. Its
- * header makes a mission; its cells staff one and remove one.
+ * header makes a mission; its cells staff one and remove one. The
+ * table is shown even when it has no rows, because the header is where
+ * the control that makes the first mission lives.
  */
 export function MissionAssignmentTable({
   missions,
@@ -80,6 +82,15 @@ export function MissionAssignmentTable({
           </TableRow>
         </TableHead>
         <TableBody>
+          {missions.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={canManage ? 4 : 3} align="center">
+                <Box sx={{ py: 3, color: "text.secondary" }}>
+                  {t("common.noData")}
+                </Box>
+              </TableCell>
+            </TableRow>
+          )}
           {missions.map((mission) => (
             <TableRow key={mission.id}>
               <TableCell>{mission.missionCode}</TableCell>

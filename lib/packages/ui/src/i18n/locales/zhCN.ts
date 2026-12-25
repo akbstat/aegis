@@ -589,10 +589,8 @@ export const zhCN = {
   "crf.agentMissions.creating": "正在创建智能体任务…",
   "crf.table.column.code": "表单编码",
   "crf.table.column.name": "表单名称",
-  "crf.table.column.assignee": "负责人",
   "crf.table.column.status": "状态",
   "crf.table.column.actions": "操作",
-  "crf.table.action.assignTakers": "分配负责人",
   "crf.table.action.edit": "编辑表单",
   "crf.table.action.delete": "删除表单",
   "crf.table.action.openDetail": "打开表单详情",
@@ -614,8 +612,6 @@ export const zhCN = {
   "crf.delete.title": "删除 CRF 表单",
   "crf.delete.message": '确定删除表单 "{code} — {name}" 吗?此操作不可撤销。',
   "crf.delete.submit": "删除",
-  "crf.missionAssign.error.required": "请选择用户和角色",
-  "crf.missionAssign.failure": "更新负责人失败",
 
   // Reference — the kinds of reference material the application offers.
   "reference.heading": "参考",
@@ -826,7 +822,7 @@ export const zhCN = {
   'missionAssignment.assign.heading': '{code} 的负责人',
   'missionAssignment.assign.empty': '暂无负责人',
   'missionAssignment.assign.field.user': '用户',
-  'missionAssignment.assign.field.role': '角色',
+  'missionAssignment.assign.field.role': '任务角色',
   'missionAssignment.assign.roleDev': '开发',
   'missionAssignment.assign.roleQc': '核查',
   'missionAssignment.assign.submit': '添加',

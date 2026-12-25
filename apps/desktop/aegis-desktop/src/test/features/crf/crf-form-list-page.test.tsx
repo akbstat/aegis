@@ -1030,6 +1030,22 @@ describe("the CRF form list hands over to the mission assignment page", () => {
     );
   }
 
+  /**
+   * The mission assignment entry, once the page may press it.
+   *
+   * The entry is disabled while the codes that are already taken are
+   * still being read, so a test that presses it waits for that.
+   */
+  async function theMissionAssignmentEntry() {
+    const entry = await screen.findByRole("menuitem", {
+      name: /mission assignment/i,
+    });
+    await waitFor(() => {
+      expect(entry).not.toHaveClass("Mui-disabled");
+    });
+    return entry;
+  }
+
   it("offers the mission assignment page in the tools menu", async () => {
     mockCrfListPage({ forms: [form(11, "AE", "Adverse Events")] });
 
@@ -1044,6 +1060,42 @@ describe("the CRF form list hands over to the mission assignment page", () => {
     expect(
       await screen.findByRole("menuitem", { name: /mission assignment/i }),
     ).toBeInTheDocument();
+  });
+
+  it("withholds the entry while the codes that are taken are still being read", async () => {
+    // The project's missions have not been read yet, so the codes that
+    // are already taken are not known — and a code that is already
+    // taken fails the whole batch the page makes on the way there.
+    let releaseMissions: () => void = () => {};
+    const missionsPending = new Promise<void>((resolve) => {
+      releaseMissions = resolve;
+    });
+
+    mockCrfListPage({
+      forms: [form(11, "AE", "Adverse Events")],
+      project: LEADER_PROJECT,
+      missions: missionsPending.then(() => []),
+      extra: {
+        batch_create_missions: () => [],
+      },
+    });
+
+    await renderPage(["/project/abc/crf?versionId=7"]);
+
+    await waitFor(() => {
+      expect(screen.getByText("Adverse Events")).toBeInTheDocument();
+    });
+
+    await openTheToolsMenu();
+    const entry = await screen.findByRole("menuitem", {
+      name: /mission assignment/i,
+    });
+
+    // The entry is there, but it is marked disabled: the page cannot
+    // press it while the codes that are already taken are unknown.
+    expect(entry).toHaveClass("Mui-disabled");
+
+    releaseMissions();
   });
 
   it("makes the missions that are missing and then goes to the page", async () => {
@@ -1062,9 +1114,7 @@ describe("the CRF form list hands over to the mission assignment page", () => {
     });
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     // The missing missions are made in one batch first: a form with no
     // mission is work that cannot be staffed.
@@ -1109,9 +1159,7 @@ describe("the CRF form list hands over to the mission assignment page", () => {
     });
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/project/abc/missions/crf");
@@ -1138,9 +1186,7 @@ describe("the CRF form list hands over to the mission assignment page", () => {
     });
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/project/abc/missions/crf");

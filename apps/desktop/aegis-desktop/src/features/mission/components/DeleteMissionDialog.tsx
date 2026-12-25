@@ -14,6 +14,8 @@ import { errorMessage } from "../../../shared/api/error";
 
 interface DeleteMissionDialogProps {
   open: boolean;
+  /** Whether the reader may remove a mission. */
+  canMutate: boolean;
   /** The code of the mission to be removed; `null` closes the dialog. */
   missionCode: string | null;
   onClose: () => void;
@@ -27,9 +29,13 @@ interface DeleteMissionDialogProps {
  *
  * It is the one control on the page that throws work away, so it asks
  * first and names the mission it is about.
+ *
+ * Only a leader of the project may remove a mission, so the button is
+ * disabled for anybody else.
  */
 export function DeleteMissionDialog({
   open,
+  canMutate,
   missionCode,
   onClose,
   onConfirm,
@@ -56,7 +62,7 @@ export function DeleteMissionDialog({
         <Button
           variant="contained"
           color="error"
-          disabled={mutationPending}
+          disabled={!canMutate || mutationPending}
           onClick={onConfirm}
         >
           {t("missionAssignment.delete.submit")}

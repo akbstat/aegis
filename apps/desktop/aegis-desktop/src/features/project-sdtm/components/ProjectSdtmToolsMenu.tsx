@@ -24,11 +24,18 @@ import { useI18n } from "@aegis/ui/i18n";
  * `onMissionAssignment` is the page's own business — making the
  * missions that are missing is the page's business, not the menu's —
  * so the menu takes the way there and calls it.
+ *
+ * `missionAssignmentReady` says whether the page may go there yet: the
+ * entry is not offered while the codes that are already taken are still
+ * being read, because a code that is already taken fails the whole
+ * batch the page makes on the way there.
  */
 export function ProjectSdtmToolsMenu({
   onMissionAssignment,
+  missionAssignmentReady = true,
 }: {
   onMissionAssignment: () => void;
+  missionAssignmentReady?: boolean;
 }) {
   const { t } = useI18n();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -56,6 +63,7 @@ export function ProjectSdtmToolsMenu({
         slotProps={{ paper: { sx: { minWidth: 200 } } }}
       >
         <MenuItem
+          disabled={!missionAssignmentReady}
           onClick={() => {
             setAnchorEl(null);
             onMissionAssignment();

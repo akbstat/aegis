@@ -14,9 +14,9 @@ import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
 import { PageBackButton } from "../../agent";
-import { useProject } from "../../project-list";
+import { useProjectMembers } from "../../project-list";
 import { useUserNameMap } from "../../user";
-import type { MissionViewResponse, UserSummary } from "../../../shared/api";
+import type { MissionViewResponse } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
 
 import { MissionAssignmentTable } from "../components/MissionAssignmentTable";
@@ -59,22 +59,7 @@ export function MissionAssignmentPage() {
   const missions = missionsQuery.data ?? [];
 
   // The project itself — its members are the people the filter offers.
-  const projectQuery = useProject(projectCode, { enabled: true });
-  const members = useMemo<UserSummary[]>(() => {
-    const project = projectQuery.data;
-    if (!project) return [];
-    const seen = new Map<string, UserSummary>();
-    const collect = (list: UserSummary[] | undefined) => {
-      for (const user of list ?? []) {
-        if (!seen.has(user.code)) seen.set(user.code, user);
-      }
-    };
-    collect(project.members?.leaders);
-    collect(project.members?.workers);
-    collect(project.unblindMembers?.leaders);
-    collect(project.unblindMembers?.workers);
-    return Array.from(seen.values());
-  }, [projectQuery.data]);
+  const members = useProjectMembers(projectCode, { enabled: true });
 
   const resolveName = useUserNameMap();
 
@@ -261,21 +246,20 @@ export function MissionAssignmentPage() {
         <Alert severity="info">{t("missionAssignment.list.noMatch")}</Alert>
       )}
 
-      {filtered.length > 0 && (
-        <MissionAssignmentTable
-          missions={filtered}
-          resolveName={resolveName}
-          canManage={canManage}
-          onCreate={() => setCreateOpen(true)}
-          onAssign={(mission) => setAssignFor(mission.missionCode)}
-          onDelete={(mission) => setDeleteFor(mission)}
-        />
-      )}
+      <MissionAssignmentTable
+        missions={filtered}
+        resolveName={resolveName}
+        canManage={canManage}
+        onCreate={() => setCreateOpen(true)}
+        onAssign={(mission) => setAssignFor(mission.missionCode)}
+        onDelete={(mission) => setDeleteFor(mission)}
+      />
 
       <MissionAssignDrawer
         open={assignFor !== null}
         projectCode={projectCode}
         kind={kind}
+        canMutate={canManage}
         missionCode={assignFor}
         missions={missions}
         onClose={() => setAssignFor(null)}
@@ -285,11 +269,13 @@ export function MissionAssignmentPage() {
         open={autoOpen}
         projectCode={projectCode}
         kind={kind}
+        canMutate={canManage}
         onClose={() => setAutoOpen(false)}
       />
 
       <CreateMissionDialog
         open={createOpen}
+        canMutate={canManage}
         onClose={() => setCreateOpen(false)}
         onCreate={(missionCode) => {
           createMission.mutate(
@@ -308,6 +294,7 @@ export function MissionAssignmentPage() {
 
       <DeleteMissionDialog
         open={deleteFor !== null}
+        canMutate={canManage}
         missionCode={deleteFor?.missionCode ?? null}
         onClose={() => setDeleteFor(null)}
         onConfirm={() => {

@@ -419,6 +419,22 @@ describe("the project SDTM domain list hands over to the mission assignment page
     );
   }
 
+  /**
+   * The mission assignment entry, once the page may press it.
+   *
+   * The entry is disabled while the codes that are already taken are
+   * still being read, so a test that presses it waits for that.
+   */
+  async function theMissionAssignmentEntry() {
+    const entry = await screen.findByRole("menuitem", {
+      name: /mission assignment/i,
+    });
+    await waitFor(() => {
+      expect(entry).not.toHaveClass("Mui-disabled");
+    });
+    return entry;
+  }
+
   it("offers the mission assignment page in the tools menu", async () => {
     mockBackend();
     renderPage(["/project/abc/sdtm?versionId=7"]);
@@ -442,9 +458,7 @@ describe("the project SDTM domain list hands over to the mission assignment page
     await screen.findByText("Adverse Events");
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     // The missing missions are made in one batch first: a domain with no
     // mission is work that cannot be staffed. AE already has one.
@@ -481,9 +495,7 @@ describe("the project SDTM domain list hands over to the mission assignment page
     await screen.findByText("Adverse Events");
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/project/abc/missions/sdtm");
@@ -506,9 +518,7 @@ describe("the project SDTM domain list hands over to the mission assignment page
     await screen.findByText("Adverse Events");
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/project/abc/missions/sdtm");
@@ -536,9 +546,7 @@ describe("the project SDTM domain list hands over to the mission assignment page
     await screen.findByText("Adverse Events");
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     // The dialog says the missions are being made, and says so while the
     // batch runs.
@@ -566,9 +574,7 @@ describe("the project SDTM domain list hands over to the mission assignment page
     await screen.findByText("Adverse Events");
 
     await openTheToolsMenu();
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: /mission assignment/i }),
-    );
+    await userEvent.click(await theMissionAssignmentEntry());
 
     // The failure is there to be read, and the page has not changed.
     expect(

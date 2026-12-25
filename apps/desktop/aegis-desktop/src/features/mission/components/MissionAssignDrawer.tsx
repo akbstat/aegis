@@ -20,10 +20,9 @@ import type {
   MissionKind,
   MissionRole,
   MissionViewResponse,
-  UserSummary,
 } from "../../../shared/api";
 import { errorMessage } from "../../../shared/api/error";
-import { useProject } from "../../project-list";
+import { useProjectMembers } from "../../project-list";
 import { useUserNameMap } from "../../user";
 
 import { useAddAssignee, useCreateMission, useRemoveAssignee } from "../data/missions";
@@ -33,6 +32,8 @@ interface MissionAssignDrawerProps {
   projectCode: string;
   /** The kind of mission the drawer is about. */
   kind: MissionKind;
+  /** Whether the reader may change the mission's people. */
+  canMutate: boolean;
   /** The code of the mission being staffed; `null` closes the drawer. */
   missionCode: string | null;
   /** The project's missions, so that the drawer finds the one it is about. */
@@ -59,11 +60,15 @@ const ROLES: MissionRole[] = ["dev", "qc"];
  *
  * The people who may be added are the people on the project, less the
  * ones already on the mission.
+ *
+ * Only a leader of the project may staff a mission, so the picker and
+ * the buttons are disabled for anybody else.
  */
 export function MissionAssignDrawer({
   open,
   projectCode,
   kind,
+  canMutate,
   missionCode,
   missions,
   onClose,
@@ -73,7 +78,7 @@ export function MissionAssignDrawer({
   // The project itself — its members are the people who may be added.
   // The query runs while the drawer is open, so that a change to the
   // project's members is picked up.
-  const projectQuery = useProject(projectCode, { enabled: open });
+  const members = useProjectMembers(projectCode, { enabled: open });
   const addAssignee = useAddAssignee(projectCode, kind);
   const removeAssignee = useRemoveAssignee(projectCode, kind);
   const createMission = useCreateMission(projectCode, kind);
@@ -91,25 +96,8 @@ export function MissionAssignDrawer({
     [missions, missionCode],
   );
 
-  // Project membership: dedupe across leaders/workers/unblind*.
-  const members = useMemo<UserSummary[]>(() => {
-    const project = projectQuery.data;
-    if (!project) return [];
-    const seen = new Map<string, UserSummary>();
-    const collect = (list: UserSummary[] | undefined) => {
-      for (const user of list ?? []) {
-        if (!seen.has(user.code)) seen.set(user.code, user);
-      }
-    };
-    collect(project.members?.leaders);
-    collect(project.members?.workers);
-    collect(project.unblindMembers?.leaders);
-    collect(project.unblindMembers?.workers);
-    return Array.from(seen.values());
-  }, [projectQuery.data]);
-
   // The people who are not on the mission yet.
-  const availableMembers = useMemo<UserSummary[]>(() => {
+  const availableMembers = useMemo(() => {
     if (!matched) return members;
     const taken = new Set(matched.assignees.map((a) => a.userCode));
     return members.filter((member) => !taken.has(member.code));
@@ -221,6 +209,7 @@ export function MissionAssignDrawer({
                   <IconButton
                     size="small"
                     color="error"
+                    disabled={!canMutate}
                     aria-label={t("missionAssignment.assign.remove")}
                     onClick={() => handleRemove(assignee.id)}
                   >
@@ -239,6 +228,7 @@ export function MissionAssignDrawer({
         <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
           <Autocomplete
             sx={{ flex: 1 }}
+            disabled={!canMutate}
             options={availableMembers}
             getOptionLabel={(option) => option.name}
             value={
@@ -257,6 +247,7 @@ export function MissionAssignDrawer({
           <TextField
             select
             size="small"
+            disabled={!canMutate}
             label={t("missionAssignment.assign.field.role")}
             value={role}
             onChange={(event) =>
@@ -278,7 +269,7 @@ export function MissionAssignDrawer({
           <Button onClick={onClose}>{t("common.close")}</Button>
           <Button
             variant="contained"
-            disabled={!userCode || submitting}
+            disabled={!canMutate || !userCode || submitting}
             onClick={() => void handleAdd()}
           >
             {t("missionAssignment.assign.submit")}

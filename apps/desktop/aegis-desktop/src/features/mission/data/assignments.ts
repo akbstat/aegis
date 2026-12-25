@@ -78,10 +78,15 @@ export function useAssignmentAttempts(
  * The agent mission is made when it is not there yet: it is named by
  * the three things that name it, and one assignment belongs to one
  * project and one kind.
+ *
+ * The attempt is read again once it is made: the attempts are how the
+ * conversation is found, so a drawer that has already read them — and
+ * read them as empty — must read them again, or the conversation is
+ * lost and the next visit starts a second one.
  */
 export function useRecordAssignment(projectCode: string, kind: MissionKind) {
   const qc = useQueryClient();
-  return useMutation<void, ApiError, string>({
+  return useMutation<string, ApiError, string>({
     mutationFn: async (conversationId: string) => {
       const agentMissionId = await ensureTheAssignmentAgentMission(
         projectCode,
@@ -92,13 +97,14 @@ export function useRecordAssignment(projectCode: string, kind: MissionKind) {
         customAgentCode: ASSIGNMENT_AGENT,
         conversationId,
       });
+      return agentMissionId;
     },
-    onSuccess: () => {
+    onSuccess: (agentMissionId) => {
       void qc.invalidateQueries({
         queryKey: queryKeys.agentMission.assignment(projectCode, kind),
       });
       void qc.invalidateQueries({
-        queryKey: queryKeys.agentMission.attempts(null),
+        queryKey: queryKeys.agentMission.attempts(agentMissionId),
       });
     },
   });

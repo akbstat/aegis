@@ -39,7 +39,7 @@ export function missionKindOf(name: string | undefined): MissionKind | null {
  */
 export function useListMissionsByProject(
   projectCode: string | null,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   return useQuery<MissionViewResponse[], ApiError>({
     queryKey: queryKeys.mission.byProject(projectCode ?? "", kind),
@@ -54,12 +54,15 @@ export function useListMissionsByProject(
  * `projectCode` and `kind` so the success handler can invalidate the
  * exact kind-bearing cache key (`queryKeys.mission.byProject`
  * includes `kind` in the tuple — using a kind-less key would miss
- * the real cache entry). Defaults `kind` to `"crf"` to match the
- * drawer's current scope.
+ * the real cache entry).
+ *
+ * The kind is not defaulted: a mission is identified by its project,
+ * its kind and its code, so a caller that leaves the kind out would
+ * change the wrong missions without saying so.
  */
 export function useAddAssignee(
   projectCode: string,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   const qc = useQueryClient();
   return useMutation<
@@ -83,7 +86,7 @@ export function useAddAssignee(
  */
 export function useRemoveAssignee(
   projectCode: string,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   const qc = useQueryClient();
   return useMutation<
@@ -110,7 +113,7 @@ export function useRemoveAssignee(
  */
 export function useBatchCreateMissions(
   projectCode: string,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   const qc = useQueryClient();
   return useMutation<MissionViewResponse[], ApiError, string[]>({
@@ -133,7 +136,7 @@ export function useBatchCreateMissions(
  */
 export function useCreateMission(
   projectCode: string,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   const qc = useQueryClient();
   return useMutation<MissionViewResponse, ApiError, CreateMissionInput>({
@@ -154,7 +157,7 @@ export function useCreateMission(
  */
 export function useDeleteMission(
   projectCode: string,
-  kind: MissionKind = "crf",
+  kind: MissionKind,
 ) {
   const qc = useQueryClient();
   return useMutation<void, ApiError, number>({

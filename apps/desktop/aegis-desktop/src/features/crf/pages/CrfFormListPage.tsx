@@ -37,9 +37,8 @@ import {
 } from "../data/list";
 import {
   CreateMissionsDialog,
-  useBatchCreateMissions,
   useIsProjectLeader,
-  useListMissionsByProject,
+  useMissionAssignmentHandover,
 } from "../../mission";
 import {
   useBatchCreateAgentMissions,
@@ -141,10 +140,6 @@ export function CrfFormListPage() {
   // So the entry is not offered to a user who does not lead the project.
   const canSendFormsToAgent = isLeader === true;
 
-  // The missions are the project's, and making one is a leader's call:
-  // the server refuses it to anybody who does not lead the project.
-  const canManageMissions = isLeader === true;
-
   const currentUserQuery = useCurrentUser();
 
   // Reconcile ?versionId URL ↔ first version fallback.
@@ -166,20 +161,26 @@ export function CrfFormListPage() {
   const formsQuery = useListCrfForms(selectedVersionId);
   const allRows = formsQuery.data ?? [];
 
-  // Missions are keyed by `(projectCode, missionCode === form.code)`.
-  // The table cell needs the assignees for the current form, so we
-  // pull all CRF missions for the project once and pass the array
-  // down — the cell does an O(n) lookup. We could fetch one mission
-  // per row, but the project-scoped read is a single round trip and
-  // matches the page's already-loaded cache shape.
-  const missionsQuery = useListMissionsByProject(projectCode, "crf");
-  // Held at a stable identity: `?? []` would mint a fresh array on
-  // every render while the query is pending, which would invalidate
-  // the filter memo below on every render too.
-  const missions = useMemo(
-    () => missionsQuery.data ?? [],
-    [missionsQuery.data],
-  );
+  // The codes of the project's forms, across its versions: a mission
+  // is the project's, and it is named by a form's code.
+  const projectFormCodes = useCrfFormCodesByProject(projectCode);
+
+  // The handover to the mission assignment page. It reads the
+  // project's missions — the page's "Involved" filter reads them too —
+  // and makes the missions that are missing on the way there.
+  const {
+    missions,
+    ready: missionAssignmentReady,
+    creating: missionsCreating,
+    error: missionsError,
+    closeCreating: closeMissions,
+    handover: handleGoToMissionAssignment,
+  } = useMissionAssignmentHandover({
+    projectCode,
+    kind: "crf",
+    codes: projectFormCodes.codes,
+    codesLoading: projectFormCodes.loading,
+  });
 
   // Page-owned filter state (drawer is fully controlled).
   const [searchInput, setSearchInput] = useState("");
@@ -232,10 +233,8 @@ export function CrfFormListPage() {
   const [confirmDelete, setConfirmDelete] = useState<CrfForm | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [agentMissionsOpen, setAgentMissionsOpen] = useState(false);
-  const [missionsOpen, setMissionsOpen] = useState(false);
 
   const batchCreate = useBatchCreateAgentMissions(projectCode, "crf");
-  const createMissions = useBatchCreateMissions(projectCode, "crf");
 
   // The agent missions the project already has: the control creates only
   // the ones that are missing.
@@ -244,10 +243,6 @@ export function CrfFormListPage() {
     () => agentMissionsQuery.data ?? [],
     [agentMissionsQuery.data],
   );
-
-  // The codes of the project's forms, across its versions: a mission is
-  // the project's, and it is named by a form's code.
-  const projectFormCodes = useCrfFormCodesByProject(projectCode);
 
   /**
    * Go to the project's agent missions — where the work is watched.
@@ -259,55 +254,6 @@ export function CrfFormListPage() {
       search: { kind: "crf" },
     });
   }, [navigate, projectCode]);
-
-  /**
-   * Go to the project's mission assignments — where the staffing is.
-   */
-  const goToMissionAssignment = useCallback(() => {
-    navigate({
-      to: "/project/$projectCode/missions/$missionKind",
-      params: { projectCode, missionKind: "crf" },
-    });
-  }, [navigate, projectCode]);
-
-  /**
-   * Go to the project's mission assignments, making the missions that
-   * are missing first.
-   *
-   * A CRF form's code is its mission's code, so a form with no mission
-   * is work that cannot be staffed — and the page would arrive missing
-   * it. The missing ones are made in one batch, which is atomic: a code
-   * that is already taken fails the whole batch and none of them is
-   * made.
-   *
-   * Only a leader may make a mission, so only a leader makes them
-   * here. A member who is not one is taken straight to the page.
-   */
-  const handleGoToMissionAssignment = useCallback(() => {
-    if (!canManageMissions) {
-      goToMissionAssignment();
-      return;
-    }
-    const taken = new Set(missions.map((mission) => mission.missionCode));
-    const codes = projectFormCodes.codes.filter((code) => !taken.has(code));
-    if (codes.length === 0) {
-      goToMissionAssignment();
-      return;
-    }
-    setMissionsOpen(true);
-    createMissions.mutate(codes, {
-      onSuccess: () => {
-        setMissionsOpen(false);
-        goToMissionAssignment();
-      },
-    });
-  }, [
-    canManageMissions,
-    missions,
-    projectFormCodes,
-    createMissions,
-    goToMissionAssignment,
-  ]);
 
   /**
    * Create the agent missions for the project's forms.
@@ -425,6 +371,7 @@ export function CrfFormListPage() {
         projectCode={projectCode}
         versionId={selectedVersionId}
         onMissionAssignment={handleGoToMissionAssignment}
+        missionAssignmentReady={missionAssignmentReady}
       />
     </Box>
 
@@ -520,10 +467,10 @@ export function CrfFormListPage() {
       />
 
       <CreateMissionsDialog
-        open={missionsOpen}
-        mutationError={createMissions.error ?? null}
-        mutationPending={createMissions.isPending}
-        onClose={() => setMissionsOpen(false)}
+        open={missionsCreating}
+        mutationError={missionsError}
+        mutationPending={missionsCreating}
+        onClose={closeMissions}
       />
 
       <CreateAgentMissionsDialog

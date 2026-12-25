@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -6,6 +7,7 @@ import {
   type CreateProjectInput,
   type ProjectView,
   type UpdateProjectBody,
+  type UserSummary,
 } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query";
 
@@ -55,6 +57,36 @@ export function useProject(
     enabled,
     staleTime: 0,
   });
+}
+
+/**
+ * The people on the project.
+ *
+ * A project carries two teams — the ones that see the work and the ones
+ * that do not — and the people on them are the pool that the work may
+ * be handed to. The same person may be on both teams, so they are
+ * collected once, by their code.
+ */
+export function useProjectMembers(
+  code: string | null,
+  options?: { enabled?: boolean },
+): UserSummary[] {
+  const projectQuery = useProject(code, options);
+  return useMemo(() => {
+    const project = projectQuery.data;
+    if (!project) return [];
+    const seen = new Map<string, UserSummary>();
+    const collect = (list: UserSummary[] | undefined) => {
+      for (const user of list ?? []) {
+        if (!seen.has(user.code)) seen.set(user.code, user);
+      }
+    };
+    collect(project.members?.leaders);
+    collect(project.members?.workers);
+    collect(project.unblindMembers?.leaders);
+    collect(project.unblindMembers?.workers);
+    return Array.from(seen.values());
+  }, [projectQuery.data]);
 }
 
 /**
