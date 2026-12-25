@@ -652,7 +652,8 @@ export const en = {
   "crf.filter.involved": "Involved",
   "crf.delete.title": "Delete CRF Form",
   "crf.delete.message": 'Delete form "{code} — {name}"? This cannot be undone.',
-  "crf.delete.submit": "Delete",  "crf.missionAssign.error.required": "User and role are required",
+  "crf.delete.submit": "Delete",
+  "crf.missionAssign.error.required": "User and role are required",
   "crf.missionAssign.failure": "Could not update assignees",
 
   // Reference — the kinds of reference material the application offers.

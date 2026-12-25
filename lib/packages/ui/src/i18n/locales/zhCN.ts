@@ -613,7 +613,8 @@ export const zhCN = {
   "crf.filter.involved": "参与",
   "crf.delete.title": "删除 CRF 表单",
   "crf.delete.message": '确定删除表单 "{code} — {name}" 吗?此操作不可撤销。',
-  "crf.delete.submit": "删除",  "crf.missionAssign.error.required": "请选择用户和角色",
+  "crf.delete.submit": "删除",
+  "crf.missionAssign.error.required": "请选择用户和角色",
   "crf.missionAssign.failure": "更新负责人失败",
 
   // Reference — the kinds of reference material the application offers.
