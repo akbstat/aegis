@@ -680,6 +680,8 @@ export const en = {
 
   // Project SDTM — the per-project copy of the SDTM model tree.
   "projectSdtm.toolbar.createVersion": "Create SDTM version",
+  "projectSdtm.toolbar.toolsMenuHint": "Open SDTM tools",
+  "projectSdtm.toolbar.missionAssignment": "Mission Assignment",
   "projectSdtm.version.label": "SDTM Version",
   "projectSdtm.version.empty": "This project has no SDTM version yet.",
   "projectSdtm.version.create.title": "Create SDTM Version",
@@ -687,12 +689,10 @@ export const en = {
   "projectSdtm.version.create.submit": "Create",
   "projectSdtm.table.column.code": "Domain Code",
   "projectSdtm.table.column.description": "Description",
-  "projectSdtm.table.column.assignee": "Assignee",
   "projectSdtm.table.column.status": "Status",
   "projectSdtm.table.column.actions": "Operations",
   "projectSdtm.table.action.addDomain": "Add domain",
   "projectSdtm.table.action.filter": "Filter domains",
-  "projectSdtm.table.action.assign": "Assign domain",
   "projectSdtm.table.action.delete": "Delete domain",
   "projectSdtm.table.action.openDetail": "Open domain detail",
   "projectSdtm.table.status.pending": "Pending",
@@ -711,15 +711,6 @@ export const en = {
   "projectSdtm.delete.message":
     'Delete domain "{code}"? This cannot be undone.',
   "projectSdtm.delete.submit": "Delete",
-  "projectSdtm.missionAssign.title": "Assign SDTM Domain",
-  "projectSdtm.missionAssign.heading": "Assignees for {code}",
-  "projectSdtm.missionAssign.empty": "No assignees yet",
-  "projectSdtm.missionAssign.field.user": "User",
-  "projectSdtm.missionAssign.field.role": "Role",
-  "projectSdtm.missionAssign.roleDev": "Dev",
-  "projectSdtm.missionAssign.roleQc": "Qc",
-  "projectSdtm.missionAssign.submit": "Add",
-  "projectSdtm.missionAssign.remove": "Remove",
   "projectSdtm.detail.title": "SDTM Domain {code}",
   "projectSdtm.detail.placeholder":
     "The SDTM domain detail page is not implemented yet.",

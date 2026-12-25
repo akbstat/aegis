@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   api,
@@ -7,6 +12,8 @@ import {
   type ProjectSdtmDomainView,
 } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query/keys";
+
+import { useListProjectSdtmVersions } from "./versions";
 
 /**
  * List the domains of one SDTM project version.
@@ -42,6 +49,40 @@ export function useCreateProjectSdtmDomain() {
       },
     },
   );
+}
+
+/**
+ * The codes of the project's SDTM domains.
+ *
+ * A mission is the project's, and it is named by a domain's code — so
+ * the codes of every version of the project are needed, not only the
+ * ones of the version the page is showing.
+ */
+export function useProjectSdtmDomainCodesByProject(projectCode: string | null) {
+  const versionsQuery = useListProjectSdtmVersions(projectCode);
+  const versions = versionsQuery.data ?? [];
+  const queries = useQueries({
+    queries: versions.map((version) => ({
+      queryKey: queryKeys.projectSdtm.domainsByVersion(version.id),
+      queryFn: () => api.listProjectSdtmDomainsByVersion(version.id),
+    })),
+  });
+
+  const codes = new Set<string>();
+  for (const query of queries) {
+    for (const domain of query.data ?? []) {
+      codes.add(domain.domainCode);
+    }
+  }
+
+  return {
+    /** The codes of the project's domains. */
+    codes: [...codes],
+    /** Whether the codes are still being read. */
+    loading:
+      versionsQuery.isLoading ||
+      queries.some((query) => query.isLoading),
+  };
 }
 
 /**

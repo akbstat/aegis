@@ -16,7 +16,7 @@ import {
   ProjectSdtmDomainFilterDrawer,
   type ProjectSdtmStatusFilter,
   ProjectSdtmDomainTable,
-  ProjectSdtmMissionAssignDrawer,
+  ProjectSdtmToolsMenu,
   ProjectSdtmVersionDialog,
   ProjectSdtmVersionDropdown,
 } from "../components";
@@ -26,8 +26,14 @@ import {
   useDeleteProjectSdtmDomain,
   useListProjectSdtmDomains,
   useListProjectSdtmVersions,
+  useProjectSdtmDomainCodesByProject,
 } from "../data";
-import { useIsProjectLeader, useListMissionsByProject } from "../../mission";
+import {
+  CreateMissionsDialog,
+  useBatchCreateMissions,
+  useIsProjectLeader,
+  useListMissionsByProject,
+} from "../../mission";
 import { useSdtmContext } from "../../domain-model";
 import { useProject } from "../../project-list";
 import type { ProjectSdtmDomainView, UserSummary } from "../../../shared/api";
@@ -60,6 +66,10 @@ export function ProjectSdtmDomainListPage() {
   const isLeader = useIsProjectLeader(projectCode);
   const canManage = isLeader === true;
 
+  // The missions are the project's, and making one is a leader's call:
+  // the server refuses it to anybody who does not lead the project.
+  const canManageMissions = isLeader === true;
+
   // Reconcile ?versionId URL ↔ first version fallback.
   useEffect(() => {
     if (versions.length === 0) return;
@@ -80,11 +90,23 @@ export function ProjectSdtmDomainListPage() {
   const allRows = domainsQuery.data ?? [];
 
   // Missions are keyed by `(project, kind = "sdtm", missionCode =
-  // domain code)`. The table cell needs the assignees for the current
-  // domain, so we pull all SDTM missions for the project once and pass
-  // the array down — the cell does an O(1) lookup.
+  // domain code)`. The list no longer shows the assignees, but its
+  // assignee filter still reads them — and so does the handover, which
+  // makes the missions that are missing.
   const missionsQuery = useListMissionsByProject(projectCode, "sdtm");
-  const missions = missionsQuery.data ?? [];
+  // Held at a stable identity: `?? []` would mint a fresh array on
+  // every render while the query is pending, which would invalidate the
+  // filter memo below on every render too.
+  const missions = useMemo(
+    () => missionsQuery.data ?? [],
+    [missionsQuery.data],
+  );
+
+  // The codes of the project's domains, across its versions: a mission
+  // is the project's, and it is named by a domain's code.
+  const domainCodes = useProjectSdtmDomainCodesByProject(projectCode);
+
+  const createMissions = useBatchCreateMissions(projectCode, "sdtm");
 
   // The SDTM model this project is aligned to: the resolved model
   // version, the project's language, and the model domains that the
@@ -146,10 +168,8 @@ export function ProjectSdtmDomainListPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] =
     useState<ProjectSdtmDomainView | null>(null);
-  const [assignFor, setAssignFor] = useState<ProjectSdtmDomainView | null>(
-    null,
-  );
   const [versionDialogOpen, setVersionDialogOpen] = useState(false);
+  const [missionsOpen, setMissionsOpen] = useState(false);
 
   const createVersionMutation = useCreateProjectSdtmVersion(projectCode);
   const createDomainMutation = useCreateProjectSdtmDomain();
@@ -165,6 +185,55 @@ export function ProjectSdtmDomainListPage() {
     },
     [navigate, projectCode],
   );
+
+  /**
+   * Go to the project's mission assignments — where the staffing is.
+   */
+  const goToMissionAssignment = useCallback(() => {
+    navigate({
+      to: "/project/$projectCode/missions/$missionKind",
+      params: { projectCode, missionKind: "sdtm" },
+    });
+  }, [navigate, projectCode]);
+
+  /**
+   * Go to the project's mission assignments, making the missions that
+   * are missing first.
+   *
+   * A domain's code is its mission's code, so a domain with no mission
+   * is work that cannot be staffed — and the page would arrive missing
+   * it. The missing ones are made in one batch, which is atomic: a code
+   * that is already taken fails the whole batch and none of them is
+   * made.
+   *
+   * Only a leader may make a mission, so only a leader makes them
+   * here. A member who is not one is taken straight to the page.
+   */
+  const handleGoToMissionAssignment = useCallback(() => {
+    if (!canManageMissions) {
+      goToMissionAssignment();
+      return;
+    }
+    const taken = new Set(missions.map((mission) => mission.missionCode));
+    const codes = domainCodes.codes.filter((code) => !taken.has(code));
+    if (codes.length === 0) {
+      goToMissionAssignment();
+      return;
+    }
+    setMissionsOpen(true);
+    createMissions.mutate(codes, {
+      onSuccess: () => {
+        setMissionsOpen(false);
+        goToMissionAssignment();
+      },
+    });
+  }, [
+    canManageMissions,
+    missions,
+    domainCodes,
+    createMissions,
+    goToMissionAssignment,
+  ]);
 
   return (
     <Box sx={{ p: 4, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -195,6 +264,9 @@ export function ProjectSdtmDomainListPage() {
           disabled={versions.length === 0}
         />
         <Box sx={{ flexGrow: 1 }} />
+        <ProjectSdtmToolsMenu
+          onMissionAssignment={handleGoToMissionAssignment}
+        />
       </Box>
 
       {versionsQuery.isError && (
@@ -214,7 +286,6 @@ export function ProjectSdtmDomainListPage() {
 
       <ProjectSdtmDomainTable
         rows={filteredRows}
-        missions={missions}
         projectCode={projectCode}
         language={language}
         loading={domainsQuery.isFetching}
@@ -222,7 +293,6 @@ export function ProjectSdtmDomainListPage() {
         canAddFilter={selectedVersionId != null}
         onAdd={() => setDrawerOpen(true)}
         onFilter={() => setFilterOpen(true)}
-        onAssign={(row) => setAssignFor(row)}
         onDelete={(row) => setConfirmDelete(row)}
         onOpenDetail={(row) =>
           navigate({
@@ -264,14 +334,6 @@ export function ProjectSdtmDomainListPage() {
         mutationPending={deleteDomainMutation.isPending}
       />
 
-      <ProjectSdtmMissionAssignDrawer
-        open={assignFor != null}
-        row={assignFor}
-        projectCode={projectCode}
-        missions={missions}
-        onClose={() => setAssignFor(null)}
-      />
-
       <ProjectSdtmDomainFilterDrawer
         open={filterOpen}
         members={members}
@@ -297,6 +359,13 @@ export function ProjectSdtmDomainListPage() {
         }}
         mutationError={createVersionMutation.error}
         mutationPending={createVersionMutation.isPending}
+      />
+
+      <CreateMissionsDialog
+        open={missionsOpen}
+        mutationError={createMissions.error ?? null}
+        mutationPending={createMissions.isPending}
+        onClose={() => setMissionsOpen(false)}
       />
     </Box>
   );

@@ -8,7 +8,7 @@ import { AegisThemeProvider } from "@aegis/ui/theme";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 import { renderWithFullRouter } from "../../helpers/file-route-utils";
-import { mockCommands, mockInvoke } from "../../helpers/tauri-mock";
+import { httpError, mockCommands, mockInvoke } from "../../helpers/tauri-mock";
 import { TestQueryProvider } from "../../helpers/test-query-provider";
 
 function renderPage(initialEntries: string[]) {
@@ -48,6 +48,19 @@ const PROJECT = {
   active: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
+};
+
+/**
+ * The same project, with the signed-in user among its workers rather
+ * than its leaders.
+ *
+ * The default project makes the signed-in user a leader, so a test that
+ * wants a plain member asks for this one.
+ */
+const MEMBER_PROJECT = {
+  ...PROJECT,
+  members: { leaders: [], workers: [{ code: "u", name: "U" }] },
+  unblindMembers: { leaders: [], workers: [] },
 };
 
 /** The SDTM *model* domains of the version the project is aligned to. */
@@ -231,12 +244,29 @@ describe("ProjectSdtmDomainListPage", () => {
     expect(screen.queryByText("Adverse Events")).not.toBeInTheDocument();
   });
 
-  it("renders the assignee's display name on the chip", async () => {
+  it("no longer shows the assignee column", async () => {
     mockBackend();
     renderPage(["/project/abc/sdtm?versionId=7"]);
 
-    const row = (await screen.findByText("Adverse Events")).closest("tr")!;
-    expect(within(row).getByText("Carol")).toBeInTheDocument();
+    await screen.findByText("Adverse Events");
+
+    // The staffing lives on the mission assignment page now — the list
+    // reads the missions for its filter, but shows no assignees.
+    expect(
+      screen.queryByRole("columnheader", { name: /assignee/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Carol")).not.toBeInTheDocument();
+  });
+
+  it("no longer offers the control that opened the assign drawer", async () => {
+    mockBackend();
+    renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    expect(
+      screen.queryByRole("button", { name: /assign domain/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the pending status chip on every row", async () => {
@@ -378,5 +408,172 @@ describe("ProjectSdtmDomainListPage", () => {
         },
       });
     });
+  });
+});
+
+describe("the project SDTM domain list hands over to the mission assignment page", () => {
+  /** Open the tools menu. */
+  async function openTheToolsMenu() {
+    await userEvent.click(
+      screen.getByRole("button", { name: /open sdtm tools/i }),
+    );
+  }
+
+  it("offers the mission assignment page in the tools menu", async () => {
+    mockBackend();
+    renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+
+    expect(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("makes the missions that are missing and then goes to the page", async () => {
+    mockBackend({
+      batch_create_missions: () => [],
+    });
+
+    const { router } = await renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    );
+
+    // The missing missions are made in one batch first: a domain with no
+    // mission is work that cannot be staffed. AE already has one.
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("batch_create_missions", {
+        projectCode: "abc",
+        missionKind: "sdtm",
+        missionCodes: ["DM"],
+      });
+    });
+
+    // And the reader is taken to the page once they are made.
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/project/abc/missions/sdtm");
+    });
+  });
+
+  it("goes straight to the page when every domain already has its mission", async () => {
+    mockBackend({
+      list_missions_by_project: () => [
+        ...MISSIONS,
+        {
+          ...MISSIONS[0],
+          id: 2,
+          missionCode: "DM",
+          assignees: [],
+        },
+      ],
+      batch_create_missions: () => [],
+    });
+
+    const { router } = await renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/project/abc/missions/sdtm");
+    });
+    expect(
+      mockInvoke.mock.calls.some(
+        ([command]) => command === "batch_create_missions",
+      ),
+    ).toBe(false);
+  });
+
+  it("makes nothing for a member who does not lead the project", async () => {
+    mockBackend({
+      get_project_by_code: () => MEMBER_PROJECT,
+      batch_create_missions: () => [],
+    });
+
+    const { router } = await renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/project/abc/missions/sdtm");
+    });
+    expect(
+      mockInvoke.mock.calls.some(
+        ([command]) => command === "batch_create_missions",
+      ),
+    ).toBe(false);
+  });
+
+  it("says the missions are being made while the batch runs", async () => {
+    // The batch takes a moment, so the dialog is there to be seen.
+    let release: () => void = () => {};
+    const creating = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    mockBackend({
+      batch_create_missions: () => creating.then(() => []),
+    });
+
+    renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    );
+
+    // The dialog says the missions are being made, and says so while the
+    // batch runs.
+    expect(
+      await screen.findByText("Creating the missions"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Creating the missions…")).toBeInTheDocument();
+
+    release();
+  });
+
+  it("keeps the dialog open and stays put when the batch fails", async () => {
+    mockBackend({
+      batch_create_missions: () => {
+        throw httpError(
+          500,
+          "server_error",
+          "the server could not create the missions",
+        );
+      },
+    });
+
+    const { router } = await renderPage(["/project/abc/sdtm?versionId=7"]);
+
+    await screen.findByText("Adverse Events");
+
+    await openTheToolsMenu();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /mission assignment/i }),
+    );
+
+    // The failure is there to be read, and the page has not changed.
+    expect(
+      await screen.findByText(/the server could not create the missions/i),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/project/abc/sdtm");
   });
 });
