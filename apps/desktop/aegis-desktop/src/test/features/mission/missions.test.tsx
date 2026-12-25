@@ -18,7 +18,10 @@ import type {
   MissionViewResponse,
 } from "../../../shared/api";
 import { mockCommands } from "../../../test/helpers/tauri-mock";
-import { renderWithQueryClient } from "../../../test/helpers/render-with-query-client";
+import {
+  makeTestQueryClient,
+  renderWithQueryClient,
+} from "../../../test/helpers/render-with-query-client";
 
 const mission: MissionViewResponse = {
   id: 10,
@@ -123,6 +126,32 @@ describe("useListMissionsByProject", () => {
         kind: "crf",
       });
       expect(screen.getByTestId("count").textContent).toBe("1");
+    });
+  });
+
+  it("reads the missions again when the page is entered again", async () => {
+    // The agent staffs the missions from the Rust side, where the
+    // desktop's cache cannot be invalidated, so arriving at the page
+    // must read what the server holds now.
+    mockCommands({ list_missions_by_project: () => [mission] });
+    const client = makeTestQueryClient();
+
+    const first = renderWithQueryClient(
+      <ListProbe projectCode="alpha" />,
+      { client },
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("count").textContent).toBe("1");
+    });
+    first.unmount();
+
+    renderWithQueryClient(<ListProbe projectCode="alpha" />, { client });
+
+    await waitFor(() => {
+      const reads = (
+        invoke as unknown as ReturnType<typeof vi.fn>
+      ).mock.calls.filter(([command]) => command === "list_missions_by_project");
+      expect(reads.length).toBeGreaterThan(1);
     });
   });
 });

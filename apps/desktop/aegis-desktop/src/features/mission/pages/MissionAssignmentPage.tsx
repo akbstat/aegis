@@ -6,10 +6,15 @@ import {
   Chip,
   CircularProgress,
   IconButton,
+  InputAdornment,
   TextField,
   Tooltip,
 } from "@aegis/ui/mui";
-import { Clear as ClearIcon, SmartToy as SmartToyIcon } from "@aegis/ui/icons";
+import {
+  FilterAltOff as FilterAltOffIcon,
+  Search as SearchIcon,
+  SmartToy as SmartToyIcon,
+} from "@aegis/ui/icons";
 import { useI18n } from "@aegis/ui/i18n";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
@@ -190,6 +195,15 @@ export function MissionAssignmentPage() {
           label={t("missionAssignment.filter.code")}
           value={code}
           onChange={(event) => setCode(event.target.value)}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+          }}
           sx={{ flex: 1 }}
         />
         <Autocomplete
@@ -221,7 +235,7 @@ export function MissionAssignmentPage() {
                 setAssignees([]);
               }}
             >
-              <ClearIcon />
+              <FilterAltOffIcon />
             </IconButton>
           </span>
         </Tooltip>

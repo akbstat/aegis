@@ -36,6 +36,11 @@ export function missionKindOf(name: string | undefined): MissionKind | null {
  * List missions for a project. `enabled` is gated on a non-empty
  * `projectCode` so the page doesn't fire an empty-keyed query while
  * the project is still resolving.
+ *
+ * The list is read again whenever it is entered: the agent staffs the
+ * missions from the Rust side, where the desktop's cache cannot be
+ * invalidated, so arriving at the page must fetch what the server
+ * holds now rather than show what was cached.
  */
 export function useListMissionsByProject(
   projectCode: string | null,
@@ -46,6 +51,7 @@ export function useListMissionsByProject(
     queryFn: () => api.listMissionsByProject(projectCode!, kind),
     enabled: projectCode != null && projectCode !== "",
     staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 
