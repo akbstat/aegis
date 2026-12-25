@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import {
   Box,
   IconButton,
@@ -18,7 +19,6 @@ import {
 import { useI18n } from "@aegis/ui/i18n";
 
 import type { MissionViewResponse } from "../../../shared/api";
-import { AssigneeChip } from "../../../shared/components/AssigneeChip";
 
 export interface MissionAssignmentTableProps {
   /** The missions to list, in the order they are to be shown. */
@@ -59,8 +59,8 @@ export function MissionAssignmentTable({
   const { t } = useI18n();
 
   return (
-    <TableContainer component={Paper} variant="outlined">
-      <Table size="small">
+    <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: "calc(90vh - 100px)" }}>
+      <Table stickyHeader size="small">
         <TableHead>
           <TableRow>
             <TableCell>{t("missionAssignment.table.column.code")}</TableCell>
@@ -142,6 +142,10 @@ export function MissionAssignmentTable({
 /**
  * The people on a mission in one role.
  *
+ * The names are plain text: the column already says which role they
+ * hold, so a chip would say it twice. Each name stands in its own
+ * element, so a reader — and a test — can tell one name from another.
+ *
  * A mission with nobody in the role says so, rather than showing a
  * column with nothing in it.
  */
@@ -166,13 +170,12 @@ function Assignees({
   }
 
   return (
-    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
-      {assignees.map((assignee) => (
-        <AssigneeChip
-          key={assignee.id}
-          role={assignee.role}
-          name={resolveName(assignee.userCode)}
-        />
+    <Box>
+      {assignees.map((assignee, index) => (
+        <Fragment key={assignee.id}>
+          {index > 0 && ", "}
+          <span>{resolveName(assignee.userCode)}</span>
+        </Fragment>
       ))}
     </Box>
   );

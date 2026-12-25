@@ -626,6 +626,29 @@ describe("the auto mission assignment drawer", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("reads the missions again when the drawer is closed", async () => {
+    await openTheDrawer();
+
+    await waitFor(() => {
+      expect(theTurns().length).toBe(1);
+    });
+
+    const readsBefore = mockInvoke.mock.calls.filter(
+      ([command]) => command === "list_missions_by_project",
+    ).length;
+
+    await userEvent.click(screen.getByRole("button", { name: /^close$/i }));
+
+    // The agent may have staffed the missions while the drawer was
+    // open, so the list is read again when the drawer is closed.
+    await waitFor(() => {
+      const reads = mockInvoke.mock.calls.filter(
+        ([command]) => command === "list_missions_by_project",
+      ).length;
+      expect(reads).toBeGreaterThan(readsBefore);
+    });
+  });
+
   it("records the conversation on an assignment agent mission and its attempt", async () => {
     await openTheDrawer();
 

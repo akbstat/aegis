@@ -190,7 +190,7 @@ export function MissionAssignmentPage() {
           label={t("missionAssignment.filter.code")}
           value={code}
           onChange={(event) => setCode(event.target.value)}
-          sx={{ width: 260 }}
+          sx={{ flex: 1 }}
         />
         <Autocomplete
           multiple
@@ -270,7 +270,13 @@ export function MissionAssignmentPage() {
         projectCode={projectCode}
         kind={kind}
         canMutate={canManage}
-        onClose={() => setAutoOpen(false)}
+        onClose={() => {
+          setAutoOpen(false);
+          // The agent may have staffed the missions while the drawer
+          // was open, so the list is read again — the page stays where
+          // it is, and shows what the agent did.
+          void missionsQuery.refetch();
+        }}
       />
 
       <CreateMissionDialog
